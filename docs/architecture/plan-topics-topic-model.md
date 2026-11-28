@@ -70,13 +70,13 @@ status    = 门控有效值：progress=complete ∧ deps 全 done ∧ deliverabl
 | 维 | 取值 | 作用 |
 |---|---|---|
 | 阶段 `--phase` | `dispatch`（默认之外的另一截面）/ `final`（默认） | 只作用于 `violations` 与退出码：`dispatch` 只对**已到期**节点要 BRIEF、只对 `progress=complete` 节点要交付物、**不产生** `stale_inputs` |
-| 严重度 | 阻断 / `info`（`cache_behind`） | `info` 不改变退出码；`--json` 每条违规带 `severity`，`ok` 只看阻断项 |
+| 严重度 | 阻断 / `info`（集合以 `INFO_CODES` 为准） | `info` 不改变退出码；`--json` 每条违规带 `severity`，`ok` 只看阻断项 |
 
-**违规码闭集**（23 个；真源 = `lib/plan-topics.ts` 的**运行期常量** `VIOLATION_CODES`，联合类型由其派生 ⇒ **本表不再复制清单**）：按用途分组为 结构 / 内容 / 缓存（`cache_behind` 属 `info`）/ 取消 / 在飞与 fence / **结算门**（D4）/ **目标审查**（D5，仅 `dispatch` 且有可派节点）/ CLI；**逐码取值以真源为准**（⚠ 计数由 `tests/plan-topics.test.ts` 与本文件比对，防静默陈旧）。
+**违规码闭集**（23 个；真源 = `lib/plan-topics.ts` 的**运行期常量** `VIOLATION_CODES`，联合类型由其派生 ⇒ **本表不再复制清单**）：按用途分组为 结构 / 内容 / 缓存 / 取消 / 在飞与 fence / **结算门**（D4）/ **目标审查**（D5，仅 `dispatch` 且有可派节点）/ CLI；**逐码取值以真源为准**（⚠ 计数由 `tests/plan-topics.test.ts` 与本文件比对，防静默陈旧）。
 
-**结算门**（`ADR-plan-collaboration-hardening` D4，**仅 `final` 口径**）：存在**非 cancelled** 合成节点（`^m[1-9][0-9]*$`）∧ 已收尾（全终态 ∧ 无在飞 ∧ **其余**阻断数 = 0，天然排除本门两码自身）⇒ 要求 `TOPIC.md` 的 `## 结算记录`（`yaml` 围栏块 + 7 必填键：`checked_at` / `synthesis_check_exit` / `blocking` / `answer_node` / `action` / `model_resolution` / `model_id`）。
+**结算门**（`ADR-plan-collaboration-hardening` D4，**仅 `final` 口径**）：存在**非 cancelled** 合成节点（`^m[1-9][0-9]*$`）∧ 已收尾（全终态 ∧ 无在飞 ∧ **其余**阻断数 = 0，天然排除本门两码自身）⇒ 要求 `TOPIC.md` 的 `## 结算记录`（`yaml` 围栏块 + **必填键齐备**；键名以 `lib/plan-topics.ts` 的 `SETTLEMENT_REQUIRED_KEYS` 为准 ⇒ **本表不复制清单、也不记计数**（该行随结算门段在回滚时整段删除 ⇒ 计数无稳定的守卫锚点））。
 - `settlement_missing`：记录缺失或字段不全。
-- `settlement_failed_not_superseded`：记录 `answer_node` ≠ 当前答案节点（过期）；或 `exit≠0` 且失败集含**任一可修复码**（`synth_conclusion_layer_missing` / `synth_heavy_item_not_in_conclusion` / `synth_brief_no_ruling_set` / `synth_ruling_not_propagated` / V6 三码）⇒ 必须追加更大的合成节点；全不可修复（含**未分类码**，fail-closed）⇒ 须 `action: accept-with-gap` + `gap_reason`。
+- `settlement_failed_not_superseded`：记录 `answer_node` ≠ 当前答案节点（过期）；或 `exit≠0` 且失败集含**任一可修复码**（集合以 `lib/plan-topics.ts` 的 `REPAIRABLE_SYNTH_CODES` 为准 ⇒ **本表不复制清单**）⇒ 必须追加更大的合成节点；全不可修复（`UNREPAIRABLE_SYNTH_CODES` ∪ **未分类码**，fail-closed）⇒ 须 `action: accept-with-gap` + `gap_reason`。
 - **grandfather 例外（判据生效前已结算）**：答案节点 `max(finished_at)` 的 UTC 日期**严格早于** `2026-11-27`（`SETTLEMENT_CRITERIA_SINCE`）⇒ 含可修复码也可 `accept-with-gap`，但 `gap_reason` 抽出的码集合（`/synth_[a-z_]+/g`）必须覆盖 `blocking` 里的可修复码与未分类码；**无已闭合 attempt ⇒ 不适用**。
 
 **退出码**（四值）：`0` 无阻断项（violations 可能非空）／`1` 有阻断违规或操作被拒／`2` 用法错／`3` `graph.json` 缺失或不可解析。

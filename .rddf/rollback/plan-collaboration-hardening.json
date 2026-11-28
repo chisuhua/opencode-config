@@ -2,7 +2,7 @@
   "version": 1,
   "mechanism": "plan-collaboration-hardening",
   "adr": "docs/adr/ADR-plan-collaboration-hardening.md",
-  "notes": "覆盖面 = ADR-plan-collaboration-hardening 的 P0–P5 + v3 grandfather：① **删本机制的产物**（模型配置 `plan-models.json` + 校验脚本 + 三个新测试 + 本清单自身）；② **逐段回退 11 个被改动的既有文件**（`lib/plan-topics.ts` 结算两码 + grandfather + 目标审查码、`scripts/plan-topic-check.ts` 的 `add` 子命令、`scripts/plan-synthesis-check.ts` 的 V6 三码、`prompts/plan.md` / `prompts/plan-worker.md` 的纪律段、主题文档 §4/§5/§10、两个测试文件与 fixture、`governance-paths.json` 的自纳入条目、`build-worker-design/TOPIC.md` 的结算记录块）；③ **退役 registry 条目**（`retire[]` 结构化转态 ⇒ 条目转 `retired` 并撤 `watch[]` / `manifest_ref`）。⚠ **决策记录留存**（与本仓既有清单同口径，如 `plan-delegate` / `delegate-slot-kernel`）：本 ADR、审稿与验收报告、improvement 草稿、change 三件**一律不删** ⇒ 回滚的是**机制**，不是「记录」；ADR §回滚面 里「③ 删除本 ADR 文件」一条按本清单口径**作废**（删 ADR 会让 M1「registry 指向的 ADR 不存在」红，除非连带删条目 —— 而 `retire[]` 是结构化转态、不删条目）。⚠ **刻意保留**：`.rddf/plan-topics/v7-probe/**`（V7 探针产物 = 本 ADR 的**决策证据**，非机制产物 ⇒ 回滚不删；其中的结算记录随结算门失效成为惰性文本）。⚠ **债指针已随清单落地而删除**（`.rddf/rollback/pending/plan-collaboration-hardening.md`）：M7 要求「债文件存在 ⇒ 必有 unmanifested 条目」，本机制已有清单 ⇒ 条目转 `proving` ⇒ 该文件成为孤儿 ⇒ 删除（债已由本清单偿还，覆盖面见本 `notes`）。",
+  "notes": "覆盖面 = ADR-plan-collaboration-hardening 的 P0–P5 + v3 grandfather：① **删本机制的产物**（模型配置 `plan-models.json` + 校验脚本 + 三个新测试 + 本清单自身）；② **逐段回退 11 个被改动的既有文件**（`lib/plan-topics.ts` 结算两码 + grandfather + 目标审查码、`scripts/plan-topic-check.ts` 的 `add` 子命令、`scripts/plan-synthesis-check.ts` 的 V6 三码、`prompts/plan.md` / `prompts/plan-worker.md` 的纪律段、主题文档 §4/§5/§10、两个测试文件与 fixture、`governance-paths.json` 的自纳入条目、`build-worker-design/TOPIC.md` 的结算记录块）；③ **退役 registry 条目**（`retire[]` 结构化转态 ⇒ 条目转 `retired` 并撤 `watch[]` / `manifest_ref`）。⚠ **决策记录留存**（与本仓既有清单同口径，如 `plan-delegate` / `delegate-slot-kernel`）：本 ADR、审稿与验收报告、improvement 草稿、change 三件**一律不删** ⇒ 回滚的是**机制**，不是「记录」；ADR §回滚面 里「③ 删除本 ADR 文件」一条按本清单口径**作废**（删 ADR 会让 M1「registry 指向的 ADR 不存在」红，除非连带删条目 —— 而 `retire[]` 是结构化转态、不删条目）。⚠ **刻意保留**：`.rddf/plan-topics/v7-probe/**`（V7 探针产物 = 本 ADR 的**决策证据**，非机制产物 ⇒ 回滚不删；其中的结算记录随结算门失效成为惰性文本）。⚠ **债指针已随清单落地而删除**（`.rddf/rollback/pending/plan-collaboration-hardening.md`）：M7 要求「债文件存在 ⇒ 必有 unmanifested 条目」，本机制已有清单 ⇒ 条目转 `proving` ⇒ 该文件成为孤儿 ⇒ 删除（债已由本清单偿还，覆盖面见本 `notes`）。 2026-11-28（第五批）：清单覆盖面的一处精确化 —— `tests/plan-topics.test.ts` 里由本机制连带产生的两处断言（闭集「计数」比对 与 闭集完备性扫描）只在 base 清单 `.rddf/rollback/plan-topics.json` 的 `delete[]` 里覆盖；本清单的**单清单回滚**会保留它们（无害：回滚后 `（20 个）== 20`、完备性扫描对 20 码仍成立，drill 副本已实测）⇒ 这里如实登记，不另加 edit（加 edit 会把该测试块的文本 pin 进清单，反增漂移面）。",
   "delete": [
     "plan-models.json",
     "scripts/plan-models-check.sh",
@@ -100,7 +100,7 @@
     },
     {
       "path": "prompts/plan.md",
-      "find": "- **按结论加节点（`add`）**：父是唯一写者 —— `bun scripts/plan-topic-check.ts add <topic> <id> --title <t> --deps a,b`（原子写 + graph 短锁 + fail-fast：已存在 id / 非法 id / deps 不存在 / **deps 指向 cancelled** / deps 重复 / 成环 **一律拒**）→ **随后你写 `BRIEF.md`**（`add` 只写图；BRIEF 未写时它不在 `ready` 里）。⚠ **`--deps` 建错没有修正通道**（CLI 无改 `deps` 的子命令；手改 `graph.json` **不做** —— 协议级锁只串行化 CLI 写者，手改仍能绕 ⇒ 绕出来的图没人认）⇒ **规范操作**：① **未 done** ⇒ `cancel` 它（`--reason` 写明「deps 建错」⇒ **留作审计痕迹、不是清场**：cancelled 短路 ⇒ 它**不再要求交付物**）+ **用新 id `add` 重建**（旧 id 已在图里 ⇒ `add` 拒复用；重建的 deps 必须指向**活**节点 ⇒ `add` 拒「deps 指向已取消节点」）；② **已 done** ⇒ `cancel` 硬拒（禁止完成后取消）⇒ 走「追问（节点已 done）」路径（`add` 新节点 + 新契约）；③ **有活跃下游** ⇒ `cancel` 要求先消解：`--cascade` ⇒ **被级联的下游也要用新 id 重建**（deps 指向新 id）；`--detach` **只删边、没有 CLI 能把边加回** ⇒ 摘边后下游**不再等**这个节点而**图仍是绿的**（`cancelled_dep_active` 那道闸正是被它拆掉的）⇒ **只在「下游本就与本节点无依赖关系」时才用 `--detach`**。\n- **追问**：节点**未** done ⇒ 改它的 `BRIEF.md`（追加一节）→ 重新 `claim`（新 attempt；老 attempt 变 `stale_inputs`，你写 `inputs_reviewed` 复核）→ 派发。节点**已** done ⇒ 改 BRIEF **无效**（`claim` 硬拒 done、D9 不支持重开）⇒ 用 `add` 建**新节点**（`deps` 含它），BRIEF 写全新契约并显式引用旧节点的 `RESULT.md`。⚠ 节点**在飞**时 `claim` 会硬拒 ⇒ 先 `close`（或 `reap --confirm`）再改 BRIEF 重新 `claim`。**追问（新一轮）禁止用 `resume` 替代新 `claim`**（`resume` 不追加 attempt ⇒ 台账不可归因；一会话一 node ⇒ 破单一写者 + 上下文污染）；`resume` 只用于**同一 attempt 内**的续接。\n",
+      "find": "- **按结论加节点（`add`）**：父是唯一写者 —— `bun scripts/plan-topic-check.ts add <topic> <id> --title <t> --deps a,b`（原子写 + graph 短锁 + fail-fast：已存在 id / 非法 id / deps 不存在 / **deps 指向 cancelled** / deps 重复 / 成环 **一律拒**）→ **随后你写 `BRIEF.md`**（`add` 只写图；BRIEF 未写时它不在 `ready` 里）。⚠ **`--deps` 建错没有修正通道**（CLI 无改 `deps` 的子命令；手改 `graph.json` **不做** —— 协议级锁只串行化 CLI 写者，手改仍能绕 ⇒ 绕出来的图没人认）⇒ **规范操作**：① **未 done** ⇒ `cancel` 它（`--reason` 写明「deps 建错」⇒ **留作审计痕迹、不是清场**：cancelled 短路 ⇒ 它**不再要求交付物**）+ **用新 id `add` 重建**（旧 id 已在图里 ⇒ `add` 拒复用；重建的 deps 必须指向**活**节点 ⇒ `add` 拒「deps 指向已取消节点」）；② **已 done** ⇒ `cancel` 硬拒（禁止完成后取消）⇒ 走「追问（节点已 done）」路径（`add` 新节点 + 新契约）；③ **有活跃下游** ⇒ `cancel` 要求先消解：`--cascade` ⇒ **被级联的下游也要用新 id 重建**（deps 指向新 id）；`--detach` **只删边、没有 CLI 能把边加回** ⇒ 摘边后下游**不再等**这个节点而**图仍是绿的**（`cancelled_dep_active` 那道闸正是被它拆掉的）⇒ **只用于「图里确有该边、但下游其实不需要本节点的产物」这种误记边**（前提不变：`--detach` 的目标必须是活跃下游）。⚠ **重建顺序**：**先 `add` 新节点**（`add` 拒「deps 指向不存在的节点」），再把下游用新 id 重建、`deps` 指向它。\n- **追问**：节点**未** done ⇒ 改它的 `BRIEF.md`（追加一节）→ 重新 `claim`（新 attempt；老 attempt 变 `stale_inputs`，你写 `inputs_reviewed` 复核）→ 派发。节点**已** done ⇒ 改 BRIEF **无效**（`claim` 硬拒 done、D9 不支持重开）⇒ 用 `add` 建**新节点**（`deps` 含它），BRIEF 写全新契约并显式引用旧节点的 `RESULT.md`。⚠ 节点**在飞**时 `claim` 会硬拒 ⇒ 先 `close`（或 `reap --confirm`）再改 BRIEF 重新 `claim`。**追问（新一轮）禁止用 `resume` 替代新 `claim`**（`resume` 不追加 attempt ⇒ 台账不可归因；一会话一 node ⇒ 破单一写者 + 上下文污染）；`resume` 只用于**同一 attempt 内**的续接。\n",
       "replace": ""
     },
     {
@@ -110,7 +110,7 @@
     },
     {
       "path": "prompts/plan.md",
-      "find": "| `TOPIC.md` | 父（你） | 目标、边界、全局约束 + **目标审查三节**（`## 前提与证伪条件` / `## 非目标` / `## 目标审查结论`；**有可派节点时必填**，缺 ⇒ `topic_goal_unreviewed`）+ **`## 结算记录`**（有合成节点且已收尾时必填）+ **metis 结论**（走多会话协作时**必落**，**分解前**写 ⇒ 落进 `## 前提与证伪条件`：**列表条目追加、勿用 `###` 子标题**（任何级别标题都会截断该节正文 ⇒ 空节 ⇒ `topic_goal_unreviewed` **误报红**）；每条标注「**未裁决 ⇒ 仅作前提候选，不得当依据**」；⚠ **prompt 义务，无机判** —— `topic_goal_unreviewed` 只判三节在场非空，**不判** metis 是否落盘；ADR D5） |\n",
+      "find": "| `TOPIC.md` | 父（你） | 目标、边界、全局约束 + **目标审查三节**（`## 前提与证伪条件` / `## 非目标` / `## 目标审查结论`；**有可派节点时必填**，缺 ⇒ `topic_goal_unreviewed`）+ **`## 结算记录`**（有合成节点且已收尾时必填）+ **metis 结论**（走多会话协作时**必落**，**分解前**写 ⇒ 落进 `## 前提与证伪条件`：**列表条目追加、勿用 `###` 子标题**（任何级别标题都会截断该节正文 ⇒ 空节 ⇒ `topic_goal_unreviewed` **误报红**）；每条标注「**未裁决 ⇒ 仅作前提候选 + 各自证伪条件，不得当依据**」；⚠ **prompt 义务，无机判** —— `topic_goal_unreviewed` 只判三节在场非空，**不判** metis 是否落盘；ADR D5） |\n",
       "replace": "| `TOPIC.md` | 父（你） | 目标、边界、全局约束 |\n"
     },
     {
@@ -130,7 +130,7 @@
     },
     {
       "path": "docs/architecture/plan-topics-topic-model.md",
-      "find": "**违规码闭集**（23 个；真源 = `lib/plan-topics.ts` 的**运行期常量** `VIOLATION_CODES`，联合类型由其派生 ⇒ **本表不再复制清单**）：按用途分组为 结构 / 内容 / 缓存（`cache_behind` 属 `info`）/ 取消 / 在飞与 fence / **结算门**（D4）/ **目标审查**（D5，仅 `dispatch` 且有可派节点）/ CLI；**逐码取值以真源为准**（⚠ 计数由 `tests/plan-topics.test.ts` 与本文件比对，防静默陈旧）。\n\n**结算门**（`ADR-plan-collaboration-hardening` D4，**仅 `final` 口径**）：存在**非 cancelled** 合成节点（`^m[1-9][0-9]*$`）∧ 已收尾（全终态 ∧ 无在飞 ∧ **其余**阻断数 = 0，天然排除本门两码自身）⇒ 要求 `TOPIC.md` 的 `## 结算记录`（`yaml` 围栏块 + 7 必填键：`checked_at` / `synthesis_check_exit` / `blocking` / `answer_node` / `action` / `model_resolution` / `model_id`）。\n- `settlement_missing`：记录缺失或字段不全。\n- `settlement_failed_not_superseded`：记录 `answer_node` ≠ 当前答案节点（过期）；或 `exit≠0` 且失败集含**任一可修复码**（`synth_conclusion_layer_missing` / `synth_heavy_item_not_in_conclusion` / `synth_brief_no_ruling_set` / `synth_ruling_not_propagated` / V6 三码）⇒ 必须追加更大的合成节点；全不可修复（含**未分类码**，fail-closed）⇒ 须 `action: accept-with-gap` + `gap_reason`。\n- **grandfather 例外（判据生效前已结算）**：答案节点 `max(finished_at)` 的 UTC 日期**严格早于** `2026-11-27`（`SETTLEMENT_CRITERIA_SINCE`）⇒ 含可修复码也可 `accept-with-gap`，但 `gap_reason` 抽出的码集合（`/synth_[a-z_]+/g`）必须覆盖 `blocking` 里的可修复码与未分类码；**无已闭合 attempt ⇒ 不适用**。\n",
+      "find": "**违规码闭集**（23 个；真源 = `lib/plan-topics.ts` 的**运行期常量** `VIOLATION_CODES`，联合类型由其派生 ⇒ **本表不再复制清单**）：按用途分组为 结构 / 内容 / 缓存 / 取消 / 在飞与 fence / **结算门**（D4）/ **目标审查**（D5，仅 `dispatch` 且有可派节点）/ CLI；**逐码取值以真源为准**（⚠ 计数由 `tests/plan-topics.test.ts` 与本文件比对，防静默陈旧）。\n\n**结算门**（`ADR-plan-collaboration-hardening` D4，**仅 `final` 口径**）：存在**非 cancelled** 合成节点（`^m[1-9][0-9]*$`）∧ 已收尾（全终态 ∧ 无在飞 ∧ **其余**阻断数 = 0，天然排除本门两码自身）⇒ 要求 `TOPIC.md` 的 `## 结算记录`（`yaml` 围栏块 + **必填键齐备**；键名以 `lib/plan-topics.ts` 的 `SETTLEMENT_REQUIRED_KEYS` 为准 ⇒ **本表不复制清单、也不记计数**（该行随结算门段在回滚时整段删除 ⇒ 计数无稳定的守卫锚点））。\n- `settlement_missing`：记录缺失或字段不全。\n- `settlement_failed_not_superseded`：记录 `answer_node` ≠ 当前答案节点（过期）；或 `exit≠0` 且失败集含**任一可修复码**（集合以 `lib/plan-topics.ts` 的 `REPAIRABLE_SYNTH_CODES` 为准 ⇒ **本表不复制清单**）⇒ 必须追加更大的合成节点；全不可修复（`UNREPAIRABLE_SYNTH_CODES` ∪ **未分类码**，fail-closed）⇒ 须 `action: accept-with-gap` + `gap_reason`。\n- **grandfather 例外（判据生效前已结算）**：答案节点 `max(finished_at)` 的 UTC 日期**严格早于** `2026-11-27`（`SETTLEMENT_CRITERIA_SINCE`）⇒ 含可修复码也可 `accept-with-gap`，但 `gap_reason` 抽出的码集合（`/synth_[a-z_]+/g`）必须覆盖 `blocking` 里的可修复码与未分类码；**无已闭合 attempt ⇒ 不适用**。\n",
       "replace": "**违规码闭集**（20 个）：结构 `schema_invalid` / `invalid_node_id` / `duplicate_node_id` / `cycle` / `dangling_dep` / `duplicate_dep` / `orphan_node_dir`；内容 `missing_brief` / `missing_deliverable` / `brief_tampered`；缓存 `cache_ahead` / `cache_behind`；取消 `cancelled_unattributed` / `cancelled_open_attempt` / `cancelled_dep_active`；在飞与 fence `duplicate_open_attempt` / `stale_inputs`；CLI `out_of_scope` / `empty_topic` / `git_error`。\n"
     },
     {
@@ -198,11 +198,5 @@
         "tests/"
       ]
     ]
-  },
-  "last_drill": {
-    "sha": "ed8a0046950ded49621830b9dba9086d2a88a139",
-    "at": "2026-11-28",
-    "result": "pass",
-    "content_hash": "7e166f826b60b51106222c123793cc840b22ad36217e290d503468f8c16fa4ae"
   }
 }
