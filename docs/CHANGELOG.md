@@ -10,6 +10,18 @@
 
 ---
 
+> **v2.81 `plan-synthesis-offload` 归档，两项显式转交具名 change（2026-11-29）**：
+> **决定**：主 change（B1 批已落地并验收）**归档**；两项**在批内不可完成**的判据**显式转交** `openspec/changes/plan-synthesis-offload-followups/`，而不是留成「归档但全绿」的假象 —— **AC14 / V11b**（响应级 `session_message.model` 判据载体未实现，语义已确认）→ 新 change **AC1**；**AC9 / V7**（根上下文降幅实测需新根会话；主 change 的实施会话根已吸收全部材料 ⇒ 不可归因）→ 新 change **AC2**。
+> **顺带修的事实**：归档前主 change 的 AC 表有 **9 行是「⬜ B1」的陈旧状态**（B1 早已完成）⇒ 按证据回填（AC4–AC7 = 检查器载体 + `tests/plan-synthesis.test.ts`；AC11 = anchors P7 31/31；AC15 = B1 四步顺序；AC16 = `design.md` 规格 + 实现；AC17/AC18 = 步骤 ② 已落）；`tasks.md` 最后两项由「未完成」改为「**已转交** ⇒ 具名 change」（处理方式 = 转交，是已完成的任务）。
+> **指针同步**（悬空指针会让记录纪律守卫变红）：ADR 的「关联 change」→ 归档路径 + 转交项；V7 / V11b 两行状态与「未闭合项」行 → 指向新 change 的 AC2 / AC1；improvement 的「关联 change」同步。⚠ 均为**链接/日期修正**，不改任何决策与判据正文。
+> **在册 change**：`plan-synthesis-offload-followups`（0/11）、`subagent-contract-critic-reeval`（1/14，数据闸门 N=92 < 150）。
+> **复审修（同批）**：oracle 判 **BLOCK**，指出的都是**记录面**问题（实现层无误），已全部修 —— ① 新 change 三处来源指针把归档日期写成 `2026-11-28`（实为 `2026-11-29`）⇒ 指向不存在的目录，已修；② V7 的口径被抄成「8 内容节点 + 1 合成」，而 ADR 判据枚举是 `nodes/n[1-7]`（源场景 = 7 内容 + `m1`）⇒ 改为「**7 内容 + 1 合成（与判据同构）；若实跑 8 内容 ⇒ 不得判 PASS，须先由 architect 改判据**」；③ `.rddf/improvements/plan-synthesis-offload.md` 还留着**第三份 AC 表**（9 行陈旧）⇒ 降为**指针**（状态真源 = 归档 proposal 的 AC 表）；④ 主题文档「载体（B1 待落地）」→ **已落地**；⑤ ADR 的 Status 单元格死路径 → 归档路径；⑥ AC15 的措辞从「顺序完成」改为「**由构造保证**；四步先后无外部可核痕迹，属自述」；⑦ V11b 载体补两个决定点（**空会话 ⇒ exit 3**、期望模型**来自入参**而非 `plan-models.json`）。
+> **勘误（上条「指针同步」一段只覆盖了 `docs/adr/**` 与 `.rddf/improvements/**`；权威源 = 归档 proposal 的 AC 表 `openspec/changes/archive/2026-11-29-plan-synthesis-offload/proposal.md`）**：① `prompts/plan.md` 的合成节与 `scripts/plan-synthesis-check.ts` 的头部注释仍指向**非归档**的 `design.md` —— 改它们会同时命中**两份**回滚清单的 `find` 串（并暴露「同一节被两份清单**双重 claim**」的既有缺陷）⇒ 列为**独立治理 patch**（prompt + 两份清单 + drill + oracle→critic）；② 「`record-discipline` OK（无悬空指针）」只说明 **C5 的扫描面**干净 —— 它**不扫** `openspec/changes/**` 与 `prompts/**`；③ 归档的 **24/24** 依赖读正文（两项的勾选文案是「**已转交**」，不是「已实现」）。
+> **闸门**：`bun test tests/` **1395 pass / 1 skip / 0 fail**（1396 tests / 43 files）；`scripts/check-upstream-anchors.sh` **31/31**；`bun scripts/rollback-registry.ts` **PASS**（16 active / 0 proving / 0 unmanifested / 3 exempt）；`openspec validate` 两份均通过。
+> ⚠ **仍未做（下一批候选）**：① 上条「勘误」里的两处指针 + 「同节双 claim」的拆解；② `record-discipline` 守卫的**扫描面**是否要覆盖 `openspec/changes/**` 与 `prompts/**`（扩判据 ⇒ 属治理面必审）；③ 指针标识符名断言（v2.80 登记）与 base 清单对主题文档的处置。
+
+---
+
 > **v2.80 手抄副本收口（结算键 / 可修复码 / INFO 码改指针）+ 两处措辞精度 + 清单覆盖面如实登记（2026-11-28）**：
 > **原则**：区分两类「手抄」——**描述面**（主题文档：无人执行 ⇒ 漂移**静默**）一律改成**指针**；**操作面**（prompt：漂移会被检查器**响亮拒绝**或由 fail-closed 兜住）保留操作枚举、只修不精确处。
 > **主题文档 §4**：① 「7 必填键」枚举 → 指针（`SETTLEMENT_REQUIRED_KEYS`；⚠ **不记计数** —— 该行随结算门段在回滚时整段删除 ⇒ 计数没有稳定的守卫锚点）；② 结算失败的「可修复码」枚举 + 被通配压缩的不可修复码 → 指针（`REPAIRABLE_SYNTH_CODES` / `UNREPAIRABLE_SYNTH_CODES` ∪ 未分类 fail-closed）；③ 严重度行的 `info` 码字面 → 指针（`INFO_CODES`）；④ 闭集分组行里点名的 info 码去掉（避免第三处字面）。

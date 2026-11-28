@@ -52,23 +52,7 @@
 
 判据真源 = **ADR 的 `## Verification` 章（V1–V11b）**；本表只做映射与状态登记，不复制判据正文。
 
-| AC | 来源 V | 判据摘要 | 当前状态 |
-|---|---|---|---|
-| AC1 | V1 | 合成节点以 `deps`=全部内容节点存在；全 done 前 `ready` 不列、全 done 后自动列 | ✅ 已实测 |
-| AC2 | V2 | `lib/plan-topics.ts` 与 `scripts/plan-topic-check.ts` **零改动** | ✅ 已实测（限场景口径） |
-| AC3 | V3 | 产物落 `nodes/<m-id>/RESULT.md`；父写面不变；不进 `PLAN_REF_ROOTS` | ✅ 已实测 |
-| AC4 | V4 | 「最重项必须进结论层」有机械判据（前提：稳定 token + 五节结构） | ⬜ B1 |
-| AC5 | V5a | 全部合成节点 `deps` 之**并集** == 全部内容节点 | ⬜ B1 |
-| AC6 | V5b | **当前答案节点**（id 整数后缀最大）的 `deps` 覆盖全部内容节点 | ⬜ B1 |
-| AC7 | V5c | 合成节点不互依（`deps` 不含其它合成节点） | ⬜ B1 |
-| AC8 | V6 | 根材料吸收量 = 合成稿体积（实测 244,703 B → 35,265 B，−86%） | ✅ 已实测 |
-| AC9 | V7 | 根 `tokens_input` 增量 ≤ 60,000，且无 `nodes/n[1-7]/RESULT.md` 的 read | ⬜ **需新根会话** |
-| AC10 | V8 | 合成质量 A/B：结论一致性 / 缺陷覆盖 / 裁决覆盖 + 最重项进结论层 | ✅ A 档 PASS |
-| AC11 | V9 | 上游语义锚点 P7 存在且绿（`check-upstream-anchors.sh` 报 OK） | ⬜ B1 步骤 ① |
-| AC12 | V10 | 零治理面漂移（仅 `prompts/plan.md` + `check-upstream-anchors.sh` 明列改动） | ✅ 限 B0 |
-| AC13 | V11 | 模型覆盖生效于**会话配置层**（`session_v2.model`） | ✅ 已实测 |
-| AC14 | V11b | provider **实际服务模型**（`session_message` per-message `model`）== 覆盖模型 | 🟡 语义已确认／判据待 B1 |
-| AC15 | D6 B1 | P7 锚点 → prompts → 载体 → 回滚迁移，四步**同批** | ⬜ B1 |
+> ⚠ **状态真源 = 归档 proposal 的 AC 表**（`openspec/changes/archive/2026-11-29-plan-synthesis-offload/proposal.md` 的 `## 验收标准`）；本草稿**不再复制 AC 表**（第三份副本会静默陈旧 —— 2026-11-29 复审实测：本文件此前仍有 9 行「⬜ B1」的陈旧状态）。转交项见 `openspec/changes/plan-synthesis-offload-followups/`（AC1 = V11b、AC2 = V7）。
 
 **附加 AC（判据追踪缺口，critic 第 3 轮 SF③）**：
 

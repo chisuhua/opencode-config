@@ -1,6 +1,6 @@
 # plan-synthesis-offload-followups — 主 change 归档时转交的两项（V11b 判据实现 + V7 实测）
 
-> **登记来源**：`openspec/changes/archive/2026-11-28-plan-synthesis-offload/`（主 change 归档时**显式转交**的两项 —— 主 change 的 `tasks.md` 里已标「转交本 change」）。
+> **登记来源**：`openspec/changes/archive/2026-11-29-plan-synthesis-offload/`（主 change 归档时**显式转交**的两项 —— 主 change 的 `tasks.md` 里已标「转交本 change」）。
 > **判据真源**：`docs/adr/ADR-plan-synthesis-offload.md` 的 `## Verification` 章（**V11b / V7 两行**为唯一真源）。本文件 `## 验收标准` 只做 **AC ↔ V 映射**，**不复制判据正文**（避免第二份可漂移副本）。
 > ⚠ **本路径未启用 `rdd-planner` / `rdd-builder`**：canonical 前置不存在 ⇒ 走**内置流程**。
 
@@ -9,7 +9,7 @@
 主 change（`plan-synthesis-offload`）的 B1 批把「合成步骤外置」的判据载体落地并验收，但有两项**在批内不可完成**，归档时必须显式转交（不转交 ⇒ 归档记录会声称「全绿」而事实不是）：
 
 1. **AC14 / V11b（判据未实现）**：V11b 要求「合成会话**全部** `type='assistant'` 消息的 `$.model.id` + `$.model.providerID` == 覆盖模型」。**语义已在 2026-11-26 实测确认**（同一会话的 assistant 消息在 model-fallback 的 429 切换前后分别记录 `minimax-cn/MiniMax-M3.1-Flash` 与 `commandcode/deepseek/deepseek-v4.1-flash` ⇒ 该字段反映**实际服务模型**，不是请求回显），但**判据载体没有实现** —— 需要新增一条对 `session_message` 的查询（`SELECT data FROM session_message WHERE session_id=<子会话> AND type='assistant'`）并把它接进可复跑的检查，属**新批**范围。
-2. **AC9 / V7（需新根会话实测）**：V7 要求根上下文 `tokens_input` 增量 ≤ 60,000、且根**没有** read 过 `nodes/n[1-7]/RESULT.md`。主 change 的实施会话根**已吸收全部材料**（它就是做这件事的会话）⇒ **不可归因**；必须在**新根会话**按同口径重跑「8 内容节点 + 1 合成节点」并排除探针量测段。
+2. **AC9 / V7（需新根会话实测）**：V7 要求根上下文 `tokens_input` 增量 ≤ 60,000、且根**没有** read 过 `nodes/n[1-7]/RESULT.md`。主 change 的实施会话根**已吸收全部材料**（它就是做这件事的会话）⇒ **不可归因**；必须在**新根会话**按同口径重跑「**7 内容节点 + 1 合成节点**」（`nodes/n[1-7]` + `m1`，与 ADR 的 V7 判据**同构**）并排除探针量测段。⚠ 若实跑用 8 个内容节点 ⇒ **不得判 PASS**（判据枚举是 `n[1-7]`）⇒ 须先由 architect 改判据。
 
 ## What Changes
 

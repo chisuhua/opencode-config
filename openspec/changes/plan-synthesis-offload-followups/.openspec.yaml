@@ -2,7 +2,7 @@
 #
 # 判据真源：docs/adr/ADR-plan-synthesis-offload.md 的 `## Verification` 章（**V11b / V7 两行**）
 # 验收标准：openspec/changes/plan-synthesis-offload-followups/proposal.md 的 `## 验收标准`（AC ↔ V 映射）
-# 来源：openspec/changes/archive/2026-11-28-plan-synthesis-offload/（主 change 归档时显式转交的两项）
+# 来源：openspec/changes/archive/2026-11-29-plan-synthesis-offload/（主 change 归档时显式转交的两项）
 schema: spec-driven
 created: 2026-11-28
 skip_specs: true

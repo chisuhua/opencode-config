@@ -56,7 +56,7 @@
 | AC12 | V10 | 零治理面漂移（仅明列文件改动） | ✅ 限 B0 |
 | AC13 | V11 | 模型覆盖生效于会话配置层（`session_v2.model`） | ✅ 已实测 |
 | AC14 | V11b | provider 实际服务模型（`session_message` per-message `model`）== 覆盖模型 | ➡️ **转交** `openspec/changes/plan-synthesis-offload-followups/`（AC1）—— 语义已确认（2026-11-26 实测），**判据载体未实现**（属新批） |
-| AC15 | D6 B1 | 四步同批且顺序符合 | ✅ `tasks.md` 的 0 → ① → ② → ③ → ④ 顺序完成 |
+| AC15 | D6 B1 | 四步同批且顺序符合 | ✅ **由构造保证**（四步落在同一提交链、顺序 0 → ① → ② → ③ → ④）；⚠ 四步**先后**无外部可核痕迹 ⇒ 记录即证据（属自述） |
 | **AC16** | — | D4 的 slug 判据与 info 级前置检查在步骤 0 补 V 编号 + 载体 | ✅ `design.md`（V4a/V4b/V4c/V5d 规格）+ 实现 |
 | **AC17** | — | `prompts/plan-worker.md:28` 落稳定 token 纪律（唯一落点、存量不追溯） | ✅ 步骤 ② 已落 |
 | **AC18** | — | `prompts/plan.md` 合成节内容齐（五节 / 根裁决集 / 答案惯例 / 阈值 / 模型覆盖） | ✅ 步骤 ② 已落 |
