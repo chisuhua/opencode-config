@@ -130,7 +130,7 @@
     },
     {
       "path": "docs/architecture/plan-topics-topic-model.md",
-      "find": "**违规码闭集**（23 个；真源 = `lib/plan-topics.ts` 的**运行期常量** `VIOLATION_CODES`，联合类型由其派生 ⇒ **本表不再复制清单**）：按用途分组为 结构 / 内容 / 缓存 / 取消 / 在飞与 fence / **结算门**（D4）/ **目标审查**（D5，仅 `dispatch` 且有可派节点）/ CLI；**逐码取值以真源为准**（⚠ 计数由 `tests/plan-topics.test.ts` 与本文件比对，防静默陈旧）。\n\n**结算门**（`ADR-plan-collaboration-hardening` D4，**仅 `final` 口径**）：存在**非 cancelled** 合成节点（`^m[1-9][0-9]*$`）∧ 已收尾（全终态 ∧ 无在飞 ∧ **其余**阻断数 = 0，天然排除本门两码自身）⇒ 要求 `TOPIC.md` 的 `## 结算记录`（`yaml` 围栏块 + **必填键齐备**；键名以 `lib/plan-topics.ts` 的 `SETTLEMENT_REQUIRED_KEYS` 为准 ⇒ **本表不复制清单、也不记计数**（该行随结算门段在回滚时整段删除 ⇒ 计数无稳定的守卫锚点））。\n- `settlement_missing`：记录缺失或字段不全。\n- `settlement_failed_not_superseded`：记录 `answer_node` ≠ 当前答案节点（过期）；或 `exit≠0` 且失败集含**任一可修复码**（集合以 `lib/plan-topics.ts` 的 `REPAIRABLE_SYNTH_CODES` 为准 ⇒ **本表不复制清单**）⇒ 必须追加更大的合成节点；全不可修复（`UNREPAIRABLE_SYNTH_CODES` ∪ **未分类码**，fail-closed）⇒ 须 `action: accept-with-gap` + `gap_reason`。\n- **grandfather 例外（判据生效前已结算）**：答案节点 `max(finished_at)` 的 UTC 日期**严格早于** `2026-11-27`（`SETTLEMENT_CRITERIA_SINCE`）⇒ 含可修复码也可 `accept-with-gap`，但 `gap_reason` 抽出的码集合（`/synth_[a-z_]+/g`）必须覆盖 `blocking` 里的可修复码与未分类码；**无已闭合 attempt ⇒ 不适用**。\n",
+      "find": "**违规码闭集**（23 个；真源 = `lib/plan-topics.ts` 的**运行期常量** `VIOLATION_CODES`，联合类型由其派生 ⇒ **本表不再复制清单**）：按用途分组为 结构 / 内容 / 缓存 / 取消 / 在飞与 fence / **结算门**（D4）/ **目标审查**（D5，仅 `dispatch` 且有可派节点）/ CLI；**逐码取值以真源为准**（⚠ 计数由 `tests/plan-topics.test.ts` 与本文件比对，防静默陈旧）。\n\n**结算门**（`ADR-plan-collaboration-hardening` D4，**仅 `final` 口径**）：存在**非 cancelled** 合成节点（`^m[1-9][0-9]*$`）∧ 已收尾（全终态 ∧ 无在飞 ∧ **其余**阻断数 = 0，天然排除本门两码自身）⇒ 要求 `TOPIC.md` 的 `## 结算记录`（`yaml` 围栏块 + **必填键齐备**；键名以 `lib/plan-topics.ts` 的 `SETTLEMENT_REQUIRED_KEYS` 为准 ⇒ **本表不复制清单、也不记计数**（本批选择不加：如需钉住可仿 `VIOLATION_CODES` 的计数断言加一条回滚兼容正则））。\n- `settlement_missing`：记录缺失或字段不全。\n- `settlement_failed_not_superseded`：记录 `answer_node` ≠ 当前答案节点（过期）；或 `exit≠0` 且失败集含**任一可修复码**（集合以 `lib/plan-topics.ts` 的 `REPAIRABLE_SYNTH_CODES` 为准 ⇒ **本表不复制清单**）⇒ 必须追加更大的合成节点；全不可修复（`UNREPAIRABLE_SYNTH_CODES` ∪ **未分类码**，fail-closed；`UNREACHABLE_SYNTH_CODES` 由门前提排除）⇒ 须 `action: accept-with-gap` + `gap_reason`。\n- **grandfather 例外（判据生效前已结算）**：答案节点 `max(finished_at)` 的 UTC 日期**严格早于** `2026-11-27`（`SETTLEMENT_CRITERIA_SINCE`）⇒ 含可修复码也可 `accept-with-gap`，但 `gap_reason` 抽出的码集合（`/synth_[a-z_]+/g`）必须覆盖 `blocking` 里的可修复码与未分类码；**无已闭合 attempt ⇒ 不适用**。\n",
       "replace": "**违规码闭集**（20 个）：结构 `schema_invalid` / `invalid_node_id` / `duplicate_node_id` / `cycle` / `dangling_dep` / `duplicate_dep` / `orphan_node_dir`；内容 `missing_brief` / `missing_deliverable` / `brief_tampered`；缓存 `cache_ahead` / `cache_behind`；取消 `cancelled_unattributed` / `cancelled_open_attempt` / `cancelled_dep_active`；在飞与 fence `duplicate_open_attempt` / `stale_inputs`；CLI `out_of_scope` / `empty_topic` / `git_error`。\n"
     },
     {
@@ -198,11 +198,5 @@
         "tests/"
       ]
     ]
-  },
-  "last_drill": {
-    "sha": "735fce1f4084660262dd9557c904b6e85aff7338",
-    "at": "2026-11-28",
-    "result": "pass",
-    "content_hash": "2fbf3e6dd92c140920498545fac4ec297eb391bbe91202dbfe298f7ebee341dd"
   }
 }
