@@ -6,7 +6,7 @@
 
 > 5 段草稿（Why / What Changes / Acceptance / Capabilities / Impact）。planner 产出。
 > 决策依据：`docs/adr/ADR-plan-synthesis-offload.md`（**Proposed**，D1–D7；oracle 3 轮 + critic 3 轮，第 3 轮 **APPROVE_WITH_CONDITIONS / `mergeable: yes` / 无 BLOCKER**）
-> 关联 change：`openspec/changes/plan-synthesis-offload/`（本次立项）
+> 关联 change：`openspec/changes/archive/2026-11-29-plan-synthesis-offload/`（2026-11-29 归档）；转交项 `openspec/changes/plan-synthesis-offload-followups/`
 > ⚠ **本路径未启用 `rdd-planner` / `add-improve`**：`rdd-planner` 前置（`.rddf/state/.arch-handoff.json`）不存在；`add-improve` 的 HARD-GATE 形态与本仓 5 段排版不兼容（本仓先例见 `.rddf/roadmap/test-debt-e2e-followup.md` §6 说明）⇒ 走**内置流程**。
 
 ## Why

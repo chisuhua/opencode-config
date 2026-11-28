@@ -45,26 +45,26 @@
 | AC1 | V1 | 合成节点以 `deps`=全部内容节点存在；全 done 前 `ready` 不列、全 done 后自动列 | ✅ 已实测 |
 | AC2 | V2 | `lib/plan-topics.ts` 与 `scripts/plan-topic-check.ts` 零改动 | ✅ 已实测（场景口径） |
 | AC3 | V3 | 产物落 `nodes/<m-id>/RESULT.md`；父写面不变；不进 `PLAN_REF_ROOTS` | ✅ 已实测 |
-| AC4 | V4 | 「最重项必须进结论层」有机械判据 | ⬜ B1 |
-| AC5 | V5a | 全部合成节点 `deps` 之并集 == 全部内容节点 | ⬜ B1 |
-| AC6 | V5b | 当前答案节点（id 整数后缀最大）`deps` 覆盖全部内容节点 | ⬜ B1 |
-| AC7 | V5c | 合成节点不互依 | ⬜ B1 |
+| AC4 | V4 | 「最重项必须进结论层」有机械判据 | ✅ `scripts/plan-synthesis-check.ts`（V4a/V4b）+ `tests/plan-synthesis.test.ts` |
+| AC5 | V5a | 全部合成节点 `deps` 之并集 == 全部内容节点 | ✅ 同上（V5a–V5d 用例） |
+| AC6 | V5b | 当前答案节点（id 整数后缀最大）`deps` 覆盖全部内容节点 | ✅ 同上（V5b 用例） |
+| AC7 | V5c | 合成节点不互依 | ✅ 同上（V5c 用例） |
 | AC8 | V6 | 根材料吸收量 = 合成稿体积（−86%） | ✅ 已实测 |
-| AC9 | V7 | 根 `tokens_input` 增量 ≤ 60,000，且无 `nodes/n[1-7]/RESULT.md` 的 read | ⬜ **需新根会话** |
+| AC9 | V7 | 根 `tokens_input` 增量 ≤ 60,000，且无 `nodes/n[1-7]/RESULT.md` 的 read | ➡️ **转交** `openspec/changes/plan-synthesis-offload-followups/`（AC2）—— 主 change 的实施会话根已吸收全部材料 ⇒ 不可归因 |
 | AC10 | V8 | 合成质量 A/B（结论 / 缺陷 / 裁决 / 最重项进结论层） | ✅ A 档 PASS |
-| AC11 | V9 | P7 上游语义锚点存在且绿 | ⬜ B1 步骤 ① |
+| AC11 | V9 | P7 上游语义锚点存在且绿 | ✅ `scripts/check-upstream-anchors.sh` P7 + 31/31 |
 | AC12 | V10 | 零治理面漂移（仅明列文件改动） | ✅ 限 B0 |
 | AC13 | V11 | 模型覆盖生效于会话配置层（`session_v2.model`） | ✅ 已实测 |
-| AC14 | V11b | provider 实际服务模型（`session_message` per-message `model`）== 覆盖模型 | 🟡 语义已确认／判据待 B1 |
-| AC15 | D6 B1 | 四步同批且顺序符合 | ⬜ B1 |
-| **AC16** | — | D4 的 slug 判据与 info 级前置检查在步骤 0 补 V 编号 + 载体 | ⬜ B1 步骤 0 |
-| **AC17** | — | `prompts/plan-worker.md:28` 落稳定 token 纪律（唯一落点、存量不追溯） | ⬜ B1 步骤 ② |
-| **AC18** | — | `prompts/plan.md` 合成节内容齐（五节 / 根裁决集 / 答案惯例 / 阈值 / 模型覆盖） | ⬜ B1 步骤 ② |
+| AC14 | V11b | provider 实际服务模型（`session_message` per-message `model`）== 覆盖模型 | ➡️ **转交** `openspec/changes/plan-synthesis-offload-followups/`（AC1）—— 语义已确认（2026-11-26 实测），**判据载体未实现**（属新批） |
+| AC15 | D6 B1 | 四步同批且顺序符合 | ✅ `tasks.md` 的 0 → ① → ② → ③ → ④ 顺序完成 |
+| **AC16** | — | D4 的 slug 判据与 info 级前置检查在步骤 0 补 V 编号 + 载体 | ✅ `design.md`（V4a/V4b/V4c/V5d 规格）+ 实现 |
+| **AC17** | — | `prompts/plan-worker.md:28` 落稳定 token 纪律（唯一落点、存量不追溯） | ✅ 步骤 ② 已落 |
+| **AC18** | — | `prompts/plan.md` 合成节内容齐（五节 / 根裁决集 / 答案惯例 / 阈值 / 模型覆盖） | ✅ 步骤 ② 已落 |
 
 ## 非目标
 
 - 不追求「规模无上限」：合成会话自身仍要装下全部子产出（实测 132,909 tokens），**不可缓解**。
-- 不在本 change 声称 provider 层「已覆盖」：V11b 语义已确认，但判据未实现前只能说「可机判」。
+- 不在本 change 声称 provider 层「已覆盖」：V11b 语义已确认，但判据未实现 ⇒ **已转交** `openspec/changes/plan-synthesis-offload-followups/`（AC1）。
 - 不改机制面（`lib/plan-topics.ts` / `scripts/plan-topic-check.ts` / 20 码闭集 / 四值退出码）。
 - 不新增 agent（B 档兜底未触发）；不新增派发通道。
 
