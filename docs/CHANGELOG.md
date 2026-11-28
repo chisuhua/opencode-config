@@ -16,8 +16,10 @@
 > **`prompts/plan.md`**：① `--detach` 的适用条件改成**可执行形式**（只用于「图里确有该边、下游实际不需要本节点产物」的误记边；前提不变 = 目标必须是活跃下游）；② 补**重建顺序**（先 `add` 新节点 —— `add` 拒「deps 指向不存在的节点」，再把下游用新 id 重建、`deps` 指向它）；③ 两处「未裁决 ⇒ 仅作前提候选 + 各自证伪条件，不得当依据」标签**字面对齐**。
 > **清单覆盖面如实登记**：`tests/plan-topics.test.ts` 的两处断言（闭集计数比对 / 完备性扫描）是机制产物，但只在 **base** 清单的 `delete[]` 里覆盖 ⇒ 硬化的**单清单回滚**会保留它们（无害：回滚后 `（20 个）== 20`、完备性扫描对 20 码仍成立，drill 副本已实测）⇒ 已在清单 `notes` 如实登记，**不另加 edit**（加 edit 会把测试块文本 pin 进清单，反增漂移面）。
 > **回滚面**：两份清单共 **5 处 `find`** 随文本刷新（hardening `edits[17]/[19]/[23]`、base `edits[5]/[8]`，逐条验证恰好命中 1 次）⇒ 同批 drill：**先 overlay 后 base** 两份都 **PASS**（基线 `735fce1` / `dcd1dbb`）⇒ 回填 `last_drill` 并转回 `active`（census 回到 16 active / 0 proving）。
-> **有意保留（不是遗漏）**：稳定语法 / 字面量类的手抄**不**改指针 —— `SYNTH_ID_RE` / `NODE_ID_RE` / `STATUS_SENTINEL` / `TOPIC_GOAL_SECTIONS` / `C1–C99` 与「3 行内」/ §5 命令面表 / 日期字面量 `2026-11-27`：它们是**稳定语法与参考内容**（改动会引起连锁语义变更 ⇒ 不会静默漂移），且主题文档的职责就是「当前态快照」；全改指针会让参考文档失去可读性。⇒ 此后若变更这些常量，须同批更新文档。
+> **有意保留（不是遗漏）**：稳定语法 / 字面量类的手抄**不**改指针 —— `SYNTH_ID_RE` / `NODE_ID_RE` / `STATUS_SENTINEL` / `TOPIC_GOAL_SECTIONS` / `C1–C99` 与「3 行内」/ §5 命令面表 / 日期字面量 `2026-11-27`：前几类是**稳定语法与字面量**（改动会引起连锁语义变更 ⇒ 不会静默漂移）；§5 命令面表与 `--detach` 的适用判断属**行为描述**（**无机判** ⇒ 漂移靠运行期被拒或审阅发现，`--detach` 那条已在 prompt 与主题文档 §10 保持同构）。全改指针会让参考文档失去可读性 ⇒ 此后若变更这些常量，须同批更新文档。
 > **闸门**：`bun test tests/` **1395 pass / 1 skip / 0 fail**（1396 tests / 43 files）；`scripts/check-upstream-anchors.sh` **31/31**；`bun scripts/rollback-registry.ts` **PASS**（16 active / 0 proving / 0 unmanifested / 3 exempt）。
+> **已接受的残余（如实登记）**：① 文档里的**指针标识符名**本身仍是手抄（常量若改名 ⇒ 文档静默指空；`check-upstream-anchors.sh` 不锚该文档）⇒ 概率低于集合陈旧，暂不加断言；② **base 清单不处置主题文档**（既不删也不改）⇒ 单独回滚 base 后这份「当前态」快照仍在，其指针会指向已被删掉的 `lib/plan-topics.ts` ⇒ 下一批候选（可与「指针名断言」一并做）。
+> **复审修（同批）**：oracle 复审指出三类记录准确性问题并已修 —— ① registry 两条目 `notes` 的归属错位（base 清单不含主题文档 edit；hardening 的 prompt edit 是 `edits[17]/[19]`）；② 主题文档 §4 的理由句过度声称（「计数无锚点」→「本批选择不加」）与漏项（补 `UNREACHABLE_SYNTH_CODES`）；③ 主题文档 §10 的 detach 旧措辞与 prompt 未同构（本批原则的自伤点）。修后 `edits[23]` 的 find 再刷新（1154 字符，覆盖两段不变）+ 重跑 overlay drill PASS（基线 `718b565`），并**保留副本**核实：回滚后 `settlement_` 命中 0 / 闭集行回「（20 个）」/ §10 新措辞保留（该段不入清单，已登记）。
 
 ---
 
