@@ -12,6 +12,16 @@
 
 ---
 
+---
+
+> **v2.84 P1 判据可靠性：主题文档指针名断言 + base 清单处置该文档（2026-11-29）**：
+> **背景**：v2.80 把主题文档 §4 的 `synth_*` 手抄清单改成了指针（`VIOLATION_CODES` / `SETTLEMENT_REQUIRED_KEYS` / 三组 `*_SYNTH_CODES`）；本轮核查确认那一步已完成，但留下两个缺口。
+> **缺口 1（无断言）**：常量改名而文档不改 ⇒ 文档**静默指空**。新增断言（`tests/plan-topics.test.ts`）：5 个名字**都**须出现在文档里、且**都**存在于 `lib/plan-topics.ts`。⚠ **初版写法是错的**：写成「按出现过滤 + `referenced.length >= 4`」⇒ 改坏一个名字会自动被 filter 掉、阈值仍过 —— 实测「改坏 `SETTLEMENT_REQUIRED_KEYS` ⇒ 40 pass」⇒ 已收紧为 5 名硬性；收紧后判别力实测「改坏 ⇒ 1 fail、恢复 ⇒ 40 pass」。回滚态用 `existsSync` 双缺即跳过（base 退役同时删本测试与 `lib` ⇒ 不假红）。
+> **缺口 2（base 清单不处置主题文档）**：base 回滚删 `lib/plan-topics.ts` 等却不处置 `docs/architecture/plan-topics-topic-model.md` ⇒ 当前态快照残留、指针指向已删真源（v2.80 审稿记为 N7）。⇒ `plan-topics.json` 的 `delete[]` 增补该文档（退役 ⇒ 该文档描述的能力整体消失）；顺序耦合登记：hardening 的 4 条 edits 改该文档 ⇒ 后退役者 rebase。
+> **演练**：base 清单内容实质改动 ⇒ 两段式重跑 ⇒ **PASS**（基线 `ffde319`）；副本里确认主题文档与含新断言的 `tests/plan-topics.test.ts` 均已删除；其余清单的失配为已登记的 `find_count` / `missing_file` 顺序耦合。
+> **闸门**：`bun test tests/` **1414 pass / 1 skip / 0 fail**（1415 tests / **44** files，+1 = 新断言）；`scripts/check-upstream-anchors.sh` **31/31**；`bun scripts/rollback-registry.ts` **PASS**（census **16 active / 0 proving** / 0 unmanifested / 3 exempt）；`tests/verify_record_discipline.sh` **OK**。
+> ⚠ **仍未做**：① `prompts/plan.md:298` 的合成节指针仍指向非归档的 `design.md`（独立治理 patch）；② 组清单化 / 抽 `parseGraph` 到共享模块（P0 登记的前置阻塞）；③ 记录纪律守卫扫描面扩到 `openspec/changes/**` + `prompts/**`；④ registry 的 `active` 分支校验 `watch[]`；⑤ V7 实测（需新根会话，AC2）。
+
 > **v2.83 回滚清单的共享 claim 收口：登记顺序纪律 + 精确 AC7 因果（2026-11-29）**：
 > **实测问题**：保留的 drill 副本里跑清单守卫（不跳过）⇒ 回滚 `plan-synthesis-offload` 后，`plan-topics.json` 的 `edits[27][28]`（与 synthesis 的 `edits[0][1]` **逐字相同**的 2470 + 1798 字符）与 `plan-collaboration-hardening.json` 的 prompt `find` 全部「出现 0 次」。drill 在副本里**跳过**清单守卫（`ROLLBACK_DRILL_CHILD=1`）⇒ 这一面不进 drill 判定。
 > **字符级矩阵（本批实测）**：`prompts/plan.md` 被 **7 份**清单 claim —— `plan-topics` / `plan-synthesis-offload` / `plan-collaboration-hardening` / **`plan-delegate`** / `delegate-slot-kernel` / `role-class-write-set` / `delegate-knowledge-delivery`，其中 **6 份存在跨清单重叠（19 对）**（`delegate-knowledge-delivery` 编辑该文件但区间不与其余清单重叠）。plan 相关的关键对：hardening ⟂ base 3 对、hardening ⟂ synthesis 3 对、base ⟂ synthesis 2 对（逐字重复）、**base ⟂ plan-delegate 1 对**（base 改的 `edit:` 行落在 plan-delegate 的 4846 字符整段 `find` 内）。⚠ **顺序约束不止文本重叠**：按 `A.edits[].path ∩ B.delete[]`，plan 三份的**全序是 hardening → synthesis → base**（`synthesis → base` 1 条 = `prompts/plan-worker.md`）；另有两组 `delete ∩ delete`（hardening∩base 3 个 `tests/plan-topics-*.test.ts`、synthesis∩base `tests/plan-synthesis.test.ts`）**无顺序解**，后退役者删条目。
