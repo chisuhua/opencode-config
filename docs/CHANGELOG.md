@@ -24,7 +24,7 @@
 > **演练**：base 清单改动 ⇒ 两段式重跑 **PASS**（基线 `854f70a`），副本确认主题文档与 `tests/plan-topics-settlement.test.ts` 均已删除。**hardening 树变后也重跑了**（基线 `247c0b9`，清单内容未变、`content_hash` 不变）—— oracle 指出这是必须做完的一步，否则 `active` 的证据是过期的。
 > **顺带暴露的既有问题（本批不修，登记）**：hardening 的 `edits[23]` 会把 §4 从「指针形态」**还原成 v2.80 之前的手抄 20 码** ⇒ 等于把 v2.80（不属于 hardening）的改动一并回退（副本实测确认）。修它要改 hardening 的回滚语义 ⇒ 需单独评审。
 > **闸门**：`bun test tests/` **1414 pass / 1 skip / 0 fail**（1415 tests / **44** files）；`scripts/check-upstream-anchors.sh` **31/31**；`bun scripts/rollback-registry.ts` **PASS**（census **16 active / 0 proving** / 0 unmanifested / 3 exempt）；`tests/rollback-manifests.test.ts` **42 pass**；`tests/verify_record_discipline.sh` **OK**。
-> ⚠ **仍未做**：① `prompts/plan.md:298` 的合成节指针仍指向非归档的 `design.md`（独立治理 patch）；② hardening 的 `edits[23]` 语义漂移（见上）；③ 组清单化 / 抽 `parseGraph` 到共享模块（P0 登记的前置阻塞）；④ 形态守卫对「单行表格删除」开白；⑤ 记录纪律守卫扫描面扩到 `openspec/changes/**` + `prompts/**`；⑥ registry 的 `active` 分支校验 `watch[]`；⑦ V7 实测（需新根会话，AC2）。
+> ⚠ **仍未做**：① `prompts/plan.md:298` 的合成节指针仍指向非归档的 `design.md`（独立治理 patch）；② hardening 的 `edits[23]` 语义漂移（见上）；③ 组清单化 / 抽 `parseGraph` 到共享模块（P0 登记的前置阻塞）；④ **形态守卫对「单行表格删除」开白**（归属：下一批判据面；落地前 `docs/architecture/README.md` 的 Doc Map 悬空行**保持可见**，不得遗忘——回滚态留下指向已删文档的索引正是本仓「不留仍在宣称该能力的残留载体」判据要防的形态）；⑤ 记录纪律守卫扫描面扩到 `openspec/changes/**` + `prompts/**`；⑥ registry 的 `active` 分支校验 `watch[]`；⑦ V7 实测（需新根会话，AC2）；⑧ **V8 只比对清单内容哈希、不比对树**（`lib/rollback-registry.ts:255-265`）⇒ **树漂移时 `active` 的证据会过期且不可机检**（本轮靠手工重跑补上；下次「改被 edits pin 的文件却不改清单」会重现）⇒ 需单独立项（给 V8 加树比对会带进 git 开销与自指问题，不能顺手改）。
 
 
 ---
