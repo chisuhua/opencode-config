@@ -85,13 +85,13 @@ bun scripts/rollback-registry.ts --json     # 机读
 
 **共享 claim 与顺序纪律（同一文件的文本被多份清单 claim）**：
 
-本仓实测：`prompts/plan.md` 被 **6 份**清单 claim（`plan-topics` / `plan-synthesis-offload` / `plan-collaboration-hardening` / `plan-delegate` / `delegate-slot-kernel` / `role-class-write-set`），字符级重叠 19 对。按以下口径处理：
+本仓实测：`prompts/plan.md` 被 **7 份**清单 claim（`plan-topics` / `plan-synthesis-offload` / `plan-collaboration-hardening` / `plan-delegate` / `delegate-slot-kernel` / `role-class-write-set` / `delegate-knowledge-delivery`），其中 **6 份存在字符级重叠（19 对）**（`delegate-knowledge-delivery` 编辑该文件但区间不与其余清单重叠）。按以下口径处理：
 
 1. **默认允许共享 claim**：每份清单各自**从 HEAD** 出发 drill ⇒ 都能执行、都 PASS。`find` 恰好 1 次不禁止多份清单命中同一段。
-2. **为什么 base 必须删合成节（实测因果，已复现）**：`tests/config-guards.test.ts` 的 AC7 用 `sectionOf(PLAN_MD, '交回后的收尾三问')` 取段 —— 段体从 `### 交回后的收尾三问`（`prompts/plan.md:184`）到**下一个 H2/H3**，HEAD 上那个边界是 `## 多会话协作`（`:207`）。**base 回滚删掉该 H2 ⇒ 段边界消失 ⇒ 段体一路吞并到 `:239`（含 `#### 合成节点`）⇒ AC7 因 `m1`/`synth_*` 等 token 报「新标识符」⇒ 红**（复测：`--keep` 副本里 `bun test tests/config-guards.test.ts -t AC7` 1 fail，aSection 185-239、含 `#### 合成节点`）。⇒ 强行分层（base 不删合成节）会把 base drill 从绿变红。
-3. **不要为了「少一处 rebase」移除上层的补丁**（实测反例）：曾把 `plan-collaboration-hardening` 的 6 条 `prompts/plan.md` 编辑移除 ⇒ 该机制单独退役后留下 **4 处可执行指令悬空**（让跑已删的 `scripts/plan-models-check.sh`、用已删的 `plan-topic-check.ts add`、相信已删的 `settlement_missing` 结算门）⇒ **绿但错**，比「清单 rebase」严重得多（本文件开头的「不留仍在宣称该能力的残留载体」判据）。⇒ **纯补丁也不移除**，宁可让后退役者 rebase。
+2. **为什么 base 必须删合成节（实测因果，已复现）**：`tests/config-guards.test.ts` 的 AC7 用 `sectionOf(PLAN_MD, '交回后的收尾三问')` 取段 —— 段体从 `### 交回后的收尾三问`（`prompts/plan.md:184`）到**下一个 H2/H3**，HEAD 上那个边界是 `## 多会话协作`（`:207`）。**若只删 H2 而保留合成节（= 移除 `[27][28]` 的分层变体）⇒ 段边界消失 ⇒ 段体一路吞并到 `:239`（含 `#### 合成节点`）⇒ AC7 因 `m1`/`synth_*` 等 token 报「新标识符」⇒ 红**（复测：`--keep` 副本里 `bun test tests/config-guards.test.ts -t AC7` 1 fail，aSection 185-239、含 `#### 合成节点`）。**全量 base（含删合成节）为绿**（`last_drill` PASS）。⇒ 强行分层（base 不删合成节）会把 base drill 从绿变红。
+3. **不要为了「少一处 rebase」移除上层的补丁**（实测反例）：曾把 `plan-collaboration-hardening` 的 6 条 `prompts/plan.md` 编辑移除 ⇒ 该机制单独退役后留下 **4 处可执行指令悬空**（3 类 4 处：`:310` 让跑已删的 `scripts/plan-models-check.sh`、`:271` 让用已删的 `plan-topic-check.ts add`、`:314`/`:217` 声称已删代码的 `settlement_missing` 结算门；行号见清单 notes 与 CHANGELOG）⇒ **绿但错**，比「清单 rebase」严重得多（本文件开头的「不留仍在宣称该能力的残留载体」判据）。⇒ **纯补丁也不移除**，宁可让后退役者 rebase。
 4. **退役顺序的可核口径（从清单 JSON 直接算，不需要新判据）**：
-   - **文件删除型**：`A.edits[].path ∩ B.delete[] ≠ ∅ ⇒ A 必须先退役`（B 会删掉 A 要改的文件）。本仓实测：**hardening → base 4 条**（`lib/plan-topics.ts` / `scripts/plan-topic-check.ts` / `prompts/plan-worker.md` / `tests/plan-synthesis.test.ts`）、**hardening → synthesis 2 条**（`scripts/plan-synthesis-check.ts` / `tests/plan-synthesis.test.ts`）。
+   - **文件删除型**：`A.edits[].path ∩ B.delete[] ≠ ∅ ⇒ A 必须先退役`（B 会删掉 A 要改的文件）。本仓实测：**hardening → base 5 条**（`lib/plan-topics.ts` / `scripts/plan-topic-check.ts` / `prompts/plan-worker.md` / `tests/helpers/plan-topic-fixture.ts` / `tests/plan-synthesis.test.ts`）、**hardening → synthesis 2 条**（`scripts/plan-synthesis-check.ts` / `tests/plan-synthesis.test.ts`）。
    - **区间重叠型**：两份清单对同一文件的 `edits` 在**字符级重叠** ⇒ 顺序自由，但**后退役者必 rebase**（先退役者已改/删那段）。本仓实测（`prompts/plan.md`，plan 相关）：hardening ⟂ base 3 对、hardening ⟂ synthesis 3 对、base ⟂ synthesis 2 对（逐字重复 2470 + 1798 字符）、**base ⟂ plan-delegate 1 对**（base 改的 `edit:` 行落在 plan-delegate 的 4846 字符整段 `find` 内）。
    - ⚠ 不要用「引入顺序」当口径：它既无字段登记也不可机核。
 5. **累积退役时后退役者需 rebase**：前一份执行后，后者的 `find`（共享文本已删/已改）与 `delete` 目标（文件已删）可能失效 ⇒ 重算清单后再跑。这是**顺序退役的正常维护**，不是清单错误；drill 的「单清单从 HEAD」模型本就无法验证累积状态。「后退役者」= 本轮序列里较晚执行的那份；同 commit 退役两份时按第 4 条决定谁先、另一份在同 commit 里 rebase。

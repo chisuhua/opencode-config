@@ -2,7 +2,7 @@
   "version": 1,
   "mechanism": "plan-collaboration-hardening",
   "adr": "docs/adr/ADR-plan-collaboration-hardening.md",
-  "notes": "覆盖面 = ADR-plan-collaboration-hardening 的 P0–P5 + v3 grandfather：① **删本机制的产物**（模型配置 `plan-models.json` + 校验脚本 + 三个新测试 + 本清单自身）；② **逐段回退 11 个被改动的既有文件**（`lib/plan-topics.ts` 结算两码 + grandfather + 目标审查码、`scripts/plan-topic-check.ts` 的 `add` 子命令、`scripts/plan-synthesis-check.ts` 的 V6 三码、`prompts/plan.md` / `prompts/plan-worker.md` 的纪律段、主题文档 §4/§5/§10、两个测试文件与 fixture、`governance-paths.json` 的自纳入条目、`build-worker-design/TOPIC.md` 的结算记录块）；③ **退役 registry 条目**（`retire[]` 结构化转态 ⇒ 条目转 `retired` 并撤 `watch[]` / `manifest_ref`）。⚠ **决策记录留存**（与本仓既有清单同口径，如 `plan-delegate` / `delegate-slot-kernel`）：本 ADR、审稿与验收报告、improvement 草稿、change 三件**一律不删** ⇒ 回滚的是**机制**，不是「记录」；ADR §回滚面 里「③ 删除本 ADR 文件」一条按本清单口径**作废**（删 ADR 会让 M1「registry 指向的 ADR 不存在」红，除非连带删条目 —— 而 `retire[]` 是结构化转态、不删条目）。⚠ **刻意保留**：`.rddf/plan-topics/v7-probe/**`（V7 探针产物 = 本 ADR 的**决策证据**，非机制产物 ⇒ 回滚不删；其中的结算记录随结算门失效成为惰性文本）。⚠ **债指针已随清单落地而删除**（`.rddf/rollback/pending/plan-collaboration-hardening.md`）：M7 要求「债文件存在 ⇒ 必有 unmanifested 条目」，本机制已有清单 ⇒ 条目转 `proving` ⇒ 该文件成为孤儿 ⇒ 删除（债已由本清单偿还，覆盖面见本 `notes`）。 2026-11-28（第五批）：清单覆盖面的一处精确化 —— `tests/plan-topics.test.ts` 里由本机制连带产生的两处断言（闭集「计数」比对 与 闭集完备性扫描）只在 base 清单 `.rddf/rollback/plan-topics.json` 的 `delete[]` 里覆盖；本清单的**单清单回滚**会保留它们（无害：回滚后 `（20 个）== 20`、完备性扫描对 20 码仍成立，drill 副本已实测）⇒ 这里如实登记，不另加 edit（加 edit 会把该测试块的文本 pin 进清单，反增漂移面）。\n\n**2026-11-29（P0 归属收口 —— 保留 33 条 edits）**：曾移除 6 条 `prompts/plan.md` 编辑（33→27）⇒ **已回退**：移除后本清单单独退役会留下 4 处**可执行指令悬空**（`:310` 让跑已删的 `scripts/plan-models-check.sh`、`:271` 让用已删的 `plan-topic-check.ts add`、`:314`/`:217` 声称已删代码的 `settlement_missing` 守卫）⇒ 绿但错。宁可让后退役者 rebase。⚠ 顺序口径（README 第 4 条）：**文件删除型本清单先**（命中 base 的 `delete[]` 4 条、synthesis 的 2 条）；区间重叠型本清单与 base/synthesis 顺序自由但后者 rebase。",
+  "notes": "覆盖面 = ADR-plan-collaboration-hardening 的 P0–P5 + v3 grandfather：① **删本机制的产物**（模型配置 `plan-models.json` + 校验脚本 + 三个新测试 + 本清单自身）；② **逐段回退 11 个被改动的既有文件**（`lib/plan-topics.ts` 结算两码 + grandfather + 目标审查码、`scripts/plan-topic-check.ts` 的 `add` 子命令、`scripts/plan-synthesis-check.ts` 的 V6 三码、`prompts/plan.md` / `prompts/plan-worker.md` 的纪律段、主题文档 §4/§5/§10、两个测试文件与 fixture、`governance-paths.json` 的自纳入条目、`build-worker-design/TOPIC.md` 的结算记录块）；③ **退役 registry 条目**（`retire[]` 结构化转态 ⇒ 条目转 `retired` 并撤 `watch[]` / `manifest_ref`）。⚠ **决策记录留存**（与本仓既有清单同口径，如 `plan-delegate` / `delegate-slot-kernel`）：本 ADR、审稿与验收报告、improvement 草稿、change 三件**一律不删** ⇒ 回滚的是**机制**，不是「记录」；ADR §回滚面 里「③ 删除本 ADR 文件」一条按本清单口径**作废**（删 ADR 会让 M1「registry 指向的 ADR 不存在」红，除非连带删条目 —— 而 `retire[]` 是结构化转态、不删条目）。⚠ **刻意保留**：`.rddf/plan-topics/v7-probe/**`（V7 探针产物 = 本 ADR 的**决策证据**，非机制产物 ⇒ 回滚不删；其中的结算记录随结算门失效成为惰性文本）。⚠ **债指针已随清单落地而删除**（`.rddf/rollback/pending/plan-collaboration-hardening.md`）：M7 要求「债文件存在 ⇒ 必有 unmanifested 条目」，本机制已有清单 ⇒ 条目转 `proving` ⇒ 该文件成为孤儿 ⇒ 删除（债已由本清单偿还，覆盖面见本 `notes`）。 2026-11-28（第五批）：清单覆盖面的一处精确化 —— `tests/plan-topics.test.ts` 里由本机制连带产生的两处断言（闭集「计数」比对 与 闭集完备性扫描）只在 base 清单 `.rddf/rollback/plan-topics.json` 的 `delete[]` 里覆盖；本清单的**单清单回滚**会保留它们（无害：回滚后 `（20 个）== 20`、完备性扫描对 20 码仍成立，drill 副本已实测）⇒ 这里如实登记，不另加 edit（加 edit 会把该测试块的文本 pin 进清单，反增漂移面）。\n\n**2026-11-29（P0 归属收口 —— 保留 33 条 edits）**：曾移除 6 条 `prompts/plan.md` 编辑（33→27）⇒ **已回退**：移除后本清单单独退役会留下 4 处**可执行指令悬空**（`:310` 让跑已删的 `scripts/plan-models-check.sh`、`:271` 让用已删的 `plan-topic-check.ts add`、`:314`/`:217` 声称已删代码的 `settlement_missing` 守卫）⇒ 绿但错。宁可让后退役者 rebase。⚠ 顺序口径：**以 README 第 4 条为准**（文件删除型本清单先 —— 其 `edits[].path` 命中 base 与 synthesis 的 `delete[]`；区间重叠型本清单与 base/synthesis 顺序自由、后退役者 rebase）。",
   "delete": [
     "plan-models.json",
     "scripts/plan-models-check.sh",
@@ -198,11 +198,5 @@
         "tests/"
       ]
     ]
-  },
-  "last_drill": {
-    "sha": "c0adaa2c4cc1a7a98255126a71efc84861efcc0c",
-    "at": "2026-11-29",
-    "result": "pass",
-    "content_hash": "f341d8ee434f884032300759f78a07f53ddcb4ba10885e085efc92eb1cac954f"
   }
 }
