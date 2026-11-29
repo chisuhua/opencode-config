@@ -2,7 +2,7 @@
   "version": 1,
   "mechanism": "plan-synthesis-offload",
   "adr": "docs/adr/ADR-plan-synthesis-offload.md",
-  "notes": "plan 侧多节点协作的「合成」步骤外置（ADR-plan-synthesis-offload D1–D7）的回滚清单。回滚 = 删**四个载体**（V4/V5 判据载体 + V11b 判据载体，各含脚本与测试）+ 撤三处文本增补（prompts/plan.md 的「合成节点」节、prompts/plan-worker.md 的稳定 token 纪律、check-upstream-anchors.sh 的 P7 锚点）；机制面（lib/plan-topics.ts / scripts/plan-topic-check.ts）本轮零改动 ⇒ 不在 delete/edits 内。 ⚠ `openspec/changes/plan-synthesis-offload/`（proposal/design/tasks/.openspec.yaml）**不在 delete 内** —— 保留作决策与实施痕迹（ADR 仍存在，且 retired_evidence 指向它）；回滚后该 change 成为「实现已退役」的历史记录（**该 change 已于 2026-11-29 归档** ⇒ 路径改为 `openspec/changes/archive/2026-11-29-plan-synthesis-offload/`）。 2026-11-29（V11b 载体落地同批）：新增 `scripts/plan-model-served-check.ts` + `tests/plan-model-served-check.test.ts`（V11b 的实际服务模型判据载体；自包含 + 18 例测试 + 真实合成会话实测 PASS）⇒ **按 B1 先例把这两个载体纳入本清单的 delete**（本机制的清单覆盖本机制自己的新载体 ⇒ 回滚不留「仍在宣称该能力」的残留载体）。\n\n**2026-11-29（P0 归属收口 —— 共享 claim 登记）**：本清单与 `plan-topics` 对 `prompts/plan.md` 的合成节（S 区 296-329）**逐字重复 claim** —— 保留是因为 base 的 `config-guards` AC7 要求回滚后 S 区消失（见 base 清单 notes）；两份**各自从 HEAD drill 均 PASS**，**累积退役时后退役者需 rebase**（README「共享 claim 与顺序纪律」）。⚠ 退役顺序 hardening → synthesis / base（本清单删 `tests/plan-synthesis.test.ts` 整文件 ⇒ 必须晚于 hardening）。",
+  "notes": "plan 侧多节点协作的「合成」步骤外置（ADR-plan-synthesis-offload D1–D7）的回滚清单。回滚 = 删**四个载体**（V4/V5 判据载体 + V11b 判据载体，各含脚本与测试）+ 撤三处文本增补（prompts/plan.md 的「合成节点」节、prompts/plan-worker.md 的稳定 token 纪律、check-upstream-anchors.sh 的 P7 锚点）；机制面（lib/plan-topics.ts / scripts/plan-topic-check.ts）本轮零改动 ⇒ 不在 delete/edits 内。 ⚠ `openspec/changes/plan-synthesis-offload/`（proposal/design/tasks/.openspec.yaml）**不在 delete 内** —— 保留作决策与实施痕迹（ADR 仍存在，且 retired_evidence 指向它）；回滚后该 change 成为「实现已退役」的历史记录（**该 change 已于 2026-11-29 归档** ⇒ 路径改为 `openspec/changes/archive/2026-11-29-plan-synthesis-offload/`）。 2026-11-29（V11b 载体落地同批）：新增 `scripts/plan-model-served-check.ts` + `tests/plan-model-served-check.test.ts`（V11b 的实际服务模型判据载体；自包含 + 18 例测试 + 真实合成会话实测 PASS）⇒ **按 B1 先例把这两个载体纳入本清单的 delete**（本机制的清单覆盖本机制自己的新载体 ⇒ 回滚不留「仍在宣称该能力」的残留载体）。\n\n**2026-11-29（P0 归属收口 —— 共享 claim 登记）**：本清单与 `plan-topics` 对 `prompts/plan.md` 的合成节（S 区 296-329）**逐字重复 claim** —— 保留原因见 base 清单 notes（AC7 的段边界随 base 删除 H2 而消失，回滚后段体吞并合成节 ⇒ base 必须删它）。两份**各自从 HEAD drill 均 PASS**，**累积退役时后退役者需 rebase**（README「共享 claim 与顺序纪律」）。⚠ 退役顺序（可核口径 `A.edits[].path ∩ B.delete[] ≠ ∅ ⇒ A 先`）：hardening 先于本清单（hardening 命中本清单的 `delete[]` 2 条）；本清单与 base 顺序自由。",
   "retire": [
     "plan-synthesis-offload"
   ],
@@ -51,11 +51,5 @@
         "tests/"
       ]
     ]
-  },
-  "last_drill": {
-    "sha": "4387da01dbfcfdebc9544444afeac1a68a110449",
-    "at": "2026-11-29",
-    "result": "pass",
-    "content_hash": "a198d51140492e97013fc565f131a041f43ce06e54bf063a15ae03b8921436ae"
   }
 }
