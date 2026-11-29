@@ -184,5 +184,11 @@
   },
   "retire": [
     "plan-topics"
-  ]
+  ],
+  "last_drill": {
+    "sha": "854f70a301626e348734a1e079f1413641c7f454",
+    "at": "2026-11-29",
+    "result": "pass",
+    "content_hash": "562b71a2058f6bf19b19b794c4060f176e8b1ecd08291657592dc30fc6fc9ac4"
+  }
 }
