@@ -29,7 +29,8 @@
 > **回滚面**：按 B1 先例（本机制自己的清单覆盖自己的新载体）把两个载体纳入 `.rddf/rollback/plan-synthesis-offload.json` 的 `delete[]`；`watch[]` **不加**（载体是判据工具，不是机制在跑的锚点）。清单内容实质改动 ⇒ 两段式演练。
 > **runbook 更新**：`.rddf/reviews/plan-synthesis-offload-v7-runbook.md` 的量测段改为「一条命令出结论」，并给出「起点没记」的近似口径（派发前最后一条 assistant 的 `data.tokens.input`）与其偏差来源。
 > **仍未完成（AC2 本身）**：V7 的**实测**仍需**新根会话**（本会话根已吸收全部材料 ⇒ 增量不可归因）。载体只把「量测与复核」变成可复算；**不得**用本会话或既有会话冒充实测。
-> **闸门**：`bun test tests/` **1434 pass / 1 skip / 0 fail**（**1435** tests / **45** files）；`scripts/check-upstream-anchors.sh` **31/31**；`bun scripts/rollback-registry.ts` **PASS**（census 见下）；`tests/verify_record_discipline.sh` **OK**。
+> **演练**：清单内容实质改动 ⇒ 两段式 ⇒ **PASS**（基线 `03b6cad`，`--keep`）；副本确认两个新载体与清单自身均已删除、条目转 `retired` ⇒ 回填 `last_drill` 并转回 `active`。
+> **闸门**：`bun test tests/` **1434 pass / 1 skip / 0 fail**（**1435** tests / **45** files）；`scripts/check-upstream-anchors.sh` **31/31**；`bun scripts/rollback-registry.ts` **PASS**（census **16 active / 0 proving** / 0 unmanifested / 3 exempt）；`tests/verify_record_discipline.sh` **OK**。
 
 > **v2.84 P1 判据可靠性：主题文档指针名断言 + base 清单处置该文档（2026-11-29）**：
 > **背景**：v2.80 把主题文档 §4 的 `synth_*` 手抄清单改成了指针（`VIOLATION_CODES` / `SETTLEMENT_REQUIRED_KEYS` / 三组 `*_SYNTH_CODES`）；本轮核查确认那一步已完成，但留下两个缺口。
