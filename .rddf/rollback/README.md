@@ -83,17 +83,18 @@ bun scripts/rollback-registry.ts --json     # 机读
 | **G2 `delegate-knowledge-delivery`** | `front-knowledge-capability` / `delegate-delivery-evidence` | 共用 `kind` 契约与 ledger / `outcome` 枚举 |
 | **G3 `role-class-write-set`** | `backend-handoff-role-class` / `class-write-scope-alignment` | 共用 `classAllowRoots`（`lib/delegate-core.ts:903`）与 3 份 prompt 的同一行 |
 
-**分层归属（同一文件的文本投影被多层机制共享 —— 与组清单并列的第二条路）**：
+**共享 claim 与顺序纪律（同一文件的文本被多份清单 claim）**：
 
-当多个机制**代码上可分层退役**、但它们的文档投影落在**同一文件的连续区间**（典型：`prompts/plan.md` 的同一节被 base → overlay → hardening 逐层增改），用**分层归属**而不是组清单：
+当多份清单要对**同一段文本**做删除/改写（本仓实测：`prompts/plan.md` 的合成节被 `plan-topics` 与 `plan-synthesis-offload` 逐字重复 claim，2470 + 1798 字符），按以下口径处理，**不要**为了消除重复而强行分层：
 
-1. **谁引入谁 claim**：每个机制只 claim**自己引入的文本**（B 区归 base、S 区归 overlay）；**逐字重复的两条只保留一份**（本仓实测：`plan-topics` 与 `plan-synthesis-offload` 曾对同一 2470+1798 字符做完全相同的删除）。
-2. **上层的补丁由下层的整段/整节删除覆盖** ⇒ 上层清单**不** claim 这些补丁（否则任一方先退役 ⇒ 另一方 `find` 失配）。代价：上层退役后该文件会**短暂保留**上层措辞（直到下层退役）⇒ 登记为**已知中间态**。
-3. **退役顺序 = 反向引入顺序**（上层 → 下层），因为上层可能改下层的文件（改下层测试/代码 ⇒ 下层整文件删除会让上层的 `find` 失配）。
-4. **验证 = 回滚任一机制后，副本里其余清单的 `find` 仍有效**（不只 `bun test` 绿）；drill 的 `--keep` 副本里跑一次不跳过的清单守卫即可。
+1. **默认允许共享 claim**：每份清单各自**从 HEAD** 出发 drill ⇒ 都能执行、都 PASS。`find` 恰好 1 次的判据不禁止多份清单命中同一段。
+2. **为什么不强行分层**：共享往往有**测试层理由**——本仓 `tests/config-guards.test.ts` 的 AC7 从 `prompts/plan.md` 抽取 `### 交回后的收尾三问` 段并断言「反引号 token 均在已知集合内」，4 级标题不是段边界 ⇒ 合成节在该段内 ⇒ **若 base 清单不删合成节，回滚后 AC7 会因 `m1`/`synth_*` 等 token 报「新标识符」而 drill FAIL**（实测）。⇒ 分层会把 drill 从绿变红。
+3. **上层的纯补丁可以由下层覆盖**（本仓实测：`plan-collaboration-hardening` 的 6 条 `prompts/plan.md` 补丁落在 base / synthesis 的整段/整节 `find` 内部 ⇒ 已从 hardening 清单**移除**，回滚 hardening 不再碰 prompt ⇒ base/synthesis 的 `find` 保持有效）。代价：上层退役后该文件会短暂保留上层措辞（直到下层退役）⇒ 登记为**已知中间态**。
+4. **退役顺序 = 反向引入顺序**（上层 → 下层），因为上层可能改下层的文件（hardening 改 `tests/plan-synthesis.test.ts` / `lib/plan-topics.ts` ⇒ 后两者先删整文件会让 hardening 失配）。
+5. **累积退役时后退役者需 rebase**：前一份清单执行后，后者的 `find`（共享文本已删）与 `delete` 目标（文件已删）可能失效 ⇒ 重算清单后再跑。这是**顺序退役的正常维护**，不是清单错误；drill 的「单清单从 HEAD」模型本就无法验证累积状态。
+6. **想彻底消除 rebase ⇒ 组清单**：若多份清单的文本/判据/测试交织到「任一份退役都让其余失效」，按上面的「组清单（1:N）」合并成一份、一次退役 —— 这是唯一能免掉累积 rebase 的形态，代价是失去独立退役粒度（组的边界须给调用点行号级证据）。
 
-⚠ **与组清单的边界**：组清单用于**代码/判据层拆不开**（调用点行号级依赖）；分层归属用于**只有文本投影交织**（代码可各自退役）。判错方向：把文本交织当内核耦合 ⇒ 组划大 ⇒ 连带撤掉不该撤的；把内核耦合当文本交织 ⇒ 顺序退役时编译/判据破裂。
-⚠ **与共享 `delete[]` 的关系**：不同清单可删同一文件（各自从 HEAD 出发的单清单 drill 不冲突）；但**累积退役**时后退役者的 `delete` 目标已不存在 ⇒ 需 rebase。这是顺序退役的正常操作，不是清单错误。
+⚠ **验证口径**：单清单 drill 的 PASS = 「该机制退役后 `bun test` 全绿」；它**不**证明「其余清单仍可执行」（副本里被跳过的清单守卫正是这一面）。要检查其余清单的 `find` 是否仍有效，在 `--keep` 副本里手动跑一次清单守卫，并**按错误类型区分**：`find_count`/`mismatch` = 共享 claim 的顺序耦合（按第 5 条 rebase）；`missing_file` = 共享 `delete`/上游已删文件（同样按第 5 条 rebase）。
 
 ⚠ 另有 **2 条已判为「退役 = 重写」⇒ 豁免**（`no-single-baseline`，证据 `.rddf/reviews/rollback-exempt-role-identity-canonical.md`）：
 `role-session-identity` / `canonical-root-normalization` —— 教学面落在 `prompts/build.md` 的**原生**角色矩阵段内（实测删段 ⇒ 39 处红 + 引用悬空 ⇒ 没有 `find/replace` 形态），且连带面落在**已登记为 active 的机制**上 ⇒「回退到先前状态」的前提不成立。
