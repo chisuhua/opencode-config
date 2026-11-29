@@ -1,0 +1,48 @@
+# plan 侧回滚面 / 判据载体的审查要点清单（快照 2026-11-29）
+
+> **用途**：给后续批次的 `oracle` / `critic` 审查 prompt **直接引用**（省 token + 提高跨批一致性）。
+> **性质**：**快照**，不是契约 —— 每批的判据面以该批 diff 与对应 ADR 为准；本清单只收录**跨批复现**的检查项。
+> **来源**：P0（共享 claim 收口）/ P0′（ADR V11 口径）/ P1（判据可靠性）/ P2（V7 判据载体）四批的审查经验。
+
+## A. 回滚清单（`.rddf/rollback/**`）
+
+| # | 检查项 | 本仓的落点 |
+|---|---|---|
+| A1 | **清单内容哈希变了 ⇒ 必须同批重跑 drill**（V8 只比内容哈希，**不比树**） | `lib/rollback-registry.ts` 的 V8；树变（含 `tests/**` 改动）**不会**被 V8 发现 ⇒ 手工重跑 |
+| A2 | **同一路径不得同时出现在 `delete[]` 与 `edits[]`**（部分应用） | `lib/rollback-drill.ts` 的 `path_overlap` |
+| A3 | **`delete` 目标必须存在**；**跨清单共享 delete** 时，后退役者的目标会不存在 ⇒ 属**顺序耦合**（要 rebase），不是清单错误 | `missing_file` |
+| A4 | **区间重叠型共享 claim**（两份清单对同一文件的 `find` 字符级重叠）⇒ 顺序自由、**后退役者必 rebase**；**逐字重复 claim** 允许（各自从 HEAD drill 均 PASS） | `.rddf/rollback/README.md` 第 4 条（三型口径） |
+| A5 | **强制分层会把 drill 从绿变红** —— 共享往往有**测试层理由**（例：`config-guards` AC7 的段边界随 base 删 H2 而消失 ⇒ base 必须删合成节） | P0 实测：删 base 的 `[27][28]` ⇒ base drill 5 fail |
+| A6 | **上层补丁不可为了「少一处 rebase」移除** —— 移除后该机制单独退役会留**可执行指令悬空**（让跑已删脚本 / 用已删子命令 / 信已删守卫）⇒ 绿但错 | P0 实测：移除 hardening 的 6 条 prompt edits ⇒ 4 处悬空 |
+| A7 | **形态守卫禁止整表被 `find` pin 住**（`pipe` 计「起始 `|` 且连续 >1 行」；单行 row 不触发）⇒ **干净删表格行**需 ≥2 行 pipe 上下文 ⇒ 现行回滚模型表达不了 ⇒ 登记残留 | `tests/rollback-manifests.test.ts` 的形态守卫 |
+| A8 | **判据载体的生命周期** ⇒ 载体文件应与被断言对象**同生共死**（同一退役动作同时删掉两者） | `docs/test-authoring.md` §2.2 |
+| A9 | **registry 的 `watch[]`**：`active` 分支**不**校验存在性（只有 `proving`/`unmanifested`/`declared` 查）⇒ 载体入 `watch[]` 机械安全 | `lib/rollback-registry.ts` |
+| A10 | **`watch[]` 口径变更必须显式写「先前 X ⇒ 现 Y + 两侧理由」** | P2 critic S2 |
+
+## B. 判据载体（`scripts/*-check.ts` 一类）
+
+| # | 检查项 | 本仓的落点 |
+|---|---|---|
+| B1 | **四值退出码**：`0` PASS / `1` FAIL / `2` 用法错 / `3` **不可观测**（DB 不可读 / **查询期失败（表缺失）** / 目标不存在 / 值 = 0 / **零观测**） | `scripts/plan-model-served-check.ts`、`scripts/plan-root-context-check.ts` |
+| B2 | **不可观测绝不能与 FAIL 撞码** ⇒ 查询期的异常也要走 exit 3 | P2 oracle H1 |
+| B3 | **零观测 ≠ 全绿**（空集为真）；「零 tool part ⇒ exit 3」 | P2 oracle H2 |
+| B4 | **判据谓词不许加码**：字面只禁 `read` ⇒ `glob`/`grep`/`bash` 的旁路只作**佐证**（人工裁决），机器不判 | P2 oracle focus 2 |
+| B5 | **退出码语义必须与实现一致**（含**边界等号**）：`起点 ≥ 当前值` 的等号也是错误用法 ⇒ 文档与代码都要写 `>=` | P2 critic B1（`>` ⇒ `increment = 0` ⇒ 假绿） |
+| B6 | **口径可被入参覆盖时必须可见**（`deviations[]` + `evidenceValid` + stderr 标记）⇒ 防止「传大上限让判据过」被当成证据 | P2 critic S1 |
+| B7 | **人工入参（起点快照）要写明取不到时的近似口径及其偏差**；且**先核字段语义**（`tokens.input` ≠ 上下文大小；近似口径 = `input + cache.read`） | P2 oracle M1 + 实测 |
+| B8 | **载体比字面判据宽/紧之处必须登记**（路径模式 vs 作用域；`k ≥ 1` vs `n[1-7]`；拒绝 `增量 = 0`） | P2 critic S5 |
+
+## C. 记录面
+
+| # | 检查项 |
+|---|---|
+| C1 | 文档里引用的**导出名/指针名**要有断言钉住（改名 ⇒ 静默指空）；断言**逐个硬性点名**，不用「过滤 + 计数阈值」 |
+| C2 | **「载体已落地」≠「判据已通过」** —— 状态列与概括段都要写明 |
+| C3 | **先复现再引用因果**（本会话教训：oracle 首审据读文件推断「AC7 不可能红」，实测红但机制不同 ⇒ 记录改为「两条件叠加」）|
+| C4 | **dated artifact（`reviews/**`、`v7-probe/**`）是历史产物**，不当死指针去改；但**若它仍被当作交接件使用**（带可粘贴 prompt）⇒ 必须加警告或修正 |
+
+## D. 给审查 prompt 的准备（省轮次）
+
+1. **首轮 prompt 自带实测证据**：复测输出、门禁数字、关键行号 —— subagent 的 `shell` 常被拒 ⇒ 它们只能读文件推断 ⇒ 推断的机制解释可能错（本会话 R1 即如此）。
+2. **只判本批 diff**：给出基线 commit 与「上一轮已闭合项」清单，避免重开。
+3. **明确判据预算**：每批至多 oracle 1 + critic 2；BLOCKER 才复审，且复审只验闭合。
