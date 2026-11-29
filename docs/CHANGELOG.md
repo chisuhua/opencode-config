@@ -16,6 +16,17 @@
 
 ---
 
+> **v2.88 死指针修复（3 处）+ `prompts/plan.md` 的指针同步代价实测（2026-11-30）**：
+> **背景**：v2.87 的精确扫描（逐指针 + 三态分类）确认**真死指针 3 处**（全部是「change 已归档、但活文档仍指非归档路径」）。本批全部修掉，并只改**指针**、不动正文判据。
+> **① `prompts/plan.md:298`**（合成节「判据与解析规格见 `openspec/changes/plan-synthesis-offload/design.md`」）→ `openspec/changes/archive/2026-11-29-plan-synthesis-offload/design.md`。⚠ 这是 v2.81 登记的「仍未做 ①」的闭合。
+> **代价（实测，非估算）**：只有 **2 条 `find`** 的**字符区间覆盖**该路径（`plan-synthesis-offload.json` 的 `edits[0]` 与 `plan-topics.json` 的 `edits[27]` —— **同一串 2470 字符的逐字重复共享 claim**，刷新后 2489）；`plan-collaboration-hardening` 的 6 条 prompt edits 区间**不覆盖**该路径 ⇒ **不失配**。⚠ 两轮前 oracle 给的「3 份清单 / 7 条 find」是按「涉及 `prompts/plan.md` 的 edit 条数」估的 ⇒ **与实测差 3.5×**；本批按实测执行，并把这条口径写进 checklist 的 **C7**（「只有**区间覆盖**的 find 才需刷新」）。
+> **② `.rddf/improvements/commit-gate-d9-three-place-registration.md:69`** → `openspec/changes/archive/2026-11-19-role-aware-permissions/proposal.md`（**已归档** 2026-11-19；原路径 …）⇒ 按仓内既有形状**保留沿革**（不删原路径），先例 `.rddf/improvements/config-guards-ac10-timeout-flake.md:15`。
+> **③ `docs/review-automation-backlog.md:131`** → `openspec/changes/archive/2026-11-19-oracle-intent-gate-e2e/proposal.md`（**已归档**；原路径 …）⇒ 同形。
+> **未动（按 v2.87 的判定）**：`docs/adr/ADR-commit-verification-gate.md:12`/`:424` —— **沿革引用**（同句并列了 archive 路径 ⇒ 可解析 ⇒ 不报红），且改写会破坏「当时在 X 路径、归档后在 Y 路径」的叙述（与「归档记录不回改」冲突）⇒ 只在 checklist 的 C5 里登记为 info。
+> **演练**：`plan-synthesis-offload` 与 `plan-topics` 的清单内容实质改动（各 1 条 find）⇒ 两段式重跑；`plan-collaboration-hardening` 清单未变但**树变**（`prompts/plan.md` 改了）⇒ 按 A1 手工重跑刷新证据。
+> ⚠ **仍未做**：C5 的兜底**逐指针化** + selftest 正反例（两者必须**同批**：反例在当前实现下必不报、正例是假通过 ⇒ 拆开做会得到「门禁红」或「无判别力的空绿」）。
+> **闸门**：`bun test tests/` **1437 pass / 1 skip / 0 fail**（**1438** tests / **45** files）；`scripts/check-upstream-anchors.sh` **31/31**；`bun scripts/rollback-registry.ts` **PASS**；`tests/verify_record_discipline.sh` **OK**。
+
 > **v2.87 堵住一个会产出**假绿 V7 结论**的旧交接件（口径勘误）+ P3 扫描面可行性勘察（2026-11-30）**：
 > **发现**：`.rddf/reviews/plan-synthesis-offload-v7-probe-spec.md`（**交接给新根会话**的探针规格）§1 要求「增量 = 末条 assistant 的 `$.tokens.input` − 首条 assistant 的 `$.tokens.input`」，并**显式禁用** `session_v2.tokens_input`。⚠ **实测该口径是错的**：`session_message.data.tokens.input` 是**未命中缓存**的那部分（实测同刻 **1,603**），上下文大小实为 `input + cache.read`（**1,603 + 97,152 = 98,755** ≈ `session_v2.tokens_input` = 104,385）⇒ 旧口径的首末差在本会话实测为 **−7,067（负数）** ⇒ **系统性低估 ⇒ 假绿 V7 PASS**。该文件还带**可直接粘贴的 prompt**（§4）⇒ 用户照抄即会产出假绿结论并回填 ADR ⇒ **必须处置**。
 > **勘误（只改量测口径，不改历史事实记录）** —— **权威源** = `docs/adr/ADR-plan-synthesis-offload.md` 的 **V7** 行（判据真源）；**原文位置** = `.rddf/reviews/plan-synthesis-offload-v7-probe-spec.md` 的 **§1**（量测口径与两条 SQL）/ **§4**（交接用 prompt）/ **§5**（陷阱表首行）。

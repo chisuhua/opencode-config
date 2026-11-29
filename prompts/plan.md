@@ -295,7 +295,7 @@ bun scripts/plan-topic-check.ts cancel .rddf/plan-topics/<topic> <node-id> --rea
 
 #### 合成节点（可选 —— 只在 topic 够大时起）
 
-当 topic 需要一份**跨节点的合并产物**时，不要自己通读全部 `RESULT.md` 再写 —— 把「合成」也做成 DAG 里的一个普通 node。决策见 `docs/adr/ADR-plan-synthesis-offload.md`；判据与解析规格见 `openspec/changes/plan-synthesis-offload/design.md`。
+当 topic 需要一份**跨节点的合并产物**时，不要自己通读全部 `RESULT.md` 再写 —— 把「合成」也做成 DAG 里的一个普通 node。决策见 `docs/adr/ADR-plan-synthesis-offload.md`；判据与解析规格见 `openspec/changes/archive/2026-11-29-plan-synthesis-offload/design.md`。
 
 **起用阈值（粗口径，不是硬闸门）**：子产出合计 **≳ 50 KB 为主判据**（`wc -c` 量级），内容节点 ≥ 4 为辅助；**总量优先**（2 × 60 KB 也建议起）。更小 ⇒ 你自己读完再写更便宜。
 
