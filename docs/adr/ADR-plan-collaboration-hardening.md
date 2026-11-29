@@ -251,7 +251,7 @@ model_id: opencode-go/kimi-k3.1-pro#high
 - [x] V10a 回归：`v7-probe` 在 `--phase final` 报 `settlement_missing`（含非 cancelled 合成节点 ∧ D11 ②③ ∧ 排除自身零阻断 ∧ 无记录）。
 - [x] V10b 闭环：给 `v7-probe` **真追加** `m2`（强模型 + BRIEF 点名要求 6 个上游「最重」项全进 `§反哺清单`）并跑通 `plan-synthesis-check` exit 0 ⇒ 写结算记录（`action: supersede:m2`、`model_id` 实填）后 `--phase final` exit 0。⚠ **不得用 `accept-with-gap` 绕过**（失败集含可修复码）。
 - [x] V10c 覆盖：`build-worker-design`（答案节点 `m2`，最后一次闭合 `2026-11-26` ⇒ 早于判据生效日）按 **grandfather 路径**补结算记录后 `--phase final` exit 0，**不重做合成**。记录须：`synthesis_check_exit` 照抄实际值（默认口径实测 `1`）、`blocking` 原样照抄 check 输出、`action: accept-with-gap`、`gap_reason` **逐码列出**被豁免的可修复码，并在 `note` 注明 `--strict-token` 口径下另报的码（V6 三码 / `synth_token_missing` 属判据生效后新增面）。失败集若含判据生效后**新增**的可修复码，同样按 grandfather 处理（同一条规则，不按码龄分叉）。
-- [ ] V11（**观察指标，不作 gate**）成本：同口径重跑一次（新根会话 + 同 8 内容 + 1 合成 + 排除探针量测段 + `model_id` 一致），记录根增量并与 `62,720` 并列报告；**不设 ≥10% 判定线**（单样本不可判）。
+- [ ] V11（**观察指标，不作 gate**）成本：同口径重跑一次（新根会话 + 同 **7 内容节点（`nodes/n[1-7]`）** + 1 合成（`m1`）+ 排除探针量测段 + `model_id` 一致），记录根增量并与 `62,720` 并列报告；**不设 ≥10% 判定线**（单样本不可判）。
 - [x] V12 判据面同步：`ViolationCode` 闭集 = 23；`plan-topics-topic-model.md` §4/§5/§10 快照与本文一致（P3 后 §10 `:138` 重写、P4 后 §5 加 `add` 行）。
 - [x] V13 回滚面：registry 存在 `plan-collaboration-hardening` 条目（`state=unmanifested`）+ `pending/plan-collaboration-hardening.md` 在盘；`bun scripts/rollback-registry.ts` 无 M1。
 

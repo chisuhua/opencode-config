@@ -2,7 +2,7 @@
   "version": 1,
   "mechanism": "plan-synthesis-offload",
   "adr": "docs/adr/ADR-plan-synthesis-offload.md",
-  "notes": "plan 侧多节点协作的「合成」步骤外置（ADR-plan-synthesis-offload D1–D7）的回滚清单。回滚 = 删**四个载体**（V4/V5 判据载体 + V11b 判据载体，各含脚本与测试）+ 撤三处文本增补（prompts/plan.md 的「合成节点」节、prompts/plan-worker.md 的稳定 token 纪律、check-upstream-anchors.sh 的 P7 锚点）；机制面（lib/plan-topics.ts / scripts/plan-topic-check.ts）本轮零改动 ⇒ 不在 delete/edits 内。 ⚠ `openspec/changes/plan-synthesis-offload/`（proposal/design/tasks/.openspec.yaml）**不在 delete 内** —— 保留作决策与实施痕迹（ADR 仍存在，且 retired_evidence 指向它）；回滚后该 change 成为「实现已退役」的历史记录（**该 change 已于 2026-11-29 归档** ⇒ 路径改为 `openspec/changes/archive/2026-11-29-plan-synthesis-offload/`）。 2026-11-29（V11b 载体落地同批）：新增 `scripts/plan-model-served-check.ts` + `tests/plan-model-served-check.test.ts`（V11b 的实际服务模型判据载体；自包含 + 18 例测试 + 真实合成会话实测 PASS）⇒ **按 B1 先例把这两个载体纳入本清单的 delete**（本机制的清单覆盖本机制自己的新载体 ⇒ 回滚不留「仍在宣称该能力」的残留载体）。",
+  "notes": "plan 侧多节点协作的「合成」步骤外置（ADR-plan-synthesis-offload D1–D7）的回滚清单。回滚 = 删**四个载体**（V4/V5 判据载体 + V11b 判据载体，各含脚本与测试）+ 撤三处文本增补（prompts/plan.md 的「合成节点」节、prompts/plan-worker.md 的稳定 token 纪律、check-upstream-anchors.sh 的 P7 锚点）；机制面（lib/plan-topics.ts / scripts/plan-topic-check.ts）本轮零改动 ⇒ 不在 delete/edits 内。 ⚠ `openspec/changes/plan-synthesis-offload/`（proposal/design/tasks/.openspec.yaml）**不在 delete 内** —— 保留作决策与实施痕迹（ADR 仍存在，且 retired_evidence 指向它）；回滚后该 change 成为「实现已退役」的历史记录（**该 change 已于 2026-11-29 归档** ⇒ 路径改为 `openspec/changes/archive/2026-11-29-plan-synthesis-offload/`）。 2026-11-29（V11b 载体落地同批）：新增 `scripts/plan-model-served-check.ts` + `tests/plan-model-served-check.test.ts`（V11b 的实际服务模型判据载体；自包含 + 18 例测试 + 真实合成会话实测 PASS）⇒ **按 B1 先例把这两个载体纳入本清单的 delete**（本机制的清单覆盖本机制自己的新载体 ⇒ 回滚不留「仍在宣称该能力」的残留载体）。\n\n**2026-11-29（P0 归属收口 —— 分层归属）**：本清单是 `prompts/plan.md` 合成节（S 区 296-329）的**唯一** claim 者 —— `plan-topics` 清单已移除逐字重复的两条。整节 `find` 是**当前 HEAD 文本（含 `plan-collaboration-hardening` 的补丁）** ⇒ 回滚时连同这些补丁一并删除（hardening 清单已不再 claim `prompts/plan.md`，见其 notes）。⚠ **退役顺序 hardening → synthesis → base**（本清单删 `tests/plan-synthesis.test.ts` 整文件 ⇒ 必须晚于 hardening）。",
   "retire": [
     "plan-synthesis-offload"
   ],
@@ -51,11 +51,5 @@
         "tests/"
       ]
     ]
-  },
-  "last_drill": {
-    "sha": "c5ce0179f02a3a760088694db6b2ca8479f7412c",
-    "at": "2026-11-29",
-    "result": "pass",
-    "content_hash": "a8e7a9fe69faae80a2aa5a114d0141344a355d28e8b29b09e2482e67e98b43b0"
   }
 }
