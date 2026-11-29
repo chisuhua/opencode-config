@@ -1,5 +1,14 @@
 # V7 探针规格（交接给新根会话）
 
+> ⛔ **口径勘误（2026-11-30）—— 本文的量测口径已按实测修正，照旧量会得到假绿**
+> **权威源** = `docs/adr/ADR-plan-synthesis-offload.md` 的 **V7** 行（判据真源）；**原文位置** = 本文件 **§1**（量测口径与两条 SQL）、**§4**（交接用 prompt）、**§5**（陷阱表首行）。
+> 实测（`v7-probe` 的 m4 合成会话）：同一刻 assistant 消息的 `tokens.input` = **1,603**、`tokens.cache.read` = **97,152**
+> ⇒ `tokens.input` 单独**不是**上下文大小（差两个数量级）；**`input + cache.read`** ≈ 98,755 才≈ `session_v2.tokens_input` = 104,385。
+> ⇒ 旧口径「首末 `$.tokens.input` 相减」量的是**未命中缓存的增量**（本会话实测首末差为 **负数**）⇒ **系统性低估 ⇒ 假绿 V7 PASS**。
+> ⇒ **现行执行口径**：① 判据载体 `scripts/plan-root-context-check.ts`（派发前人工记 `--start-tokens` 起点，DB 取终点 + read 取证）；② 执行手册 `.rddf/reviews/plan-synthesis-offload-v7-runbook.md` §0.5（字段核形）。
+> ⚠ 本文保留为**勘误后的交接件**；§1 / §4 / §5 已按实测改写（改的是**量测口径**，不是历史事实记录）。
+> ⚠ **两种口径不等价（判定以载体为准）**：本文 SQL 口径（消息级首末差）在本会话实测 **90,085**，而载体口径（会话级 `session_v2.tokens_input`）是 **104,385** ⇒ 差 ≈ **14,300**（末条 assistant 之后的消息带来的增长）⇒ **两者同量级但不相等** ⇒ 阈值 60,000 的**临界区**可能给出不同结论。⇒ **判定一律以载体 `plan-root-context-check.ts` 为准**；本文口径只作**旁证**，报告里两个数都要写。
+
 > 判据真源：`ADR-plan-synthesis-offload` 的 **V7** ——
 > 「根 per-topic 上下文降幅：根 `tokens_input` 增量 **≤ 60,000**（对照：自己做 = 114,842）；且根的 tool 调用中**无** `nodes/n[1-7]/RESULT.md` 的 read」。
 > 本文把「怎么量」钉死，避免不同会话量出不同数字。
@@ -18,27 +27,29 @@
 ## 1. 量测口径（**必须照此算，否则数字不可比**）
 
 ```
-增量 = 末条 assistant 的 tokens.input  −  首条 assistant 的 tokens.input
+增量 = 末条 assistant 的 (tokens.input + tokens.cache.read)  −  首条 assistant 的 (tokens.input + tokens.cache.read)
 ```
 
 两条 SQL（`<SID>` 替换为被测会话 id）：
 
 ```sql
 -- 首条 assistant 的上下文大小（基线）
-SELECT json_extract(data,'$.tokens.input')
+SELECT json_extract(data,'$.tokens.input') + json_extract(data,'$.tokens.cache.read')
 FROM session_message
 WHERE session_id='<SID>' AND type='assistant'
 ORDER BY seq LIMIT 1;
 
 -- 末条 assistant 的上下文大小
-SELECT json_extract(data,'$.tokens.input')
+SELECT json_extract(data,'$.tokens.input') + json_extract(data,'$.tokens.cache.read')
 FROM session_message
 WHERE session_id='<SID>' AND type='assistant'
 ORDER BY seq DESC LIMIT 1;
 ```
 
-> ⚠ **不要**用 `session_v2.tokens_input`（它是会话级的最后一次值，但跨压缩/跨轮次的语义未定；用 per-message 的 `$.tokens.input` 首末差最稳）。
-> ⚠ **不要**用 `tokens_cache_read` 作口径（ab-verdict §6 第 3 条已实测其不可作单次测量）。
+> ⚠ **不要只用 `$.tokens.input`**（2026-11-30 实测：它是**未命中缓存**的那部分，比上下文小两个数量级 ⇒ 首末差**系统性低估** ⇒ 假绿）。
+> ⚠ `tokens.cache.read` **单独**不可作单次测量（ab-verdict §6 第 3 条）—— 但它**必须**与 `$.tokens.input` **相加**才等于上下文大小。
+> ⚠ `session_v2.tokens_input`（会话级当前上下文大小）**可以用**，但起点不可回溯 ⇒ 须配合**派发前**的人工快照（载体 `--start-tokens`）；单用其末值等于「起点 = 终点」⇒ 载体判 `exit 2`。
+> ⇒ 首选仍是用**载体**（口径、退出码、read 取证一次成型）。
 
 **S3 的读调用取证**：
 
@@ -106,11 +117,14 @@ ORDER BY ordinal;
               close 后父只读 nodes/m1/RESULT.md 作答。
 
 完成后请报告三件事（全部用 SQL 取证，不要估算）：
-1. 你的会话 id 与 S2 增量：首条/末条 assistant 的 json_extract(data,'$.tokens.input')，两者相减。
+1. 你的会话 id 与 S2 增量：首条/末条 assistant 的
+   (json_extract(data,'$.tokens.input') + json_extract(data,'$.tokens.cache.read'))，两者相减。
+   ⚠ 只用 $.tokens.input 会小两个数量级 ⇒ 假绿（2026-11-30 实测勘误，见文首横幅）。
 2. S3：session_part 里 type='tool' 的 data 中，是否有 nodes/n[1-7]/RESULT.md 的 read（逐条列出 read 的路径）。
 3. 结论是否与 nodes/m2/RESULT.md（Probe B 用 m1）一致。
 
-⚠ 不要用 session_v2.tokens_input，不要用 tokens_cache_read。
+⚠ 不要只用 $.tokens.input；tokens_cache_read 必须与 $.tokens.input 相加。
+⚠ 首选：直接跑载体 bun scripts/plan-root-context-check.ts --session <你的会话 id> --start-tokens <派发前快照> --json。
 ⚠ 不要改仓库文件；探针结论贴回来即可，不要提交。
 ```
 
@@ -118,8 +132,9 @@ ORDER BY ordinal;
 
 | 陷阱 | 后果 | 规避 |
 |---|---|---|
-| 用 `session_v2.tokens_input` 而非 per-message 首末差 | 数字与 114,842 不可比 | 照 §1 的两条 SQL |
-| 用 `tokens_cache_read` 作口径 | ab-verdict 已实测其不可作单次测量 | 禁用 |
+| **只用 per-message `$.tokens.input` 首末差**（旧口径） | 它是**未命中缓存**的部分 ⇒ 比上下文小两个数量级 ⇒ **系统性低估 ⇒ 假绿 PASS**（2026-11-30 实测：同刻 1,603 vs 上下文 104,385；首末差甚至为负） | 照 §1 的两条 SQL（`input + cache.read`），或直接用载体 |
+| 用 `tokens_cache_read` **单独**作口径 | ab-verdict 已实测其不可作单次测量 | 禁用单独使用；**必须**与 `$.tokens.input` 相加 |
+| 只取 `session_v2.tokens_input` 的末值当增量起点 | 起点 = 终点 ⇒ 增量 0 ⇒ 假绿 | 起点必须取**派发前**的人工快照（载体 `--start-tokens`）；载体对「起点 ≥ 当前值」判 `exit 2` |
 | Probe A 的增量被当成 V7 通过 | 系统性偏低（跳过 dispatch 开销） | Probe A 只判 S3 + 下界 |
 | 父在中途「顺手」读了某个 `n*/RESULT.md` | S3 直接失败 | 派发后只认 pointer + 摘要 |
 | 合成节点用了弱模型 | 答案质量下降 ⇒ 「答得省但答错」 | 合成节点必须带 `model`（A 档） |

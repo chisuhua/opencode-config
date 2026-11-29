@@ -28,6 +28,7 @@ python3 -c "import json;print([n['id'] for n in json.load(open('<topic>/graph.js
 - `session_v2.tokens_input` = **当前上下文大小**；`session_message.data.tokens` = `{input, output, reasoning, cache:{read,write}}`。
 - **`tokens.input` 单独 ≠ 上下文大小**（实测：`input` = 1,603 而 `cache.read` = 97,152，二者之和 ≈ 完整的上下文 ~98,755）。
   ⇒ 若要用消息级近似，口径必须是 **`tokens.input + tokens.cache.read`**（并与 `session_v2.tokens_input` 标注为「近似、差 ~5k」）。
+- ⚠ **但它与载体口径不等价**：本会话实测**消息级首末差 = 90,085** vs **载体（会话级末值）= 104,385**（差 ≈ **14,300** = 末条 assistant 之后的增长）⇒ **判定一律以载体为准**，消息级数只作旁证、报告里两个都写。
 
 ## 1. 量测（根侧；判据已载具化）
 
@@ -54,7 +55,7 @@ bun scripts/plan-root-context-check.ts --session <根会话id> --start-tokens <�
 
 ⚠ **起点没记怎么办**：用「派发前最后一条 assistant 消息的 **`data.tokens.input + data.tokens.cache.read`**」近似
 （⚠ **不是** `tokens.input` 单独 —— 那只是该轮新增输入，量级差两个数量级，见 §0.5），**必须在报告里标明是近似口径**
-并说明偏差来源（实测该和 ≈ 98,755 而 `session_v2.tokens_input` = 104,385，差 ~5k）。
+并说明偏差来源（实测该和 ≈ 98,755 而 `session_v2.tokens_input` = 104,385，差 ~5k）。 ⚠ 该近似量的是**某一条消息的时刻**、不是「起点」⇒ 它**不能**替代派发前快照，只能作为「起点漏记」的应急值并明确标注。
 ⚠ **载体只对根会话有意义**：合成/worker 子会话**本来就要**读 `nodes/n*/RESULT.md` ⇒ 对它们跑必 FAIL。
 
 **判据**：增量 **≤ 60,000**（对照：根自己做 = 114,842）；且根无内容节点 RESULT 的 `read`。
