@@ -10,6 +10,17 @@
 
 ---
 
+---
+
+> **v2.83 回滚清单的共享 claim 收口：登记顺序纪律 + hardening 移除 prompt 编辑（2026-11-29）**：
+> **实测问题**：保留的 drill 副本里跑清单守卫（不跳过）⇒ 2 fail —— 回滚 `plan-synthesis-offload` 后，`plan-topics.json` 的 `edits[27][28]`（与 synthesis 的 `edits[0][1]` **逐字相同**的 2470 + 1798 字符）与 `plan-collaboration-hardening.json` 的 3 条 prompt `find` 全部「出现 0 次」。drill 在副本里**跳过**清单守卫（`ROLLBACK_DRILL_CHILD=1`）⇒ 这一面不进 drill 判定。
+> **关键判断（推翻最初的「分层归属」假设）**：曾把 base 的 `[27][28]` 删掉、把合成节归给 synthesis ⇒ **base drill 的 `bun test` 5 fail**，其中 `tests/config-guards.test.ts` 的 **AC7** 红 —— AC7 从 `prompts/plan.md` 抽取 `### 交回后的收尾三问` 段（**4 级标题不是段边界** ⇒ 合成节在该段内）并断言「反引号 token 均在已知集合内」；base 不删合成节 ⇒ 回滚后 `m1` / `synth_*` 等 token 触发「新标识符」。⇒ **共享 claim 有测试层理由，强行分层会把 drill 从绿变红** ⇒ 已回退 base 的 `[27][28]`。
+> **保留的改动**：① `plan-collaboration-hardening.json` **移除 6 条 `prompts/plan.md` edits**（33 → 27）—— 这些**纯补丁**落在 base 的 B 区整段 `find` 与 synthesis 的 S 区整节 `find` 内部；若 hardening 同时 claim，回滚 hardening 会把文本恢复成原文 ⇒ base/synthesis 的 `find`（含补丁版）失配。移除后 hardening 回滚**不碰** prompt ⇒ 实测 hardening drill PASS 且副本里 base/synthesis 的 `find` **无失配**；已知中间态 = hardening 退役后 prompt 短暂保留硬化措辞（直到 base/synthesis 退役覆盖）。② `.rddf/rollback/README.md` 新增**「共享 claim 与顺序纪律」**节：默认允许共享（各自从 HEAD drill 均 PASS）；为何不强行分层（AC7 的测试层理由）；上层纯补丁可由下层覆盖；**退役顺序 = 反向引入顺序**（hardening 先于 synthesis/base，因它改 `tests/plan-synthesis.test.ts` 与 `lib/plan-topics.ts`）；**累积退役时后退役者需 rebase**（drill 的单清单模型无法验证累积态）；想免掉 rebase ⇒ **组清单**（既有 1:N 节）。并写明验证口径：单清单 drill PASS **不**证明其余清单仍可执行，副本里手跑清单守卫时按错误类型区分（`find_count`/`mismatch` = 共享 claim；`missing_file` = 共享 `delete`/上游已删文件）。③ 三份清单与 registry 的 notes 登记上述事实与顺序纪律。
+> **三份演练（分层收口后，两段式）**：hardening 基线 `f2d1b31` PASS；synthesis 基线 `4387da0` PASS；base 基线 `f735bdc` PASS（均 `--keep` 保留了副本）。副本里不跳过清单守卫的实测：hardening 回滚 ⇒ base/synthesis 的 `find` **无失配**（仅 3 条共享 `delete` 缺失）；synthesis 回滚 ⇒ base 的 1 条 `find_count`（合成节）+ hardening 的 2 条 edits 目标缺失；base 回滚 ⇒ synthesis 的 2 条 prompt `find_count` + hardening 的 8 条 `missing_file`。**全部为已登记的顺序耦合**，累积退役按 README 第 5 条 rebase。
+> **P0′ 顺带修**：活 ADR `docs/adr/ADR-plan-collaboration-hardening.md:254` 的 V11 观察项写「同 **8 内容** + 1 合成」，与 ADR 自己的 V7 判据（`nodes/n[1-7]`）**不同构 ⇒ 该观察项当前不可执行** ⇒ 改为「同 **7 内容节点（`nodes/n[1-7]`）** + 1 合成（`m1`）」（观察指标不作 gate；只改该 bullet 表述）。
+> **闸门**：`bun test tests/` **1413 pass / 1 skip / 0 fail**（1414 tests / **44** files）；`scripts/check-upstream-anchors.sh` **31/31**；`bun scripts/rollback-registry.ts` **PASS**（census **16 active / 0 proving** / 0 unmanifested / 3 exempt）；`tests/rollback-manifests.test.ts` **42 pass**；`tests/verify_record_discipline.sh` **OK**。
+> ⚠ **仍未做（下一批候选）**：① `prompts/plan.md:298` 的合成节指针仍指向**非归档**的 `design.md`（改它会命中**三份**清单的 `find` —— 本批已把 hardening 的 3 条去掉，剩 base ×2 + synthesis ×2）⇒ 仍需独立治理 patch（prompt + 两份清单 + drill）；② **组清单化**（把三份合成一份）是唯一免掉累积 rebase 的形态，需调用点行号级证据与专门评审；③ 主题文档 §4 的 `synth_*` 手抄副本改指针 + 指针名断言（须容忍回滚态）；④ 记录纪律守卫的扫描面是否扩到 `openspec/changes/**` 与 `prompts/**`。
+
 > **v2.82 V11b 判据载体落地（`plan-model-served-check.ts`）并在真实合成会话上实测 PASS（2026-11-29）**：
 > **载体**：`scripts/plan-model-served-check.ts`（**自包含**，只 import `bun:sqlite` + node 内置）—— 查 `session_message` 的 `type='assistant'` 消息，逐条取 `$.model.id` + `$.model.providerID` 与期望模型比对；四值退出码 `0`（全绿）/ `1`（有 mismatch）/ `2`（用法错）/ `3`（**不可观测**）；stdout = 机读 JSON、stderr = 人读摘要。
 > **两个决定点（已定死）**：① **期望模型只从命令行入参取**（`--expect providerID/modelID`），**不读** `plan-models.json`（那是派发侧配置，不是判据输入）；② **空会话 ⇒ exit 3**（会话存在但 0 条 assistant 消息 = **无观测**，不是「没发现问题」）⇒ 另：DB 不可读 / 会话不存在 / 某条消息的 `data` 缺 `model` 字段（**形状变化**）同样 exit 3 ⇒ **绝不静默当成全绿**。
