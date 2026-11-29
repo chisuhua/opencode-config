@@ -71,7 +71,7 @@
 **明确不承诺**：
 
 - 「让规模无上限」—— 合成会话自身仍要装下全部子产出（实测 132,909 tokens），**不可缓解**；
-- provider 层「已覆盖」—— V11b 语义已确认，但判据未实现前不得如此声称。
+- provider 层「已覆盖」—— V11b 语义已确认、**判据载体已落地**（2026-11-29：`scripts/plan-model-served-check.ts` + 18 例测试；真实合成会话实测 PASS）⇒ 该声称**现在有载体支撑**（此前「判据未实现前不得如此声称」的约束已解除）。
 
 ## Impact
 
@@ -83,6 +83,6 @@
 | 治理面 `scripts/check-upstream-anchors.sh` | 补 P7 语义锚点（**批内最先**，假红即停） | builder（B1 步骤①） |
 | 新增文件闸门 | `scripts/plan-synthesis-check.ts` + `tests/plan-synthesis.test.ts`（须显式过一次新增文件决定） | builder |
 | 回滚 | registry 条目 `declared`（已增）→ B1 写清单 → `proving` → drill → `active` | builder |
-| 风险 | ① provider 静默换模型（V11b 可判但未实现）；② 稳定 token 纪律未落则 V4 退化为不可机判；③ 「根是否写全裁决」不可机判（已登记）；④ D7 阈值未跨规模标定 | 见 ADR「已知不可机判清单」 |
+| 风险 | ① provider 静默换模型（V11b **已可机判**：载体 `scripts/plan-model-served-check.ts`，2026-11-29 落地并实测）；② 稳定 token 纪律未落则 V4 退化为不可机判；③ 「根是否写全裁决」不可机判（已登记）；④ D7 阈值未跨规模标定 | 见 ADR「已知不可机判清单」 |
 
 **审查路径**：B1 跨 `prompts/**` + `scripts/**`（均治理面）⇒ 须走治理面 **oracle → critic** 双审。

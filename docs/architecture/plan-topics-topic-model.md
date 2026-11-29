@@ -161,7 +161,7 @@ summary   = { done[], cancelled[{id,reason,at}], in_flight[{node,started_at,live
 | 父/子会话纪律 | `prompts/plan.md` §多会话协作 · `prompts/plan-worker.md` |
 | 回滚可达性 | `.rddf/rollback/plan-topics.json`（含 `retire[]` 结构化退役）· `.rddf/rollback/registry.json` 的 `plan-topics` 条目 |
 | 上游语义锚点 | `scripts/check-upstream-anchors.sh` 的 P1–P6（含 P5b） |
-| **合成节点（外置）** | 决策：`docs/adr/ADR-plan-synthesis-offload.md`（合成节点 = 普通 node；产物落其自身 RESULT.md；D7 起用阈值）｜载体（**B1 已落地**，2026-11-29 归档）：`scripts/plan-synthesis-check.ts` + `tests/plan-synthesis.test.ts`｜**判据前置（B1 步骤② 同批）**：`prompts/plan-worker.md:28`（**唯一**落点；全仓无 BRIEF 模板）必须落「严重度标注带稳定 token」的产出纪律 —— 未落则 V4 退化为语义匹配、不可机判；且该文件是**全部内容节点**的 RESULT 契约、存量不追溯｜验收：`.rddf/reviews/plan-synthesis-offload-ab-verdict*.md`（C 档 / A 档） |
+| **合成节点（外置）** | 决策：`docs/adr/ADR-plan-synthesis-offload.md`（合成节点 = 普通 node；产物落其自身 RESULT.md；D7 起用阈值）｜载体（**B1 已落地**，2026-11-29 归档）：`scripts/plan-synthesis-check.ts` + `tests/plan-synthesis.test.ts`；**V11b 判据载体**（2026-11-29）：`scripts/plan-model-served-check.ts` + `tests/plan-model-served-check.test.ts`｜**判据前置（B1 步骤② 同批）**：`prompts/plan-worker.md:28`（**唯一**落点；全仓无 BRIEF 模板）必须落「严重度标注带稳定 token」的产出纪律 —— 未落则 V4 退化为语义匹配、不可机判；且该文件是**全部内容节点**的 RESULT 契约、存量不追溯｜验收：`.rddf/reviews/plan-synthesis-offload-ab-verdict*.md`（C 档 / A 档） |
 
 ## 12. 指针
 

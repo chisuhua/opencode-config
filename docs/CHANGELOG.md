@@ -10,6 +10,21 @@
 
 ---
 
+> **v2.82 V11b 判据载体落地（`plan-model-served-check.ts`）并在真实合成会话上实测 PASS（2026-11-29）**：
+> **载体**：`scripts/plan-model-served-check.ts`（**自包含**，只 import `bun:sqlite` + node 内置）—— 查 `session_message` 的 `type='assistant'` 消息，逐条取 `$.model.id` + `$.model.providerID` 与期望模型比对；四值退出码 `0`（全绿）/ `1`（有 mismatch）/ `2`（用法错）/ `3`（**不可观测**）；stdout = 机读 JSON、stderr = 人读摘要。
+> **两个决定点（已定死）**：① **期望模型只从命令行入参取**（`--expect providerID/modelID`），**不读** `plan-models.json`（那是派发侧配置，不是判据输入）；② **空会话 ⇒ exit 3**（会话存在但 0 条 assistant 消息 = **无观测**，不是「没发现问题」）⇒ 另：DB 不可读 / 会话不存在 / 某条消息的 `data` 缺 `model` 字段（**形状变化**）同样 exit 3 ⇒ **绝不静默当成全绿**。
+> **变体不参与判定**：配置串的 `model#variant` 形态（如 `opencode-go/kimi-k3.1-pro#high`）会剥出变体；V11b 的字面判据只比 **id + providerID** ⇒ 变体差异只在模型分布里可见。
+> **真实判定（v7-probe 的三个合成会话）**：覆盖模型 `opencode-go/kimi-k3.1-pro#high`（`plan-models.json` 的 `synthesis.model` + `TOPIC.md` 结算记录的 `model_id`）⇒ **m1**（9 条）/ **m2**（11 条）/ **m4**（9 条）的**全部** assistant 消息实际服务模型均命中 ⇒ **PASS（exit 0）**；**FAIL 路径**亦用真实会话验证（3,801 条消息 / 3 个不同模型 ⇒ **1,500 条 mismatch** ⇒ exit 1 ✓，逐条列出上限 20、总数完整统计 ⇒ 避免多 MB JSON）。
+> **佐证（不参与判定）**：另报该会话的 `type='model-switched'` 记录（`previous` → `model`）⇒ 让 FAIL **可解释**（「provider 明确记录了一次切换」与「响应级出现了别的模型」不是一回事）；该查询**尽力而为**（上游改了 type 集合 ⇒ 留空，不影响判定）。
+> **形状复核**：`session_message` 的 assistant 消息共 **167,341** 条，`data` **无一条**缺 `model` ⇒ 「形状变化 ⇒ exit 3」是**安全网**而非常态。
+> **测试与闸门**：`tests/plan-model-served-check.test.ts`（**18 例**，用**临时 SQLite**，**不依赖真实 `opencode.db`**）。
+> **回滚面（口径更正）**：两个新文件**原本不在任何既有回滚清单内**；⚠ 复审指出「按既有口径『新增两个、不扩清单』」**与仓内先例相反** —— B1 先例（`0c36ee0`）的同一句之后**紧接着**就写了该机制的清单 `delete`（两载体 + 自身）⇒ **既有口径 = 本机制自己的清单覆盖自己的新载体**。⇒ **本批已按先例**把这两个载体纳入 `.rddf/rollback/plan-synthesis-offload.json` 的 `delete[]`（+ registry `watch[]`）⇒ 回滚不留「仍在宣称该能力」的残留载体；清单内容实质改动 ⇒ 同批重跑 drill（两段式：撤 `last_drill` + 条目转 `proving` → 提交 → drill → 回填 → 转回 `active`）。
+> **记录同步**：ADR 的 V11b 行 + 「按行状态如实概括」段同步（**V11b 已实测** + 载体指针）；转交项 **AC1 完成** ⇒ `plan-synthesis-offload-followups` 现为 **7/12**（**任务口径**；**AC 口径 = 1/2**：AC1 完成、**AC2 = V7 仍待新根会话**）。
+> **v2.82 复审修（同批）**：oracle 判 **BLOCK**（实现层全通过，**BLOCK 全在记录层**）⇒ 已修 —— ① ADR `:213`「已知不可机判清单」的 provider 行仍写「待后续批实现」（与 `:178`/`:199`/`:250` 自相矛盾）⇒ 改为「载体已落地 ⇒ **已可机判**」；② 回滚面口径更正（见上）并**按先例**把新载体纳入清单 `delete[]`；③ improvement 草稿两处「未实现」⇒ 已改；④ 主题文档 §11 的载体清单补第三个载体；⑤ **代码**：真 mismatch 不再被「不可观测」降级（`exit` 改为 **mismatch 优先**：已观测到的 FAIL 就是 FAIL）⇒ 补一条回归用例（mismatch 与形状变化并存 ⇒ exit 1）；⑥ `hasMismatch` 改读**全量计数**而非截断后的长度；⑦ tasks 的 §3 收口项**拆开**（V11b 半已回填 ✅ / V7 半待实测）；⑧ 数字按复跑更新（**44** files / 1414 tests）；⑨ tasks 补「**节点 → session id 的推导口径**」（仓内不含 `ses_*` ⇒ 只能从 `session_v2.title` 推）。
+> **闸门**：`bun test tests/` **1413 pass / 1 skip / 0 fail**（1414 tests / **44** files）；`scripts/check-upstream-anchors.sh` **31/31**；`bun scripts/rollback-registry.ts` **PASS**（census **15 active / 1 proving** / 0 unmanifested / 3 exempt —— `proving` = 本批清单改动的**刻意过渡态**，drill PASS 后回填转回 `active`）。
+
+---
+
 > **v2.81 `plan-synthesis-offload` 归档，两项显式转交具名 change（2026-11-29）**：
 > **决定**：主 change（B1 批已落地并验收）**归档**；两项**在批内不可完成**的判据**显式转交** `openspec/changes/plan-synthesis-offload-followups/`，而不是留成「归档但全绿」的假象 —— **AC14 / V11b**（响应级 `session_message.model` 判据载体未实现，语义已确认）→ 新 change **AC1**；**AC9 / V7**（根上下文降幅实测需新根会话；主 change 的实施会话根已吸收全部材料 ⇒ 不可归因）→ 新 change **AC2**。
 > **顺带修的事实**：归档前主 change 的 AC 表有 **9 行是「⬜ B1」的陈旧状态**（B1 早已完成）⇒ 按证据回填（AC4–AC7 = 检查器载体 + `tests/plan-synthesis.test.ts`；AC11 = anchors P7 31/31；AC15 = B1 四步顺序；AC16 = `design.md` 规格 + 实现；AC17/AC18 = 步骤 ② 已落）；`tasks.md` 最后两项由「未完成」改为「**已转交** ⇒ 具名 change」（处理方式 = 转交，是已完成的任务）。
@@ -78,7 +93,7 @@
 > **ADR**：`ADR-plan-collaboration-hardening` Proposed → **Accepted**（实现 + 独立验收 + change 归档），并加 **D7 SU** 对账 V4 类数 / V10b 节点 id / V13 registry 态（**判据谓词未改**，另立范围才改正文）；`ADR-commit-verification-gate` 勾选 V20–V25 并补接线层证据。
 > **归档 change**：plan-collaboration-hardening、commit-gate-baseline-known-failures、unmanifested-commit-gate-trace。
 > **闸门**：`bun test tests/` **1391 pass / 1 skip / 0 fail**（1392 tests / 43 files）；`scripts/check-upstream-anchors.sh` **31/31**；`bun scripts/rollback-registry.ts` **PASS**（census：16 active / 0 proving / 0 unmanifested / 3 exempt）。
-> ⚠ **仍未做（按阻塞类型分开记）**：① **转交后续批** —— `plan-synthesis-offload` 的 AC14/V11b 判据（响应级 `session_message.model` 查询载体未实现；ADR 的 V11b 行已回填「待后续批」）；② **环境阻塞** —— 同 change 的 V7 根上下文降幅实测（需**新根会话**，本会话根已吸收全部材料不可归因）；③ **机制缺口** —— `add` 建错 `--deps` 无修正通道（只能 cancel + 换 id）；④ **判据弱点** —— `tests/plan-topics.test.ts` 的 `allowed` 是**白名单 15/23 的旧码集快照**（该 fixture 产不出新三码 ⇒ 不会红，但也不会因闭集扩容而报警）；⑤ **决策未落** —— ADR D5 第三子句「metis 结论必须落 `TOPIC.md`」**无 prompt 载体**（`prompts/plan.md` 只有 metis 的调用顺序与失败标注）。
+> ⚠ **仍未做（按阻塞类型分开记）**：① **转交后续批** —— `plan-synthesis-offload` 的 AC14/V11b 判据（响应级 `session_message.model` 查询载体未实现 —— ⚠ **已于 v2.82 闭合**：载体 `scripts/plan-model-served-check.ts` 落地 + 真实合成会话实测 PASS）；ADR 的 V11b 行已回填「待后续批」）；② **环境阻塞** —— 同 change 的 V7 根上下文降幅实测（需**新根会话**，本会话根已吸收全部材料不可归因）；③ **机制缺口** —— `add` 建错 `--deps` 无修正通道（只能 cancel + 换 id）；④ **判据弱点** —— `tests/plan-topics.test.ts` 的 `allowed` 是**白名单 15/23 的旧码集快照**（该 fixture 产不出新三码 ⇒ 不会红，但也不会因闭集扩容而报警）；⑤ **决策未落** —— ADR D5 第三子句「metis 结论必须落 `TOPIC.md`」**无 prompt 载体**（`prompts/plan.md` 只有 metis 的调用顺序与失败标注）。
 
 ---
 

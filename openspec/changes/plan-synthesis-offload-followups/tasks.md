@@ -6,11 +6,11 @@
 
 ## 1. V11b —— 实际服务模型的判据载体（AC1）
 
-- [ ] 先核语义前提仍成立：`session_message` 的 assistant 消息 `data` 里 `$.model.id` / `$.model.providerID` 存在，且反映**实际服务模型**（不是请求回显）。核法：取任一会话（如主 change 实测过的 `ses_de7dcca7…` 类）跑一次查询，对照 ADR 的 V11b 行里 2026-11-26 的实测记录。
-- [ ] 落载体（建议 `scripts/plan-model-served-check.ts`，**自包含**、不 import `lib/plan-topics.ts`）：入参 = 会话 id（可多个）+ 期望的覆盖模型（`providerID/modelID`）⇒ 查全部 `type='assistant'` 消息，逐条比对；**任一不同 ⇒ FAIL**（打印不同那条的时间戳 + 实际模型）；输出可机读 JSON（`{ok, sessions: [{id, messages, mismatches}]}`）。
-- [ ] 退出码口径与既有脚本一致：`0` 全绿 / `1` 有 mismatch / `2` 用法错 / `3` 查询不可用（DB 缺表 / **形状变化** —— **不得静默空结果**）。⚠ **两个决定点先定死**：① **空会话**（会话存在但 0 条 assistant 消息）⇒ **exit 3**（「无观测」不等于「全绿」，不得判 PASS）；② **期望模型的来源** = **命令行入参**（`--expect providerID/modelID`），**不**读 `plan-models.json`（那是派发侧配置，不是判据输入）。
-- [ ] 测试：`tests/plan-model-served-check.test.ts`（全绿 / 中途切换 ⇒ FAIL / 形状异常 ⇒ exit 3 / 空会话 ⇒ 显式失败而非 PASS）。
-- [ ] 新文件闸门：新脚本与新测试**不在任何既有回滚清单内**（本仓现状）⇒ 显式记录「新增两个，不扩任何清单」的决定（与主 change 对同类文件的处理一致）。
+- [x] 先核语义前提仍成立：`session_message` 的 assistant 消息 `data` 里 `$.model.id` / `$.model.providerID` 存在，且反映**实际服务模型**（不是请求回显）。核法：取任一会话（如主 change 实测过的 `ses_de7dcca7…` 类）跑一次查询，对照 ADR 的 V11b 行里 2026-11-26 的实测记录。
+- [x] 落载体（`scripts/plan-model-served-check.ts`，**自包含**、不 import `lib/plan-topics.ts`）：入参 = 会话 id（可多个）+ 期望的覆盖模型（`providerID/modelID`）⇒ 查全部 `type='assistant'` 消息，逐条比对；**任一不同 ⇒ FAIL**（打印不同那条的时间戳 + 实际模型）；输出可机读 JSON —— **实际形状**：`{ok, exit, expect, sessions:[{id, messages, models:[{providerID,id,variant,count}], mismatchCount, anomalyCount, mismatches, anomalies, switches}], problems[]}`（`mismatchCount`/`anomalyCount` 为**全量**计数；`mismatches`/`anomalies` 逐条列出上限 20；`switches` 为 `model-switched` 佐证，**不参与判定**）。
+- [x] 退出码口径与既有脚本一致：`0` 全绿 / `1` 有 mismatch / `2` 用法错 / `3` 查询不可用（DB 缺表 / **形状变化** —— **不得静默空结果**）。⚠ **两个决定点先定死**：① **空会话**（会话存在但 0 条 assistant 消息）⇒ **exit 3**（「无观测」不等于「全绿」，不得判 PASS）；② **期望模型的来源** = **命令行入参**（`--expect providerID/modelID`），**不**读 `plan-models.json`（那是派发侧配置，不是判据输入）。
+- [x] 测试：`tests/plan-model-served-check.test.ts`（全绿 / 中途切换 ⇒ FAIL / 形状异常 ⇒ exit 3 / 空会话 ⇒ 显式失败而非 PASS）。
+- [x] 新文件闸门：新脚本与新测试**不在任何既有回滚清单内**（本仓现状）⇒ ⚠ **口径更正**（2026-11-29 复审）：先前写的「按既有口径『新增两个，不扩任何清单』」**与仓内先例相反** —— B1 先例（提交 `0c36ee0`）的同一句之后**紧接着**就写了 `.rddf/rollback/plan-synthesis-offload.json` 的 `delete`（两载体 + 自身）⇒ **既有口径 = 本机制自己的清单覆盖本机制自己的新载体**。⇒ **本批已按先例**把这两个载体纳入该清单的 `delete[]`（+ registry 的 `watch[]`）⇒ 回滚不留「仍在宣称该能力」的残留载体。
 
 ## 2. V7 —— 根上下文的降幅实测（AC2）
 
@@ -21,5 +21,21 @@
 
 ## 3. 收口
 
-- [ ] ADR 的 V11b / V7 两行状态回填（证据指针指向本 change 的产物）。
-- [ ] 闸门：`bun test tests/` 全绿；`bash scripts/check-upstream-anchors.sh` 无 FAIL / 无 SKIP；`bun scripts/rollback-registry.ts` PASS。
+- [x] ADR 的 **V11b 行**状态回填（证据指针指向本 change 的产物）—— **2026-11-29 已完成**：V11b 行 ⇒「✅ 判据载体已落地」；`:178` 的状态概括段同步（**V11b 单独给证据指针**，避免与 V1–V3/V6/V8/V10 的 `build-worker-design` 证据混为一谈）；`:213` 的「已知不可机判清单」provider 行同步（「已可机判」）⇒ 三处一致。
+- [ ] ADR 的 **V7 行**状态回填 —— ⏳ **待 §2 的新根会话实测完成后**再回填。
+- [x] 闸门（2026-11-29 复跑）：`bun test tests/` **1413 pass / 1 skip / 0 fail**（1414 tests / **44** files）；`bash scripts/check-upstream-anchors.sh` **31/31**（无 FAIL / 无 SKIP）；`bun scripts/rollback-registry.ts` **PASS**（census **15 active / 1 proving** / 0 unmanifested / 3 exempt —— `proving` = 本批清单改动的**刻意过渡态**，drill PASS 后回填转回 `active`）。
+
+## 1b. V11b 的**实测**（2026-11-29，AC1 的落地证据）
+
+| 项 | 实测 |
+|---|---|
+| **语义前提复核** | `session_message` 里 `type='assistant'` 共 **167,341** 条，`data` **无一条**缺 `model` 字段（形状稳定 ⇒ 「形状变化 ⇒ exit 3」是安全网而非常态）；`type` 取值分布另见 `model-switched`（1,380 条，见下） |
+| **载体** | `scripts/plan-model-served-check.ts`（**自包含**，只 import `bun:sqlite` + node 内置）；四值退出码 `0/1/2/3`；stdout = 机读 JSON，stderr = 人读摘要 |
+| **期望模型来源** | **命令行入参** `--expect providerID/modelID`（配置串的 `model#variant` 形态会剥出变体；⚠ **变体不参与判定** —— V11b 只比 `id` + `providerID`） |
+| **空会话** | 会话存在但 0 条 assistant 消息 ⇒ **exit 3**（「无观测」≠「全绿」） |
+| **节点 → session id 的推导口径**（第三方可自行复跑）| 仓内**不含** `ses_*` ⇒ 只能从 `opencode.db` 的 `session_v2.title` 推：**标题即节点标识**（`v7-probe 合成节点 m1` / `v7-probe m2 合成（A 档）` / `v7-probe m4 合成（A 档）`）⇒ `SELECT id, title, parent_id FROM session_v2 WHERE title LIKE '%v7-probe%'` 即得三个合成会话的 id（`ses_de4c5bba…` = m1 / `ses_de403b79…` = m2 / `ses_de3ffc36…` = m4）；覆盖模型取 `plan-models.json` 的 `synthesis.model`（= `opencode-go/kimi-k3.1-pro#high`，与 `TOPIC.md` 结算记录的 `model_id` 同串）⇒ 跑 `bun scripts/plan-model-served-check.ts --session <id> --expect 'opencode-go/kimi-k3.1-pro#high'` |
+| **真实判定（v7-probe 的三个合成会话）** | 覆盖模型 = `opencode-go/kimi-k3.1-pro#high`（`plan-models.json` 的 `synthesis.model` + `TOPIC.md` 结算记录的 `model_id`）⇒ `m1`（`ses_de4c5bba…` 9 条）/ `m2`（`ses_de403b79…` 11 条）/ `m4`（`ses_de3ffc36…` 9 条）**全部 assistant 消息**的实际服务模型 = `opencode-go/kimi-k3.1-pro#high` ⇒ **PASS（exit 0）** |
+| **FAIL 路径的真实验证** | 另取一个真实会话（3,801 条 assistant 消息 / 3 个不同模型）⇒ **1,500 条 mismatch** ⇒ **exit 1** ✓（模型分布与前 20 条 mismatch 已列出；总数完整统计，**逐条列出上限 20** ⇒ 避免多 MB JSON） |
+| **佐证（不参与判定）** | 载体另报该会话的 `type='model-switched'` 记录（`previous` → `model`）⇒ 让 FAIL **可解释**（「provider 明确记录了一次切换」与「响应级出现了别的模型」不是一回事）；该查询**尽力而为**（上游改了 type 集合 ⇒ 留空，不影响判定） |
+| **测试** | `tests/plan-model-served-check.test.ts`（**18 例**：解析 / 取模型 / 逐条比对 / 变体语义 / 分布与列出上限 / 四值退出码 / 临时 SQLite 全路径 / CLI 端到端）；**不依赖真实 `opencode.db`** |
+| **新文件闸门** | 两个新文件**原本不在任何既有回滚清单内** ⇒ ⚠ **口径更正**（2026-11-29 复审）：「不扩任何清单」**与 B1 先例相反**（先例 = 本机制自己的清单覆盖自己的新载体）⇒ **已按先例**纳入 `.rddf/rollback/plan-synthesis-offload.json` 的 `delete[]`（+ registry `watch[]`）⇒ 回滚不留残留载体 |
