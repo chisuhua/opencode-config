@@ -46,6 +46,15 @@ critic 判 **REJECT**（1 BLOCKER + 5 SHOULD_FIX + 3 NITS）⇒ 全部处置：
 | N2 | registry notes 混列旧演练基线 | 删除旧基线句，证据以 `last_drill.sha` 为准 |
 | N3 | 「与 V7 判据同构」措辞错（V7 是 `settlement_missing`） | 改为「与 `v7-probe/graph.json` 的图同构（`n1`–`n7`，`max(非 cancelled m*)` = `m4`）」 |
 
+## 复审（第 2 轮）结论：APPROVE
+
+critic 判 **APPROVE / mergeable: yes / scope_exceeded: false**，0 BLOCKER：
+
+- **B1 闭合**（逐项对照）：第 7 条不再把 `:72` 的「必须同批」降级为「可选」，而是转成**退役前置阻塞**（fail-safe，方向与 `:72` 的 fail-closed 一致）；证据自陈为「载体级」，正式定组交回 U11（调用点行号级 + 反向代价确认）；第 4/5 条被显式限缩到非内核耦合。
+- 上一轮 S1–S5 按复审纪律不重开（均已按处置表闭合）。
+- 唯一 NITS（第 4 条末句「plan 三份全序」是无条件陈述）⇒ **已顺手处置**：补「这是**非内核耦合前提下**的图数据；base↔synthesis 按第 7 条须先建组清单，本行顺序不适用」。
+- critic 的机械复算与我的实测一致：hardening∩base `delete` 5 条、hardening∩base 共享 `delete` 3 个、synthesis∩base 共享 `delete` 1 个、`synthesis → base` 文件删除型 = `prompts/plan-worker.md`。
+
 ## 未改动（自证）
 
 - **零判据/代码/测试断言改动**：`lib/**`、`scripts/**`、`tests/**` 一行未动；改动全部在 `.rddf/rollback/**`、`docs/CHANGELOG.md`、`docs/adr/ADR-plan-collaboration-hardening.md:254`。
