@@ -5,7 +5,7 @@
  */
 import { afterAll, describe, expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import {
@@ -609,6 +609,34 @@ describe("lock 子命令（只读）", () => {
     const payload = JSON.parse(cli(["lock", topicDir, "--json"]).stdout)
     expect(payload.owner).toBe("ses_gone")
     expect(payload.binding).toBe(null)
+  })
+})
+
+// ── 主题文档的指针名与真源一致 ────────────────────────────────────────────────
+//
+// 主题文档 §4 只「指名字」（`VIOLATION_CODES` / `SETTLEMENT_REQUIRED_KEYS` / 三组
+// `*_SYNTH_CODES`），不复制清单 —— 名字本身是契约：常量改名而文档不改 ⇒ 文档静默指空。
+// 回滚态：base 退役会同时删本文件与 `lib/plan-topics.ts` ⇒ 缺任一即跳过（不假红）。
+
+describe("主题文档 §4 的指针名", () => {
+  test("文档引用的常量名在 lib/plan-topics.ts 里存在", () => {
+    const docPath = path.join(ROOT, "docs/architecture/plan-topics-topic-model.md")
+    const libPath = path.join(ROOT, "lib/plan-topics.ts")
+    if (!existsSync(docPath) || !existsSync(libPath)) return // 回滚态
+    const doc = readFileSync(docPath, "utf8")
+    const lib = readFileSync(libPath, "utf8")
+    const names = [
+      "VIOLATION_CODES",
+      "SETTLEMENT_REQUIRED_KEYS",
+      "REPAIRABLE_SYNTH_CODES",
+      "UNREPAIRABLE_SYNTH_CODES",
+      "UNREACHABLE_SYNTH_CODES",
+    ]
+    // 五个名字都必须仍在文档里（文档是当前态快照：删节或改名都要在这里掉下来）
+    for (const n of names) {
+      expect(doc).toContain(n)
+      expect(lib).toMatch(new RegExp(`\\b${n}\\b`))
+    }
   })
 })
 

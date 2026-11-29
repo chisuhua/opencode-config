@@ -2,7 +2,7 @@
   "version": 1,
   "mechanism": "plan-topics",
   "adr": "docs/adr/ADR-plan-multi-session-collaboration.md",
-  "notes": "覆盖面 = ADR 回滚路径的三步：① 移除 `plan-worker` agent 与 `plan` 的两条 `edit` 放行（配置的**目标文件** `opencode.jsonc.opencode-go`）；② 删 `prompts/plan-worker.md` + 撤出「新增文件闸门」清单 + 移除 `GUARDED_AGENTS` 登记 + 移除守卫用例整块；③ **保留** `.rddf/plan-topics/**` 已落盘产物与 `.rddf/state/plan-sessions/`（目录形态；停止写入即可）。另含文档投影（`prompts/plan.md` 的整节与 capability 行 / `docs/MULTI-AGENT-DESIGN.md` 的计数·表行·卡片 / `docs/SUBAGENT-ORCHESTRATION.md` 的表行·§2.3）—— 不回退会留**悬空引用**（它们描述一个已不存在的 agent 与 checker）。⚠ 与 plan-topics 无关但被顺带引出的事实：`docs/MULTI-AGENT-DESIGN.md` 的 agent 计数是**手写**的，回退时须重算为 11（4 primary + 7 subagent），**不是**还原成引入前的旧值 10（那个值在引入时就已陈旧，漏算 `front`）。⚠ `scripts/check-upstream-anchors.sh` 的 P1–P6 是**上游语义锚点**（宿主 `subagent` / `Wildcard` 的行为），与本机制退役无关 ⇒ 保留。 另含一条对 `.rddf/rollback/registry.json` 的编辑：回滚时把本机制条目还原为「active + 无 watch[]」（机制退役后其清单与 ADR 仍在 ⇒ 条目须继续覆盖 ADR（M1），而 watch[] 指向已删文件 ⇒ 须撤除（proving 态会触发 M7 的存在性检查））。 另含守卫 AC4c 的「字符串受限 agent 闭集」改写：回滚后 `plan-worker` agent 不存在 ⇒ 闭集少一项（否则回滚后套件红）。\n\n**2026-11-29（P0 归属收口 —— 共享 claim 登记）**：`prompts/plan.md` 被多份清单 claim（矩阵见 README）。本清单与 synthesis 对合成节（`#### 合成节点` 2470 + 续段 1798 字符）**逐字重复 claim**，保留原因（实测因果已复现）：AC7 用 `sectionOf(PLAN_MD, '交回后的收尾三问')` 取段，段体到下一个 H2/H3；HEAD 上边界是 `## 多会话协作`（`prompts/plan.md:207`）——**本清单回滚删掉该 H2 ⇒ 段边界消失 ⇒ 段体吞并到 `:239`（含合成节）⇒ AC7 报新标识符 ⇒ 红**（复测：`--keep` 副本里 `-t AC7` 1 fail，aSection 185-239）。⚠ 另实测：本清单的 `edits[3]`（改 `edit:` 放行行）落在 `plan-delegate` 的 4846 字符整段 `find` 内 ⇒ 本清单退役后 plan-delegate 的 find 失配（区间重叠型）。⚠ 顺序口径：**以 README「共享 claim 与顺序纪律」第 4 条为准**（三型：文件删除型 ⇒ 前者先；共享删除型 ⇒ 后退役者删条目；区间重叠型 ⇒ 顺序自由、后退役者 rebase）。本清单与 synthesis 之间还有 `synthesis → base` 的文件删除型约束（`prompts/plan-worker.md`），与 `plan-delegate` 属区间重叠型。",
+  "notes": "覆盖面 = ADR 回滚路径的三步：① 移除 `plan-worker` agent 与 `plan` 的两条 `edit` 放行（配置的**目标文件** `opencode.jsonc.opencode-go`）；② 删 `prompts/plan-worker.md` + 撤出「新增文件闸门」清单 + 移除 `GUARDED_AGENTS` 登记 + 移除守卫用例整块；③ **保留** `.rddf/plan-topics/**` 已落盘产物与 `.rddf/state/plan-sessions/`（目录形态；停止写入即可）。另含文档投影（`prompts/plan.md` 的整节与 capability 行 / `docs/MULTI-AGENT-DESIGN.md` 的计数·表行·卡片 / `docs/SUBAGENT-ORCHESTRATION.md` 的表行·§2.3）—— 不回退会留**悬空引用**（它们描述一个已不存在的 agent 与 checker）。⚠ 与 plan-topics 无关但被顺带引出的事实：`docs/MULTI-AGENT-DESIGN.md` 的 agent 计数是**手写**的，回退时须重算为 11（4 primary + 7 subagent），**不是**还原成引入前的旧值 10（那个值在引入时就已陈旧，漏算 `front`）。⚠ `scripts/check-upstream-anchors.sh` 的 P1–P6 是**上游语义锚点**（宿主 `subagent` / `Wildcard` 的行为），与本机制退役无关 ⇒ 保留。 另含一条对 `.rddf/rollback/registry.json` 的编辑：回滚时把本机制条目还原为「active + 无 watch[]」（机制退役后其清单与 ADR 仍在 ⇒ 条目须继续覆盖 ADR（M1），而 watch[] 指向已删文件 ⇒ 须撤除（proving 态会触发 M7 的存在性检查））。 另含守卫 AC4c 的「字符串受限 agent 闭集」改写：回滚后 `plan-worker` agent 不存在 ⇒ 闭集少一项（否则回滚后套件红）。\n\n**2026-11-29（P0 归属收口 —— 共享 claim 登记）**：`prompts/plan.md` 被多份清单 claim（矩阵见 README）。本清单与 synthesis 对合成节（`#### 合成节点` 2470 + 续段 1798 字符）**逐字重复 claim**，保留原因（实测因果已复现）：AC7 用 `sectionOf(PLAN_MD, '交回后的收尾三问')` 取段，段体到下一个 H2/H3；HEAD 上边界是 `## 多会话协作`（`prompts/plan.md:207`）——**本清单回滚删掉该 H2 ⇒ 段边界消失 ⇒ 段体吞并到 `:239`（含合成节）⇒ AC7 报新标识符 ⇒ 红**（复测：`--keep` 副本里 `-t AC7` 1 fail，aSection 185-239）。⚠ 另实测：本清单的 `edits[3]`（改 `edit:` 放行行）落在 `plan-delegate` 的 4846 字符整段 `find` 内 ⇒ 本清单退役后 plan-delegate 的 find 失配（区间重叠型）。⚠ 顺序口径：**以 README「共享 claim 与顺序纪律」第 4 条为准**（三型：文件删除型 ⇒ 前者先；共享删除型 ⇒ 后退役者删条目；区间重叠型 ⇒ 顺序自由、后退役者 rebase）。本清单与 synthesis 之间还有 `synthesis → base` 的文件删除型约束（`prompts/plan-worker.md`），与 `plan-delegate` 属区间重叠型。\n\n**2026-11-29（P1 判据可靠性）**：`delete[]` 增补 `docs/architecture/plan-topics-topic-model.md` —— 此前本清单回滚删 `lib/plan-topics.ts` 等**但不处置主题文档** ⇒ 该「当前态快照」残留、其指针（`VIOLATION_CODES` / `SETTLEMENT_REQUIRED_KEYS` / 三组 `*_SYNTH_CODES`）指向已删的真源（v2.80 审稿记为 N7）。本清单退役 ⇒ 该文档描述的能力整体消失 ⇒ 一并删除。⚠ 顺序耦合：主题文档被 `plan-collaboration-hardening` 的 4 条 edits 改过 ⇒ 本清单先删整文件会让 hardening 的 edits 目标缺失 ⇒ 顺序仍按 README 第 4 条（hardening 先；但 `hardening ∩ base` 的 `delete ∩ delete` 与本删除无关，后退役者 rebase）。",
   "delete": [
     "lib/plan-topics.ts",
     "scripts/plan-topic-check.ts",
@@ -15,7 +15,8 @@
     "tests/plan-topics-add.test.ts",
     "tests/plan-topics-goal-review.test.ts",
     "tests/plan-topics-settlement.test.ts",
-    "tests/plan-synthesis.test.ts"
+    "tests/plan-synthesis.test.ts",
+    "docs/architecture/plan-topics-topic-model.md"
   ],
   "edits": [
     {
@@ -183,11 +184,5 @@
   },
   "retire": [
     "plan-topics"
-  ],
-  "last_drill": {
-    "sha": "de4a209f48a3993475bbd8d71ad9f61fcdb62be7",
-    "at": "2026-11-29",
-    "result": "pass",
-    "content_hash": "d45da79596e29a4fba73bd313bc0a148109e1a70765df2d1184842e859eb2771"
-  }
+  ]
 }
