@@ -7,7 +7,7 @@
  * fixture：真文件 + 真 git（复用 `tests/helpers/plan-topic-fixture.ts`），不依赖模型。
  */
 import { afterAll, describe, expect, test } from "bun:test"
-import { writeFileSync } from "node:fs"
+import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import {
   answerSynthNodeId,
@@ -318,5 +318,39 @@ describe("grandfather：判据生效前已结算", () => {
     const d = topicAt(OLD)
     withTopicMd(d, record({ synthesis_check_exit: "0", blocking: "[]", action: "accept" }))
     expect(blockingCodes(d)).toEqual([])
+  })
+})
+
+// ── 主题文档的指针名与真源一致 ────────────────────────────────────────────────
+//
+// `docs/architecture/plan-topics-topic-model.md` §4 只「指名字」不复制清单 —— 名字本身
+// 是契约：常量改名而文档不改 ⇒ 文档静默指空。放在**本文件**（结算门）：5 个名字里 4 个
+// 属结算门，hardening 退役会删本文件 ⇒ 生命周期与判据重合；base 退役同批删除（共享 delete）。
+
+describe("主题文档 §4 的指针名", () => {
+  test("文档引用的常量名以 export const 形态存在于 lib", () => {
+    const ROOT = path.resolve(import.meta.dir, "..")
+    const docPath = path.join(ROOT, "docs/architecture/plan-topics-topic-model.md")
+    const libPath = path.join(ROOT, "lib/plan-topics.ts")
+    // 双缺 = 已退役（本文件理论上也已随退役删除，这里只是第二道保险）
+    if (!existsSync(docPath) && !existsSync(libPath)) return
+    // 单缺 = 指针指向不存在的真源（在架态）⇒ 必须红，不跳过
+    expect(existsSync(docPath)).toBe(true)
+    expect(existsSync(libPath)).toBe(true)
+    const doc = readFileSync(docPath, "utf8")
+    const lib = readFileSync(libPath, "utf8")
+    const names = [
+      "VIOLATION_CODES",
+      "SETTLEMENT_REQUIRED_KEYS",
+      "REPAIRABLE_SYNTH_CODES",
+      "UNREPAIRABLE_SYNTH_CODES",
+      "UNREACHABLE_SYNTH_CODES",
+    ]
+    for (const n of names) {
+      // 文档必须仍指这个名字（\b 依赖 \w 含下划线 ⇒ 不会误配 `_V2` 之类的子串）
+      expect(doc).toMatch(new RegExp(`\\b${n}\\b`))
+      // lib 必须以 export 形态定义它（只在注释里留旧名不算）
+      expect(lib).toMatch(new RegExp(`export const ${n}\\b`))
+    }
   })
 })
