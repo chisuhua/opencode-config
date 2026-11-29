@@ -21,21 +21,21 @@
 > **载体**：`scripts/plan-root-context-check.ts`（**自包含**，只 import `bun:sqlite` + node 内置）：
 > - 增量 = `session_v2.tokens_input`（**当前上下文大小**，非累计）− `--start-tokens`（**派发前**快照，唯一人工输入 —— 起点不可从 DB 回溯）；
 > - 内容 read = `session_part` 里 `type='tool'` 且 `name='read'` 的路径匹配 `(?:^|/)nodes/<prefix>[1-9][0-9]*/RESULT\.md$`（`n10` 匹配；`m*` 不匹配；`n0`/`n-1` 在 `NODE_ID_RE` 下**是合法 id** ⇒ 与 V7 字面共同的盲区，已登记）；
-> - 四值退出码 `0` 两项 PASS / `1` FAIL（指出哪项、差多少）/ `2` 用法错（**起点 ≥ 当前值**：记错/记大/会话压缩 —— ⚠ **派发后取起点不会被它逮到**，起点偏小 ⇒ 增量低估 ⇒ 偏绿）/ `3` **不可观测**（DB 不可读 / **查询期失败（表缺失）** / 会话不存在 / `tokens_input = 0` / **零 tool part**）。
+> - 四值退出码 `0` 两项 PASS / `1` FAIL（指出哪项、差多少）/ `2` 用法错（**起点 ≥ 当前值**：**等号** = 忘了派发前快照、拿当前值当起点；大于 = 记错/记大/会话压缩 —— ⚠ **派发后取起点不会被它逮到**，起点偏小 ⇒ 增量低估 ⇒ 偏绿）/ `3` **不可观测**（DB 不可读 / **查询期失败（表缺失）** / 会话不存在 / `tokens_input = 0` / **零 tool part**）。
 > **oracle 复审抓到的四条真问题（H1–H4，全部已修）**：
 > - **H1**：`exit 3` 的「表缺失」只写在文档里、未实现（裸查询抛异常 ⇒ 退出码非 3 ⇒ 与「判据 FAIL」撞码）⇒ `main()` 包 try/catch，查询期失败走同一条 exit 3 路径 + 单测（只建 `session_v2`、不建 `session_part`）。
 > - **H2**：**零 tool part 曾是 `exit 0`**（真空 PASS，且被测试锁死）⇒ 改为 `exit 3`（「空集为真 ≠ 已观测」，与 V11b 载体的「空会话 ⇒ exit 3」同纪律）。
-> - **H3**：`exit 2` 的文档说明**与实现相反**（原文称「典型 = 起点填成派发后的值」，而派发后取起点**更小** ⇒ 不触发 exit 2 ⇒ 失败方向偏绿）⇒ 三处措辞统一改为「起点 ≥ 当前值」，并显式警告「派发后取起点逮不到」。
+> - **H3**：`exit 2` 的文档说明**与实现相反**（原文称「典型 = 起点填成派发后的值」，而派发后取起点**更小** ⇒ 不触发 exit 2 ⇒ 失败方向偏绿）⇒ 三处措辞统一为「起点 ≥ 当前值」；**critic 复审又抓到实现仍用 `>`**（等号 ⇒ `increment = 0` ⇒ 忘了记起点的人拿当前值当起点会得到**假绿 PASS**）⇒ 条件已改 **`>=`** + 等号边界测试。
 > - **H4**：「佐证」桶原先只对 `glob`/`grep` 的 `input.path` 匹配，而二者给的是**目录** ⇒ 几乎永不命中（`bash cat nodes/n1/RESULT.md` 完全看不见）⇒ 改为对**任意非 `read` tool** 的 `state.input` 整段 JSON 匹配（新增 `contentResultRefPattern`，去掉 `$` 断言）⇒ `bash` / `grep` / `execute` 的旁路读都会列出；**仍不参与判定**（V7 字面只禁 `read`）。
 > **口径偏离可见（M4）**：`--max-increment ≠ 60,000` 或 `--content-prefix ≠ "n"` ⇒ `deviations[]` 写「本报告不得作为 V7 证据」（不改 exit：那是**证据有效性**而非判据结果）。
 > **字段核形（M1 的前置，本批实测）**：`session_message.data.tokens` = `{input, output, reasoning, cache:{read,write}}`；**`tokens.input` 单独 ≠ 上下文大小**（实测同刻 `input` = 1,603 而 `cache.read` = 97,152，和 ≈ 98,755 vs `session_v2.tokens_input` = 104,385）⇒ runbook 里「起点没记」的近似口径已从 `tokens.input` 修正为 **`tokens.input + tokens.cache.read`**，并标注近似与偏差（~5k）。
 > **登记三处（M2）**：ADR 的 **D5 载体清单**补第三对载体；主题文档 §11 载体格追加；followups 的 `tasks.md` §2 加一条已勾的「落载体」+ `proposal.md` 的 AC2 状态行加「载体已落地（⚠ 载体落地 ≠ 实测通过）」。
-> **`watch[]`（M3）**：按 V11b 先例把该载体也加入 registry 的 `watch[]`（同一机制的两个判据载体口径一致）。⚠ 机制缺口仍在：`active` 分支**不**校验 `watch[]` 存在性（见 v2.84 仍未做 ⑧）。
-> **测试**：`tests/plan-root-context-check.test.ts`（**22 例**，临时 SQLite，不依赖真实 DB）：正则边界（`n0`/`n10`/`m1`/`.bak`/绝对路径/自定义 prefix 含元字符/`(?:^|[^\w])` 前导）、`parseToolCall` 容错、`judge` 组合、端到端 10 类（PASS / 增量超 / 内容 read / 非 read 通道佐证 / `m*` 不计 / 会话不存在 / `tokens_input=0` / `start>tokens` / 坏 JSON 可见 / 零 tool part ⇒ 3 / 表缺失 ⇒ 3 / deviations）。
+> **`watch[]`（M3，口径反转已显式记录）**：先前为**不加**（理由 = 载体是判据工具、不是机制在跑的锚点）⇒ 本批**改为加**（理由 = 与 V11b 先例对齐：同一机制的两个判据载体都入 `watch[]`；机械上安全 —— `active` 分支不校验 `watch[]` 存在性、退役时 `retire[]` 会 `delete e.watch`）。critic 指出只写新状态不写「改口径」会让后续维护者按旧口径理解 ⇒ registry notes 与本节均已记明前后。⚠ 机制缺口仍在：`active` 分支**不**校验 `watch[]` 存在性（见 v2.84 仍未做 ⑧）。
+> **测试**：`tests/plan-root-context-check.test.ts`（**23 例**，临时 SQLite，不依赖真实 DB）：正则边界（`n0`/`n10`/`m1`/`.bak`/绝对路径/自定义 prefix 含元字符/`(?:^|[^\w])` 前导）、`parseToolCall` 容错、`judge` 组合、端到端 10 类（PASS / 增量超 / 内容 read / 非 read 通道佐证 / `m*` 不计 / 会话不存在 / `tokens_input=0` / `start>tokens` / 坏 JSON 可见 / 零 tool part ⇒ 3 / 表缺失 ⇒ 3 / deviations）。
 > **自测抓到的实现 bug**：① 注释里写 `` `n*/RESULT.md` `` 会让 `*/` **提前终止块注释**；② 坏 JSON 的 tool part 原被静默跳过 ⇒ 改计入 `badRows` 并进 `problems`；③「佐证」正则的 `(?:^|/)` 前导断言在整段 JSON 里永不匹配（路径前是引号）⇒ 改 `(?:^|[^\w])`。
 > **回滚面**：按 B1 先例把两个载体纳入 `plan-synthesis-offload.json` 的 `delete[]`；两段式演练 **PASS**（基线 `03b6cad`，`--keep` 副本确认两个载体与清单自身均已删除、条目转 `retired`）。
 > **仍未完成（AC2 本身）**：V7 的**实测**仍需**新根会话**（本会话根已吸收全部材料 ⇒ 增量不可归因）。载体只把量测与复核变成可复算；**不得**用本会话或既有会话冒充实测。
-> **闸门**：`bun test tests/` **1436 pass / 1 skip / 0 fail**（**1437** tests / **45** files）；`scripts/check-upstream-anchors.sh` **31/31**；`bun scripts/rollback-registry.ts` **PASS**（census **16 active / 0 proving** / 0 unmanifested / 3 exempt）；`tests/verify_record_discipline.sh` **OK**。
+> **闸门**：`bun test tests/`（**load ≈ 26** 时）**1434 pass / 1 skip / 3 超时**（**1438** tests / **45** files）—— 3 条是 `spawnSync` 子进程型（D10 V28 / D11 V31·V32 / `config-guards` AC10④），**单文件/单用例复跑均绿**（`config-guards.test.ts` 155/156、`-t AC10` 11/11、`plan-topics-lifecycle.test.ts` 23/23）⇒ 环境噪音，非判据失败；`scripts/check-upstream-anchors.sh` **31/31**；`bun scripts/rollback-registry.ts` **PASS**（census **16 active / 0 proving** / 0 unmanifested / 3 exempt）；`tests/verify_record_discipline.sh` **OK**。
 
 
 

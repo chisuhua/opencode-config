@@ -216,6 +216,17 @@ describe("check（端到端）", () => {
     expect(r.exit).toBe(2)
   })
 
+  test("B1：start === tokens_input ⇒ exit 2（拿当前值当起点 = 假绿方向）", () => {
+    // 忘了在派发前记快照、事后直接拿当前值当起点 ⇒ 增量 0 ⇒ 若不拦会是 PASS
+    const db = makeDb({
+      session: { id: "ses_root", tokens_input: 120_000 },
+      parts: [{ name: "read", path: "nodes/m1/RESULT.md" }],
+    })
+    const r = run(db, { startTokens: 120_000 })
+    expect(r.exit).toBe(2)
+    expect(r.problems.join(" ")).toContain("严格小于")
+  })
+
   test("坏 JSON part ⇒ 记 problem，但判定照常", () => {
     const db = makeDb({
       session: { id: "ses_root", tokens_input: 110_000 },
@@ -266,8 +277,9 @@ describe("check（端到端）", () => {
       parts: [{ name: "read", path: "nodes/m1/RESULT.md" }],
     })
     const r = run(db, { maxIncrement: 999_999_999 })
-    expect(r.exit).toBe(0)
+    expect(r.exit).toBe(0) // 判据结果（按被覆盖的口径算）
     expect(r.deviations.length).toBe(1)
     expect(r.deviations[0]).toContain("不得作为 V7 证据")
+    expect(r.evidenceValid).toBe(false) // 但证据无效（与 ok 正交）
   })
 })

@@ -47,9 +47,9 @@ bun scripts/plan-root-context-check.ts --session <根会话id> --start-tokens <�
 
 | 退出码 | 含义 |
 |---|---|
-| `0` | 两项都 PASS |
+| `0` | 两项都 PASS（⚠ 若 `deviations` 非空 ⇒ 证据**无效**，见下） |
 | `1` | FAIL（增量超限 或 读过内容节点 RESULT）—— 报告里会指出哪项、差多少 |
-| `2` | 用法错：**起点 ≥ 当前值**（记错 / 记大 / 会话发生过压缩 ⇒ 增量不可归因）。⚠ **派发后取起点不会被 exit 2 逮到**（起点偏小 ⇒ 增量被低估 ⇒ **偏绿**）⇒ 起点必须取自派发前 |
+| `2` | 用法错：**起点 ≥ 当前值** —— ⚠ **等号** = 忘了在派发前记快照、事后拿**当前值**当起点（增量会是 0 ⇒ 假绿）；**大于** = 记错 / 记大 / 会话压缩 ⇒ 增量不可归因。⚠ **派发后取起点不会被 exit 2 逮到**（起点偏小 ⇒ 增量被低估 ⇒ **偏绿**）⇒ 起点必须取自派发前 |
 | `3` | 不可观测（会话不存在 / `tokens_input = 0`） |
 
 ⚠ **起点没记怎么办**：用「派发前最后一条 assistant 消息的 **`data.tokens.input + data.tokens.cache.read`**」近似
@@ -58,6 +58,8 @@ bun scripts/plan-root-context-check.ts --session <根会话id> --start-tokens <�
 ⚠ **载体只对根会话有意义**：合成/worker 子会话**本来就要**读 `nodes/n*/RESULT.md` ⇒ 对它们跑必 FAIL。
 
 **判据**：增量 **≤ 60,000**（对照：根自己做 = 114,842）；且根无内容节点 RESULT 的 `read`。
+
+⚠ **证据有效性 ≠ 判据结果**：若传了非默认的 `--max-increment` / `--content-prefix`，报告里 `deviations` 非空、`evidenceValid = false` ⇒ **不得**作为 V7 证据（stderr 会打醒目标记）。
 
 ⚠ **操作纪律**：载体必须在步骤 4（根只读 `m1/RESULT.md`）之后**立刻**跑，**跑前不得再读任何文件**（含本 runbook / 报告模板 / 统计脚本）—— 否则终点 `tokens_input` 已被抬高 ⇒ 增量虚高（偏严）。
 ⚠ **两个口径的时间窗不同步**：`read` 项覆盖**整个会话**，增量只覆盖「起点 → 跑载体时刻」。

@@ -77,6 +77,9 @@ export interface Report {
   otherReads: string[]
   /** 偏离 V7 判据口径的入参（非空 ⇒ 本报告**不得**作为 V7 证据） */
   deviations: string[]
+  /** 证据有效性（`deviations` 为空 ⇒ true）。⚠ 与 `ok`（判据结果）**正交**：`ok=true && evidenceValid=false`
+   *  意味着「按被覆盖的口径算过了，但这份报告不能当 V7 证据」。 */
+  evidenceValid: boolean
   problems: string[]
 }
 
@@ -215,6 +218,7 @@ export function check(db: Database, opts: {
     probeHits: [],
     otherReads: [],
     deviations: [],
+    evidenceValid: true,
     problems: [],
   }
 
@@ -229,6 +233,7 @@ export function check(db: Database, opts: {
       `--content-prefix = "${opts.contentPrefix}"（V7 口径是内容节点 "n"）⇒ 本报告不得作为 V7 证据`,
     )
   }
+  report.evidenceValid = report.deviations.length === 0
 
   const session = fetchSession(db, opts.sessionID)
   if (session === null) {
@@ -240,9 +245,11 @@ export function check(db: Database, opts: {
     report.problems.push(`会话的 tokens_input = ${String(session.tokens_input)}（无观测）`)
     return report
   }
-  if (opts.startTokens > session.tokens_input) {
+  // ⚠ 必须用 `>=`：等号 = 操作者忘了在派发前记快照、事后直接拿**当前值**当起点
+  // （与他读到的终值天然相等）⇒ increment = 0 ⇒ 会得到假绿 PASS。
+  if (opts.startTokens >= session.tokens_input) {
     report.problems.push(
-      `--start-tokens ${opts.startTokens} ≥ 当前 tokens_input ${session.tokens_input}（起点不可能大于当前值：记错/记大，或会话发生过压缩 ⇒ 增量不可归因）`,
+      `--start-tokens ${opts.startTokens} ≥ 当前 tokens_input ${session.tokens_input}（起点必须**严格小于**当前值：等号 = 忘了派发前快照、拿当前值当起点；大于 = 记错/记大或会话压缩 ⇒ 增量不可归因）`,
     )
     report.exit = 2
     return report
@@ -290,7 +297,7 @@ function usage(msg: string): never {
   process.stderr.write(
     "用法：bun scripts/plan-root-context-check.ts --session <root-id> --start-tokens <n> [--max-increment <n>] [--content-prefix <s>] [--db <path>] [--json]\n" +
       "  --start-tokens：**派发前**的 tokens_input 快照（唯一人工输入；起点不可从 DB 回溯）\n" +
-      "  退出码：0 两项 PASS / 1 判据 FAIL / 2 用法错（起点 ≥ 当前值：记错/记大/会话压缩）/ 3 不可观测\n" +
+      "  退出码：0 两项 PASS / 1 判据 FAIL / 2 用法错（起点 ≥ 当前值：**等号** = 忘了派发前快照、拿当前值当起点；大于 = 记错/记大/会话压缩）/ 3 不可观测\n" +
       "  ⚠ 派发后取起点**不会**被 exit 2 逮到（起点偏小 ⇒ 增量被低估 ⇒ 偏绿）⇒ 起点必须取自派发前\n",
   )
   process.exit(2)
@@ -356,11 +363,13 @@ function main(argv: string[]): void {
       probeHits: [],
       otherReads: [],
       deviations: [],
+      evidenceValid: false,
       problems: [`DB 不可读：${resolved}`],
     }
     emit(report, json)
     process.exit(3)
   }
+
 
   // H1：**查询期**的失败（表缺失 / 列改名 / 句柄坏）也必须走 exit 3
   // —— 否则未捕获异常会以非 3 的退出码结束，与「判据 FAIL（exit 1）」撞码。
@@ -380,15 +389,25 @@ function main(argv: string[]): void {
       probeHits: [],
       otherReads: [],
       deviations: [],
+      evidenceValid: false,
       problems: [`DB 查询失败（表/列缺失或形状变化）：${e instanceof Error ? e.message : String(e)}`],
     }
   }
+  db.close()
   emit(report, json)
   process.exit(report.exit)
 }
 
 function emit(report: Report, json: boolean): void {
   if (json) {
+    // `--json`：stdout 纯 JSON；⚠ 但 stderr **仍要**打偏离警告 —— 否则按退出码取结论的
+    // 消费方只看到 exit 0，会把「口径被覆盖」静默当成 V7 证据。
+    if (!report.evidenceValid) {
+      process.stderr.write(
+        `⚠ 证据无效（偏离 V7 判据口径）：\n${report.deviations.map((d) => `  - ${d}`).join("\n")}\n` +
+          "⚠ 本报告**不得**作为 V7 证据。\n",
+      )
+    }
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`)
     return
   }

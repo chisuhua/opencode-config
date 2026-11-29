@@ -177,7 +177,7 @@
 
 ## Verification（可勾选验收判据，前瞻）
 
-> 判据面向实现完成后的可观察事实。**按行状态如实概括（2026-11-29 更新）**：V1–V3 / V6 / V8 / V10 **已实测**（`build-worker-design` 场景，证据 `.rddf/reviews/plan-synthesis-offload-ab-verdict.md`）；**V11b 已实测**（载体 `scripts/plan-model-served-check.ts`；**v7-probe 的三个真实合成会话** m1/m2/m4 的全部 assistant 消息都命中覆盖模型 `opencode-go/kimi-k3.1-pro#high`）；**V7 的载体已落地**（`scripts/plan-root-context-check.ts`；**实测仍未做**）；**V4 / V4a / V4b / V4c / V5a–V5d 载体已落地**（`scripts/plan-synthesis-check.ts` + 32 例单测；**未对真实合成 topic 跑**）；**V7 未实测**（需新根会话）；**V9 已实测**（锚点 31/31，含 P7）；**V11 限会话配置层 PASS**。
+> 判据面向实现完成后的可观察事实。**按行状态如实概括（2026-11-29 更新）**：V1–V3 / V6 / V8 / V10 **已实测**（`build-worker-design` 场景，证据 `.rddf/reviews/plan-synthesis-offload-ab-verdict.md`）；**V11b 已实测**（载体 `scripts/plan-model-served-check.ts`；**v7-probe 的三个真实合成会话** m1/m2/m4 的全部 assistant 消息都命中覆盖模型 `opencode-go/kimi-k3.1-pro#high`）；**V7 的载体已落地、实测仍未做**（`scripts/plan-root-context-check.ts`；**须新根会话**）；**V4 / V4a / V4b / V4c / V5a–V5d 载体已落地**（`scripts/plan-synthesis-check.ts` + 32 例单测；**未对真实合成 topic 跑**）；**V9 已实测**（锚点 31/31，含 P7）；**V11 限会话配置层 PASS**。
 
 | # | 判据 | 验证方式 | 状态 |
 |---|---|---|---|
