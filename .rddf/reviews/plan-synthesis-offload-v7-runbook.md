@@ -28,7 +28,7 @@ python3 -c "import json;print([n['id'] for n in json.load(open('<topic>/graph.js
 - `session_v2.tokens_input` = **当前上下文大小**；`session_message.data.tokens` = `{input, output, reasoning, cache:{read,write}}`。
 - **`tokens.input` 单独 ≠ 上下文大小**（实测：`input` = 1,603 而 `cache.read` = 97,152，二者之和 ≈ 完整的上下文 ~98,755）。
   ⇒ 若要用消息级近似，口径必须是 **`tokens.input + tokens.cache.read`**（并与 `session_v2.tokens_input` 标注为「近似、差 ~5k」）。
-- ⚠ **它与载体口径的**起点不同** ⇒ 不可直接相减**：消息级首末差的起点是「**首条** assistant 上下文」，载体的起点是「**派发前**人工快照」⇒ 二者之差混着「首条 assistant 的基线上下文」与「末条 assistant 之后的新增」⇒ **不能用两数之差论证谁更严**（那个差值隐含「起点 = 0」）。⇒ **判定一律以载体为准**；消息级数只作旁证，且若要引用对照值 114,842（会话级口径）**必须用会话级口径算**。
+- ⚠ **它与载体口径的起点不同 ⇒ 不可直接相减**：消息级首末差的起点是「**首条** assistant 上下文」，载体的起点是「**派发前**人工快照」⇒ 二者之差混着「首条 assistant 的基线上下文」与「末条 assistant 之后的新增」⇒ **不能用两数之差论证谁更严**（那个差值隐含「起点 = 0」）。⇒ **判定一律以载体为准**；消息级数只作旁证，且若要引用对照值 114,842（会话级口径）**必须用会话级口径算**。
 
 ## 1. 量测（根侧；判据已载具化）
 
