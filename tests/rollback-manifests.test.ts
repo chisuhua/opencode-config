@@ -62,7 +62,11 @@ function manifests(): Array<{ name: string; raw: string }> {
  *   （实测 `lib/delegate-core.ts` 4 条 / `tests/config-guards.test.ts` 3 条同组但内容不同）。
  * ⇒ 口径：**按内容锚点定位**（不依赖清单下标 ⇒ 清单增删不会漂）。
  */
-const SHARED_CLAIM_ANCHORS = ["#### 合成节点"] as const
+// ⚠ **锚点是外部登记的**：分叉一旦发生两份就不再逐字重复 ⇒ 「靠逐字重复识别共享锚点」会自我失效
+//   （实测：截短后即漏报）。⚠ **新增同锚点但内容不同的 find 会假红**（分组键 = path::anchor，
+//   不区分是哪一段 claim）⇒ 若要把某对共享 claim 拆成多段，**必须同步改锚点集合**。
+// ⚠ 当前登记 2 对（`README.md` 第 4 条：「base ⟂ synthesis 2 对（逐字重复 2470 + 1798 字符）」）。
+const SHARED_CLAIM_ANCHORS = ["#### 合成节点", "  - **失败集含任一可修复码**"] as const
 // ⚠ **不设长度阈值**：分叉形态之一是「一份被截短」（仍命中 1 次）⇒ 阈值会把这种形态挡在外面
 //   （实测：截短到 30 字符 ⇒ 长度过滤 ⇒ 漏报）。
 
@@ -152,7 +156,7 @@ describe.skipIf(IN_DRILL)("回滚清单：在场性 + 可执行性（当前工�
       name,
       edits: [{ path: "prompts/plan.md", find, replace: "" }],
     })
-    // ⚠ 判据只对**长段**（> 1000 字符）且**落在已登记锚点**上的 find 生效 ⇒ fixture 必须够长
+    // ⚠ 判据只对**落在已登记锚点**上的 find 生效（**不设长度阈值**）；填充只为让两条 find 的差异可见
     const pad = "x".repeat(1100)
     // ⚠ 反例必须**首行相同**（共享锚点靠首行定位）而内容不同 ⇒ 这正是「整段 vs 其前缀」的分叉形态
     const same = `#### 合成节点\n${pad}`
@@ -164,7 +168,7 @@ describe.skipIf(IN_DRILL)("回滚清单：在场性 + 可执行性（当前工�
     expect(
       sharedClaimProblems([one("a.json", same), one("b.json", same), one("c.json", other)]).length,
     ).toBeGreaterThan(0)
-    // 短 find 的同长度是巧合 ⇒ 不该报
+    // 不落在已登记锚点上的 find ⇒ 不该报（锚点过滤生效）
     expect(sharedClaimProblems([one("a.json", "x\n"), one("b.json", "y\n")])).toEqual([])
   })
 

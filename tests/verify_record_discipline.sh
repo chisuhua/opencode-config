@@ -11,6 +11,7 @@
 #   C4 过期段要标注    ：观察报告里 pending 与已确认并存 ⇒ 必须有取代标注
 #   C5 活文档指针不悬空：`prompts/**` / `docs/**`（排除 CHANGELOG）/ `.rddf/improvements/**` /
 #                    `openspec/changes/**`（排除 archive/）的 change 指针必须存在（逐指针三态判定）
+#                    ⚠ C5 不受 RECORD_EPOCH 约束 ⇒ 扫描面内存量全查
 #   C6 commit 级归因要带命令：含提交语境的「未改/未碰/只碰/只改」必须给 `git show|git diff|按文件归属`
 #   C7 门槛已到要带指针：「已到/已达标」+150 的断言必须同 bullet 给取数指针
 #
@@ -233,55 +234,78 @@ check_c4() {
 }
 
 # ── C5 活文档指针不悬空 ───────────────────────────────────────────────
-# 2026-11-30 精确化（此前是「文件级兜底」⇒ 把真死指针一并放过 ⇒ 命中数 0 是**假零**）：
-#   ① **逐指针**判定（不再是「文件里提到 archive/ 就跳过该 name 的全部指针」）；
-#   ② **三态**：活 change ⇒ 文件级目标必须存在；已归档 ⇒ 同**行**并列 archive 路径 = 沿革引用
-#      （可解析 ⇒ 不报红，只允许 info 级登记），否则 = 「归档后未同步指针」⇒ 报红；
-#      change 不存在 ⇒ 报红。
+# 2026-11-30 精确化（旧实现的两条兜底是**文件级**的 ⇒ 真死指针一并放过 ⇒ 命中 0 是**假零**）：
+#   ① **逐指针**判定（不再按文件跳过）；
+#   ② **三态**：活 change ⇒ 文件级目标必须存在；已归档 ⇒ 同**行 ±1 行**并列 archive 路径 = 沿革引用
+#      （可解析 ⇒ 不报红），否则 = 「归档后未同步指针」⇒ 报红；change 不存在 ⇒ 报红；
 #   ③ **通配/占位**（`*` / `<name>` / `*/`）⇒ 豁免。
 #   ④ **扫描面**（显式清单）：`prompts/**` + `docs/**`（**排除 `docs/CHANGELOG.md`** ——
 #      它按设计记录「当时做了什么」⇒ 必然含历史路径，与「归档记录不回改」同源）
 #      + `.rddf/improvements/**` + `openspec/changes/**`（**排除 `openspec/changes/archive/**`**
 #      —— 归档件内含大量沿革引用且不可回改）。
-#   ⑤ 「同处」粒度 = **行**（沿革引用都是同句/同行并列 archive 路径）。
+#   ⑤ **沿革判定的窗口 = 同行 ±1 行**（跨行并列的沿革也算）；archive 路径正则**带名字限定**
+#      ⇒ 相邻行的**别的** change 的 archive 路径满足不了 ⇒ 不会串味（唯一逃逸口：name 含 `.`
+#      ⇒ 但归档目录名按**字面**后缀比较，不走正则 ⇒ 也不串）。
+#   ⑥ **归档目录名用字面后缀比较**（`grep -E -- "-${name}$"` 会把 name 里的 `.` 当通配 ⇒ 假绿）。
+#   ⑦ 同一 change 的「文件级」与「目录级」两个命中 ⇒ **只判定一次**（文件级优先）⇒ 同一指针不报两次。
+#
 # ⚠ **覆盖边界（已知缺口，登记而非静默）**：
 #   ① **只覆盖带 `openspec/changes/` 前缀**的指针（裸名如 `role-aware-permissions/proposal.md` 不在扫描器命中范围）；
-#   ② **archive 内指针不在覆盖内**（`openspec/changes/archive/<date>-<name>/<file>` 只匹配到目录级 `archive/` ⇒
-#      走「活 change」分支且 `file` 为空 ⇒ **恒绿**；⇒ archive 内路径的存在性**不被本判据检查**）；
+#   ② **archive 内指针不在覆盖内**（`openspec/changes/archive/<date>-<name>/<file>` 只匹配到目录级 `archive/`
+#      ⇒ 走「活 change」分支且 `file` 为空 ⇒ **恒绿**；⇒ archive 内路径的存在性**不被本判据检查**）；
 #   ③ **三层路径**（`openspec/changes/A/B/proposal.md`）不可见（文件级正则跨不了第二个 `/`）；
 #   ④ **字符集不合**的 name（不匹配 `^[A-Za-z0-9_.-]+$`）被静默跳过；
-#   ⑤ **`docs/CHANGELOG.md` 整文件排除** ⇒ **其内的死指针永不被抓**（它按设计记录「当时做了什么」⇒ 必然含历史路径）。
+#   ⑤ **`docs/CHANGELOG.md` 整文件排除** ⇒ **其内的死指针永不被抓**（它按设计记录「当时做了什么」⇒ 必然含历史路径）；
+#   ⑥ **沿革判定的 archive 路径须带尾斜杠**（`…/<date>-<name>/`）⇒ 文档若把归档路径写成目录形态（不带尾斜杠），
+#      即使同处已给归档路径，也会被报「归档后未同步指针」⇒ **误红**（仓内现存归档引用都带斜杠，故当前不触发）。
+#   ⑦ **沿革引用不报红，也不登记**（实现里是静默 `continue`，无 info 通道）⇒ 「只允许 info 级登记」是承诺而非机制。
 # ⚠ C5 **不**受 `RECORD_EPOCH` 约束 ⇒ 扫描面内**存量全查**。
 check_c5() {
-    local root="$1" f ln p name file arch line
+    local root="$1" f ln p name file arch
+    local -A seen_names=()
+    # 判定单个指针（$1=文件 $2=行号 $3=指针全文 $4=name $5=file 部分）
+    c5_judge() {
+        local ff="$1" lln="$2" pp="$3" nn="$4" ffpart="$5" aa
+        [[ "$nn" == *'*'* || "$nn" == *'<'* || "$nn" == *'>'* ]] && return 0
+        [[ "$nn" =~ ^[A-Za-z0-9_.-]+$ ]] || return 0
+        if [[ -d "$root/openspec/changes/$nn" ]]; then
+            if [[ -n "$ffpart" && ! -e "$root/openspec/changes/$nn/$ffpart" ]]; then
+                note_fail "${ff}:${lln}: 悬空指针 → $pp（活 change 内该文件不存在）"
+            fi
+            return 0
+        fi
+        aa=""
+        while IFS= read -r cand; do
+            [[ -n "$cand" && "$cand" == *-"$nn" ]] && { aa="$cand"; break; }
+        done < <(ls "$root/openspec/changes/archive" 2>/dev/null | sort)
+        if [[ -z "$aa" || ! -d "$root/openspec/changes/archive/$aa" ]]; then
+            note_fail "${ff}:${lln}: 悬空指针 → $pp（change 不存在）"
+            return 0
+        fi
+        # 沿革：同**行 ±1 行**并列 archive 路径 ⇒ 可解析 ⇒ 不报红
+        if grep -qE "openspec/changes/archive/[0-9-]+-${nn}/" <<<"$(sed -n "$((lln-1)),$((lln+1))p" "$ff")"; then
+            return 0
+        fi
+        note_fail "${ff}:${lln}: 悬空指针 → $pp（归档后未同步指针）"
+        return 0
+    }
     while IFS= read -r f; do
+        # ① 文件级（**优先**）
         while IFS= read -r hit; do
             ln="${hit%%:*}"; p="${hit#*:}"
-            line="$(sed -n "${ln}p" "$f")"
             name="${p#openspec/changes/}"; name="${name%%/*}"
             file="${p#openspec/changes/${name}/}"
-            # ③ 占位符豁免
-            [[ "$name" == *'*'* || "$name" == *'<'* || "$name" == *'>'* ]] && continue
-            [[ "$name" =~ ^[A-Za-z0-9_.-]+$ ]] || continue
-            if [[ -d "$root/openspec/changes/$name" ]]; then
-                # 活 change：文件级目标必须存在（目录级指针天然满足）
-                if [[ -n "$file" && ! -e "$root/openspec/changes/$name/$file" ]]; then
-                    note_fail "${f}:${ln}: 悬空指针 → $p（活 change 内该文件不存在）"
-                fi
-                continue
-            fi
-            arch="$(ls "$root/openspec/changes/archive" 2>/dev/null | grep -E -- "-${name}$" | head -1)"
-            if [[ -z "$arch" || ! -d "$root/openspec/changes/archive/$arch" ]]; then
-                note_fail "${f}:${ln}: 悬空指针 → $p（change 不存在）"
-                continue
-            fi
-            # ② 已归档：同**行**并列 archive 路径 ⇒ 沿革引用（可解析 ⇒ 不报红）
-            # 沿革判定窗口 = **同行 ±1 行**（跨行并列的沿革引用也算；archive 路径正则**带名字限定**
-            # ⇒ 相邻行的**别的** change 的 archive 路径满足不了 ⇒ 不会串味）
-            if grep -qE "openspec/changes/archive/[0-9-]+-${name}/" <<<"$(sed -n "$((ln-1)),$((ln+1))p" "$f")"; then continue; fi
-            note_fail "${f}:${ln}: 悬空指针 → $p（归档后未同步指针）"
-        done < <( { grep -noE 'openspec/changes/[^/` )]+/[A-Za-z0-9_.-]+\.(md|yaml|yml|json|txt)' "$f" 2>/dev/null
-                   grep -noE 'openspec/changes/[^/` )]+/' "$f" 2>/dev/null; } | sort -u )
+            seen_names["$name"]=1
+            c5_judge "$f" "$ln" "$p" "$name" "$file"
+        done < <(grep -noE 'openspec/changes/[^/` )]+/[A-Za-z0-9_.-]+\.(md|yaml|yml|json|txt)' "$f" 2>/dev/null | sort -u)
+        # ② 目录级（该 change 已有文件级命中 ⇒ 跳过，避免同一指针报两次）
+        while IFS= read -r hit; do
+            ln="${hit%%:*}"; p="${hit#*:}"
+            name="${p#openspec/changes/}"; name="${name%%/*}"
+            [[ -n "${seen_names[$name]:-}" ]] && continue
+            seen_names["$name"]=1
+            c5_judge "$f" "$ln" "$p" "$name" ""
+        done < <(grep -noE 'openspec/changes/[^/` )]+/' "$f" 2>/dev/null | sort -u)
     done < <( { find "$root/prompts" -type f -name '*.md' 2>/dev/null
                find "$root/docs" -type f -name '*.md' 2>/dev/null | grep -v -e '/docs/CHANGELOG.md$'
                find "$root/.rddf/improvements" -type f -name '*.md' 2>/dev/null
@@ -489,6 +513,10 @@ EOF
     # C5c：同**行**并列 archive 路径 ⇒ 沿革引用（可解析 ⇒ 不报红，只允许 info 级登记）
     printf '%s\n' '# ADR' '' '| 关联 change | `openspec/changes/archive/2026-01-01-ghost/proposal.md`（已归档 2026-01-01；原路径 `openspec/changes/ghost/proposal.md`） |' > "$tmp/c5/docs/adr/ADR-x.md"
     expect_silent check_c5 "C5 沿革引用不报红" "$tmp/c5"
+    # C5d：name 里的 `.` 不得当正则通配（否则会命中**别的** change 的归档目录 ⇒ 假绿）
+    mkdir -p "$tmp/c5d/docs/adr" "$tmp/c5d/openspec/changes/archive/2026-01-01-fooXbar"
+    printf '%s\n' '# ADR' '' '| 关联 change | `openspec/changes/foo.bar/proposal.md` |' > "$tmp/c5d/docs/adr/ADR-x.md"
+    expect_reports check_c5 "C5 名字含点不得通配到别的 change 的归档目录" "$tmp/c5d"
 
     # C6
     mkdir -p "$tmp/c6/openspec/changes/x"
