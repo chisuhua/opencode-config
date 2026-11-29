@@ -19,12 +19,12 @@
 > **v2.88 死指针修复（3 处）+ `prompts/plan.md` 的指针同步代价实测（2026-11-30）**：
 > **背景**：v2.87 的精确扫描（逐指针 + 三态分类）确认**真死指针 3 处**（全部是「change 已归档、但活文档仍指非归档路径」）。本批全部修掉，并只改**指针**、不动正文判据。
 > **① `prompts/plan.md:298`**（合成节「判据与解析规格见 `openspec/changes/plan-synthesis-offload/design.md`」）→ `openspec/changes/archive/2026-11-29-plan-synthesis-offload/design.md`。⚠ 这是 v2.81 登记的「仍未做 ①」的闭合。
-> **代价（实测，非估算）**：只有 **2 条 `find`** 的**字符区间覆盖**该路径（`plan-synthesis-offload.json` 的 `edits[0]` 与 `plan-topics.json` 的 `edits[27]` —— **同一串 2470 字符的逐字重复共享 claim**，刷新后 2489）；`plan-collaboration-hardening` 的 6 条 prompt edits 区间**不覆盖**该路径 ⇒ **不失配**。⚠ 两轮前 oracle 给的「3 份清单 / 7 条 find」是按「涉及 `prompts/plan.md` 的 edit 条数」估的 ⇒ **与实测差 3.5×**；本批按实测执行，并把这条口径写进 checklist 的 **C7**（「只有**区间覆盖**的 find 才需刷新」）。
+> **代价（实测，非估算）**：**刷新面 = 2 条 `find`** —— 判据是「**`find` 的文本是否包含被改字节**」（子串判据，不依赖坐标）：只有 `plan-synthesis-offload.json` 的 `edits[0]` 与 `plan-topics.json` 的 `edits[27]` 含该指针行（且二者是**同一串 2470 字符的逐字重复共享 claim**，刷新后 2489）；`plan-collaboration-hardening` 的 3 条合成节 edits（`:88`/`:93`/`:98`）的 **`find` 文本不含该指针行** ⇒ 不失配。⚠ **三个不同的数别混**：**claim 面 = 触及合成节的 7 条**（`plan-synthesis-offload` ×2 + `plan-topics` ×2 + `plan-collaboration-hardening` ×3，与 v2.81 记录吻合）；**文件面 = 涉及 `prompts/plan.md` 的 edit 共 38 条**；**刷新面 = 2 条**。⇒ 两轮前 oracle 给的是 **claim 面 7**，被误当成了刷新面；本批按实测只刷 2 条，并把「claim 面 ≠ 刷新面」写进 checklist 的 **C7**。
 > **② `.rddf/improvements/commit-gate-d9-three-place-registration.md:69`** → `openspec/changes/archive/2026-11-19-role-aware-permissions/proposal.md`（**已归档** 2026-11-19；原路径 …）⇒ 按仓内既有形状**保留沿革**（不删原路径），先例 `.rddf/improvements/config-guards-ac10-timeout-flake.md:15`。
 > **③ `docs/review-automation-backlog.md:131`** → `openspec/changes/archive/2026-11-19-oracle-intent-gate-e2e/proposal.md`（**已归档**；原路径 …）⇒ 同形。
 > **未动（按 v2.87 的判定）**：`docs/adr/ADR-commit-verification-gate.md:12`/`:424` —— **沿革引用**（同句并列了 archive 路径 ⇒ 可解析 ⇒ 不报红），且改写会破坏「当时在 X 路径、归档后在 Y 路径」的叙述（与「归档记录不回改」冲突）⇒ 只在 checklist 的 C5 里登记为 info。
 > **演练**：`plan-synthesis-offload` 与 `plan-topics` 的清单内容实质改动（各 1 条 find）⇒ 两段式重跑；`plan-collaboration-hardening` 清单未变但**树变**（`prompts/plan.md` 改了）⇒ 按 A1 手工重跑刷新证据。
-> ⚠ **仍未做**：C5 的兜底**逐指针化** + selftest 正反例（两者必须**同批**：反例在当前实现下必不报、正例是假通过 ⇒ 拆开做会得到「门禁红」或「无判别力的空绿」）。
+> ⚠ **仍未做**：① C5 的兜底**逐指针化** + selftest 正反例（两者必须**同批**：反例在当前实现下必不报、正例是假通过 ⇒ 拆开做会得到「门禁红」或「无判别力的空绿」）；② **目录级**死指针（C5① 的「假零区」）—— 例：`docs/review-automation-backlog.md:129` 仍指已归档的 `oracle-governance-scope-declaration/`；⚠ 本批的「文件级真死指针 = 0」**不含**这一面 ⇒ 与 ① 合并立项；③ 给「逐字重复共享 claim」加一条**相等断言**（两份清单的该 edit `find` 值必须相等）—— 目前它只是口头事实，无人机判钉住，一旦有人只改一份，只有 drill 会红（而 drill 不常跑）。
 > **闸门**：`bun test tests/` **1437 pass / 1 skip / 0 fail**（**1438** tests / **45** files）；`scripts/check-upstream-anchors.sh` **31/31**；`bun scripts/rollback-registry.ts` **PASS**；`tests/verify_record_discipline.sh` **OK**。
 
 > **v2.87 堵住一个会产出**假绿 V7 结论**的旧交接件（口径勘误）+ P3 扫描面可行性勘察（2026-11-30）**：
