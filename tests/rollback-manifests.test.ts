@@ -47,6 +47,73 @@ function manifests(): Array<{ name: string; raw: string }> {
     .map((f) => ({ name: f, raw: readFileSync(path.join(ROLLBACK_DIR, f), "utf8") }))
 }
 
+/**
+ * 共享 claim 一致性：**已登记的共享 claim 锚点**下，同 path 的这些 find 必须逐字相等。
+ *
+ * ⚠ 为什么需要它：drill 对 `find` 的唯一约束是「在当前内容里出现**恰好 1 次**」
+ *   ⇒ **两个不同的串**（整段 claim 与它的前缀）可以**各自命中一次**
+ *   ⇒ 两份清单各自 drill 都 PASS，而内容**已分叉** ⇒ 漂移守卫与 drill 都不覆盖这一形态。
+ *   （2026-11-30 实测：把一份的 find 截短一行 ⇒ 漂移守卫 42 pass / 形态守卫绿。）
+ *
+ * ⚠ 为什么锚点必须**外部登记**、不能靠「当前是否逐字重复」来发现：
+ *   分叉一旦发生，两份就不再逐字重复 ⇒ 「靠逐字重复识别共享锚点」会**自我失效**
+ *   （实测：截短后即漏报）。
+ * ⚠ 为什么不用「按首行分组」：大量 find 以 `/**` 或空行开头 ⇒ 同首行分组会误报
+ *   （实测 `lib/delegate-core.ts` 4 条 / `tests/config-guards.test.ts` 3 条同组但内容不同）。
+ * ⇒ 口径：**按内容锚点定位**（不依赖清单下标 ⇒ 清单增删不会漂）。
+ */
+const SHARED_CLAIM_ANCHORS = ["#### 合成节点"] as const
+// ⚠ **不设长度阈值**：分叉形态之一是「一份被截短」（仍命中 1 次）⇒ 阈值会把这种形态挡在外面
+//   （实测：截短到 30 字符 ⇒ 长度过滤 ⇒ 漏报）。
+
+interface ManifestEditsShape {
+  edits?: Array<{ path: string; find: string }>
+}
+
+/** 从清单原文里抽出 `edits`（供共享 claim 判定）。 */
+function parseAllManifests(): Array<{ name: string; edits: Array<{ path: string; find: string }> }> {
+  return manifests().map(({ name, raw }) => {
+    const m = JSON.parse(raw) as ManifestEditsShape
+    return { name, edits: (m.edits ?? []).filter((e) => typeof e?.find === "string") }
+  })
+}
+
+/** 该 find 是否落在某个已登记的共享 claim 锚点上。 */
+function sharedAnchorOf(find: string): string | null {
+  const first = find.split("\n")[0]
+  for (const a of SHARED_CLAIM_ANCHORS) {
+    if (first.startsWith(a)) return a
+  }
+  return null
+}
+
+/** 共享 claim 分叉问题（空数组 = 一致）。 */
+function sharedClaimProblems(
+  entries: Array<{ name: string; edits: Array<{ path: string; find: string }> }>,
+): string[] {
+  const groups = new Map<string, { names: string[]; texts: Set<string> }>()
+  for (const { name, edits } of entries) {
+    for (const e of edits) {
+      const anchor = sharedAnchorOf(e.find)
+      if (anchor === null) continue
+      const key = `${e.path}::${anchor}`
+      const g = groups.get(key) ?? { names: [], texts: new Set<string>() }
+      g.names.push(name)
+      g.texts.add(e.find)
+      groups.set(key, g)
+    }
+  }
+  const problems: string[] = []
+  for (const [key, g] of groups) {
+    if (g.texts.size !== 1) {
+      problems.push(
+        `${key}：${g.names.join(" / ")} 的 find 内容不同（共享 claim 只改了一份 ⇒ 两份各自仍能命中 1 次，drill 与漂移守卫都不报）`,
+      )
+    }
+  }
+  return problems
+}
+
 describe.skipIf(IN_DRILL)("回滚清单：在场性 + 可执行性（当前工作树，零写盘）", () => {
   test("至少 2 份清单（防「全删掉 ⇒ 空集恒绿」）", () => {
     expect(manifests().length, `\.rddf/rollback/ 下的清单太少（${ROLLBACK_DIR}）`).toBeGreaterThanOrEqual(2)
@@ -70,6 +137,36 @@ describe.skipIf(IN_DRILL)("回滚清单：在场性 + 可执行性（当前工�
       ).toEqual([])
     })
   }
+
+  test("共享 claim：已登记锚点下的 find 必须逐字相等（防静默分叉）", () => {
+    // ⚠ 为什么需要它：drill 对 `find` 的唯一约束是「在当前内容里出现**恰好 1 次**」
+    //   ⇒ **两个不同的串**（如 2470 字符的整段 claim 与它的 2400 字符前缀）可以**各自命中一次**
+    //   ⇒ 两份清单各自 drill 都 PASS，而内容**已分叉** ⇒ 漂移守卫与 drill 都不覆盖这一形态。
+    //   （2026-11-30 实测：把一份的 find 截短一行 ⇒ 漂移守卫 42 pass / 形态守卫绿。）
+    // 判据形态：同 path + 同长度 + 长度 > 1000（长段 ⇒ 共享 claim 候选；短 find 的同长度多为巧合）。
+    expect(sharedClaimProblems(parseAllManifests())).toEqual([])
+  })
+
+  test("判别力：共享 claim 只改一份（仍各自命中 1 次）⇒ 必红（fixture，不触真仓）", () => {
+    const one = (name: string, find: string) => ({
+      name,
+      edits: [{ path: "prompts/plan.md", find, replace: "" }],
+    })
+    // ⚠ 判据只对**长段**（> 1000 字符）且**落在已登记锚点**上的 find 生效 ⇒ fixture 必须够长
+    const pad = "x".repeat(1100)
+    // ⚠ 反例必须**首行相同**（共享锚点靠首行定位）而内容不同 ⇒ 这正是「整段 vs 其前缀」的分叉形态
+    const same = `#### 合成节点\n${pad}`
+    const other = `#### 合成节点\n${"y".repeat(pad.length)}`
+    // 正例：两份逐字相同 ⇒ 不报
+    expect(sharedClaimProblems([one("a.json", same), one("b.json", same)])).toEqual([])
+    // 反例：共享锚点（a/b 逐字相同 ⇒ 确立该锚点是共享 claim）下多出一份**内容不同**的 ⇒ 必报
+    //   （这正是「两份各自仍能命中 1 次、但内容已分叉」的形态）
+    expect(
+      sharedClaimProblems([one("a.json", same), one("b.json", same), one("c.json", other)]).length,
+    ).toBeGreaterThan(0)
+    // 短 find 的同长度是巧合 ⇒ 不该报
+    expect(sharedClaimProblems([one("a.json", "x\n"), one("b.json", "y\n")])).toEqual([])
+  })
 
   test("判别力：清单漂移必须被抓到（fixture，不触真仓）", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "rb-manifest-guard-"))

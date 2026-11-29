@@ -14,8 +14,10 @@
 #   C6 commit 级归因要带命令：含提交语境的「未改/未碰/只碰/只改」必须给 `git show|git diff|按文件归属`
 #   C7 门槛已到要带指针：「已到/已达标」+150 的断言必须同 bullet 给取数指针
 #
-# 保鲜期（`RECORD_EPOCH`，默认 2026-11-19）：只检查该日之后**被动过**的文件 ——
+# 保鲜期（`RECORD_EPOCH`，默认 2026-11-19）：**只作用于 C1 / C2 / C3 / C4 / C7** ——
 # 这些约定自该日建立；本仓惯例是历史记述不回改 ⇒ 对存量判红没有修复路径。
+# ⚠ **C5 / C6 不受 `RECORD_EPOCH` 约束**（它们不调 `touched`/`seen`）⇒ **扫描面内的存量全查**
+#   ⇒ 扩大扫描面等于把存量一并纳入检查（这是 C5 扩面时必须知道的前提）。
 #
 # 用法：
 #   bash tests/verify_record_discipline.sh            # 检查本仓（exit 0 = 干净）
@@ -242,8 +244,14 @@ check_c4() {
 #      + `.rddf/improvements/**` + `openspec/changes/**`（**排除 `openspec/changes/archive/**`**
 #      —— 归档件内含大量沿革引用且不可回改）。
 #   ⑤ 「同处」粒度 = **行**（沿革引用都是同句/同行并列 archive 路径）。
-# ⚠ 本判据只覆盖**带 `openspec/changes/` 前缀**的指针（裸名如 `role-aware-permissions/proposal.md`
-#   不在扫描器命中范围 ⇒ 不算漏扫）。
+# ⚠ **覆盖边界（已知缺口，登记而非静默）**：
+#   ① **只覆盖带 `openspec/changes/` 前缀**的指针（裸名如 `role-aware-permissions/proposal.md` 不在扫描器命中范围）；
+#   ② **archive 内指针不在覆盖内**（`openspec/changes/archive/<date>-<name>/<file>` 只匹配到目录级 `archive/` ⇒
+#      走「活 change」分支且 `file` 为空 ⇒ **恒绿**；⇒ archive 内路径的存在性**不被本判据检查**）；
+#   ③ **三层路径**（`openspec/changes/A/B/proposal.md`）不可见（文件级正则跨不了第二个 `/`）；
+#   ④ **字符集不合**的 name（不匹配 `^[A-Za-z0-9_.-]+$`）被静默跳过；
+#   ⑤ **`docs/CHANGELOG.md` 整文件排除** ⇒ **其内的死指针永不被抓**（它按设计记录「当时做了什么」⇒ 必然含历史路径）。
+# ⚠ C5 **不**受 `RECORD_EPOCH` 约束 ⇒ 扫描面内**存量全查**。
 check_c5() {
     local root="$1" f ln p name file arch line
     while IFS= read -r f; do
@@ -268,7 +276,9 @@ check_c5() {
                 continue
             fi
             # ② 已归档：同**行**并列 archive 路径 ⇒ 沿革引用（可解析 ⇒ 不报红）
-            grep -qE "openspec/changes/archive/[0-9-]+-${name}/" <<<"$line" && continue
+            # 沿革判定窗口 = **同行 ±1 行**（跨行并列的沿革引用也算；archive 路径正则**带名字限定**
+            # ⇒ 相邻行的**别的** change 的 archive 路径满足不了 ⇒ 不会串味）
+            if grep -qE "openspec/changes/archive/[0-9-]+-${name}/" <<<"$(sed -n "$((ln-1)),$((ln+1))p" "$f")"; then continue; fi
             note_fail "${f}:${ln}: 悬空指针 → $p（归档后未同步指针）"
         done < <( { grep -noE 'openspec/changes/[^/` )]+/[A-Za-z0-9_.-]+\.(md|yaml|yml|json|txt)' "$f" 2>/dev/null
                    grep -noE 'openspec/changes/[^/` )]+/' "$f" 2>/dev/null; } | sort -u )
