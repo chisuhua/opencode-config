@@ -85,15 +85,19 @@ bun scripts/rollback-registry.ts --json     # 机读
 
 **共享 claim 与顺序纪律（同一文件的文本被多份清单 claim）**：
 
-当多份清单要对**同一段文本**做删除/改写（本仓实测：`prompts/plan.md` 的合成节被 `plan-topics` 与 `plan-synthesis-offload` 逐字重复 claim，2470 + 1798 字符），按以下口径处理：
+本仓实测：`prompts/plan.md` 被 **6 份**清单 claim（`plan-topics` / `plan-synthesis-offload` / `plan-collaboration-hardening` / `plan-delegate` / `delegate-slot-kernel` / `role-class-write-set`），字符级重叠 19 对。按以下口径处理：
 
-1. **默认允许共享 claim**：每份清单各自**从 HEAD** 出发 drill ⇒ 都能执行、都 PASS。`find` 恰好 1 次的判据不禁止多份清单命中同一段。
+1. **默认允许共享 claim**：每份清单各自**从 HEAD** 出发 drill ⇒ 都能执行、都 PASS。`find` 恰好 1 次不禁止多份清单命中同一段。
 2. **为什么 base 必须删合成节（实测因果，已复现）**：`tests/config-guards.test.ts` 的 AC7 用 `sectionOf(PLAN_MD, '交回后的收尾三问')` 取段 —— 段体从 `### 交回后的收尾三问`（`prompts/plan.md:184`）到**下一个 H2/H3**，HEAD 上那个边界是 `## 多会话协作`（`:207`）。**base 回滚删掉该 H2 ⇒ 段边界消失 ⇒ 段体一路吞并到 `:239`（含 `#### 合成节点`）⇒ AC7 因 `m1`/`synth_*` 等 token 报「新标识符」⇒ 红**（复测：`--keep` 副本里 `bun test tests/config-guards.test.ts -t AC7` 1 fail，aSection 185-239、含 `#### 合成节点`）。⇒ 强行分层（base 不删合成节）会把 base drill 从绿变红。
 3. **不要为了「少一处 rebase」移除上层的补丁**（实测反例）：曾把 `plan-collaboration-hardening` 的 6 条 `prompts/plan.md` 编辑移除 ⇒ 该机制单独退役后留下 **4 处可执行指令悬空**（让跑已删的 `scripts/plan-models-check.sh`、用已删的 `plan-topic-check.ts add`、相信已删的 `settlement_missing` 结算门）⇒ **绿但错**，比「清单 rebase」严重得多（本文件开头的「不留仍在宣称该能力的残留载体」判据）。⇒ **纯补丁也不移除**，宁可让后退役者 rebase。
-4. **退役顺序的口径（可核，从两份清单 JSON 直接算）**：`A.edits[].path ∩ B.delete[] ≠ ∅ ⇒ A 先退役`（B 会删掉 A 要改的文件）。本仓实测交集：**hardening → base 4 条**（`lib/plan-topics.ts` / `scripts/plan-topic-check.ts` / `prompts/plan-worker.md` / `tests/plan-synthesis.test.ts`）、**hardening → synthesis 2 条**（`scripts/plan-synthesis-check.ts` / `tests/plan-synthesis.test.ts`）。**base 与 synthesis 之间顺序自由**（谁后谁 rebase）。⚠ 不要用「引入顺序」当口径：它既无字段登记也不可机核。
-5. **累积退役时后退役者需 rebase**：前一份执行后，后者的 `find`（共享文本已删）与 `delete` 目标（文件已删）可能失效 ⇒ 重算清单后再跑。这是**顺序退役的正常维护**，不是清单错误；drill 的「单清单从 HEAD」模型本就无法验证累积状态。**「后退役者」指本轮退役序列里较晚执行的那份**；同一 commit 退役两份时，按第 4 条的交集决定谁先，另一份在同 commit 里 rebase。
-6. **与「组清单（1:N）」的关系**：本仓 base↔synthesis 已满足组清单触发条件（base 的 `delete[]` 携带 `tests/plan-synthesis.test.ts`，而该测试从 `lib/plan-topics.ts` 取 `parseGraph` ⇒ base 单独退役会连带删掉 synthesis 的测试载体，synthesis 仍是 `active` 却已无测试）⇒ 组清单是**正确性更强**的形态（一次退役、免 rebase），代价是失去独立退役粒度。本批**不**做组清单化，登记为候选；根因修法 = 把 `parseGraph` 抽到共享模块（影响面小于组清单）。
-7. **验证口径**：单清单 drill 的 PASS = 「该机制退役后 `bun test` 全绿」；它**不**证明「其余清单仍可执行」（副本里被跳过的清单守卫正是这一面）。要检查其余清单的 `find` 是否仍有效，在 `--keep` 副本里手动跑一次清单守卫，并**按错误类型区分**：`find_count`/`mismatch` = 共享 claim 的顺序耦合（按第 5 条 rebase）；`missing_file` = 共享 `delete`/上游已删文件（同样按第 5 条 rebase）。
+4. **退役顺序的可核口径（从清单 JSON 直接算，不需要新判据）**：
+   - **文件删除型**：`A.edits[].path ∩ B.delete[] ≠ ∅ ⇒ A 必须先退役`（B 会删掉 A 要改的文件）。本仓实测：**hardening → base 4 条**（`lib/plan-topics.ts` / `scripts/plan-topic-check.ts` / `prompts/plan-worker.md` / `tests/plan-synthesis.test.ts`）、**hardening → synthesis 2 条**（`scripts/plan-synthesis-check.ts` / `tests/plan-synthesis.test.ts`）。
+   - **区间重叠型**：两份清单对同一文件的 `edits` 在**字符级重叠** ⇒ 顺序自由，但**后退役者必 rebase**（先退役者已改/删那段）。本仓实测（`prompts/plan.md`，plan 相关）：hardening ⟂ base 3 对、hardening ⟂ synthesis 3 对、base ⟂ synthesis 2 对（逐字重复 2470 + 1798 字符）、**base ⟂ plan-delegate 1 对**（base 改的 `edit:` 行落在 plan-delegate 的 4846 字符整段 `find` 内）。
+   - ⚠ 不要用「引入顺序」当口径：它既无字段登记也不可机核。
+5. **累积退役时后退役者需 rebase**：前一份执行后，后者的 `find`（共享文本已删/已改）与 `delete` 目标（文件已删）可能失效 ⇒ 重算清单后再跑。这是**顺序退役的正常维护**，不是清单错误；drill 的「单清单从 HEAD」模型本就无法验证累积状态。「后退役者」= 本轮序列里较晚执行的那份；同 commit 退役两份时按第 4 条决定谁先、另一份在同 commit 里 rebase。
+6. **顺序与 rebase 需求只记录在本文件与清单 notes**：退役动作本身**不留痕**（`retire[]`/M6 会删掉退役者自己的清单；registry 的 `active` 分支不校验 `watch[]` 存在性）⇒ **退役前**按第 4 条自检，不要指望事后发现。
+7. **与「组清单（1:N）」的关系**：本仓 base↔synthesis 已满足组清单触发条件（base 的 `delete[]` 携带 `tests/plan-synthesis.test.ts`，而该测试从 `lib/plan-topics.ts` 取 `parseGraph` ⇒ base 单独退役会连带删掉 synthesis 的测试载体，synthesis 仍是 `active` 却已无测试）⇒ 组清单是**正确性更强**的形态（一次退役、免 rebase），代价是失去独立退役粒度。本批**不**做组清单化，登记为候选；根因修法 = 把 `parseGraph` 抽到共享模块（影响面小于组清单）。
+8. **验证口径**：单清单 drill 的 PASS = 「该机制退役后 `bun test` 全绿」；它**不**证明「其余清单仍可执行」（副本里被跳过的清单守卫正是这一面）。要检查其余清单的 `find` 是否仍有效，在 `--keep` 副本里手动跑一次清单守卫，并按错误类型区分：`find_count`/`mismatch` = 共享 claim 的顺序耦合（按第 5 条 rebase）；`missing_file` = 共享 `delete`/上游已删文件（同样按第 5 条 rebase）。
 
 ⚠ 另有 **2 条已判为「退役 = 重写」⇒ 豁免**（`no-single-baseline`，证据 `.rddf/reviews/rollback-exempt-role-identity-canonical.md`）：
 `role-session-identity` / `canonical-root-normalization` —— 教学面落在 `prompts/build.md` 的**原生**角色矩阵段内（实测删段 ⇒ 39 处红 + 引用悬空 ⇒ 没有 `find/replace` 形态），且连带面落在**已登记为 active 的机制**上 ⇒「回退到先前状态」的前提不成立。
