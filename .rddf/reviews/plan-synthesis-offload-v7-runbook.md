@@ -28,7 +28,7 @@ python3 -c "import json;print([n['id'] for n in json.load(open('<topic>/graph.js
 - `session_v2.tokens_input` = **当前上下文大小**；`session_message.data.tokens` = `{input, output, reasoning, cache:{read,write}}`。
 - **`tokens.input` 单独 ≠ 上下文大小**（实测：`input` = 1,603 而 `cache.read` = 97,152，二者之和 ≈ 完整的上下文 ~98,755）。
   ⇒ 若要用消息级近似，口径必须是 **`tokens.input + tokens.cache.read`**（并与 `session_v2.tokens_input` 标注为「近似、差 ~5k」）。
-- ⚠ **但它与载体口径不等价**：本会话实测**消息级首末差 = 90,085** vs **载体（会话级末值）= 104,385**（差 ≈ **14,300** = 末条 assistant 之后的增长）⇒ **判定一律以载体为准**，消息级数只作旁证、报告里两个都写。
+- ⚠ **它与载体口径的**起点不同** ⇒ 不可直接相减**：消息级首末差的起点是「**首条** assistant 上下文」，载体的起点是「**派发前**人工快照」⇒ 二者之差混着「首条 assistant 的基线上下文」与「末条 assistant 之后的新增」⇒ **不能用两数之差论证谁更严**（那个差值隐含「起点 = 0」）。⇒ **判定一律以载体为准**；消息级数只作旁证，且若要引用对照值 114,842（会话级口径）**必须用会话级口径算**。
 
 ## 1. 量测（根侧；判据已载具化）
 
@@ -97,7 +97,8 @@ bun scripts/plan-root-context-check.ts --session <根会话id> --start-tokens <�
 
 ## 6. 已知坑
 
-⚠ **另有一份旧交接件口径相反**：`.rddf/reviews/plan-synthesis-offload-v7-probe-spec.md` 要求用 per-message `$.tokens.input` 的首末差、并**禁用** `session_v2.tokens_input` —— 按 §0.5 的实测，`tokens.input` 单独**不是**上下文大小（量级差两个数量级）⇒ 照它量会**系统性低估**增量（偏绿）。**以本 runbook + 载体的 `--start-tokens` 口径为准**；该文件待修正/删除（已记 CHANGELOG 仍未做）。
+⚠ **旧交接件已勘误（2026-11-30）**：`.rddf/reviews/plan-synthesis-offload-v7-probe-spec.md` 的 §1 原用「首末 `$.tokens.input` 相减」（那是**未命中缓存**的部分 ⇒ 小两个数量级 ⇒ **假绿**）⇒ 已按实测改为 `input + cache.read` 并加 ⛔ 横幅；**但它的起点（首条 assistant）仍与载体（派发前快照）不同源** ⇒ 该文件只作**旁证**，判定仍以本 runbook + 载体为准。
+> **权威源** = `docs/adr/ADR-plan-synthesis-offload.md` 的 **V7** 行（判据真源）；**原文位置** = `.rddf/reviews/plan-synthesis-offload-v7-probe-spec.md` 的 **§1**（量测口径与两条 SQL）与 **§4**（交接用 prompt）。
 
 - `tokens_input` 是**上下文大小**，不是累计成本 ⇒ 两次快照之间不要做无关读（会让增量失真）。
 - 合成节点的 BRIEF 必须点名「上游最重/必须上报的项必须进结论层」（V6 教训），否则合成产物会被判 `synth_conclusion_layer_missing`。

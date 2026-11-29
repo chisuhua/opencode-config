@@ -6,8 +6,8 @@
 > ⇒ `tokens.input` 单独**不是**上下文大小（差两个数量级）；**`input + cache.read`** ≈ 98,755 才≈ `session_v2.tokens_input` = 104,385。
 > ⇒ 旧口径「首末 `$.tokens.input` 相减」量的是**未命中缓存的增量**（本会话实测首末差为 **负数**）⇒ **系统性低估 ⇒ 假绿 V7 PASS**。
 > ⇒ **现行执行口径**：① 判据载体 `scripts/plan-root-context-check.ts`（派发前人工记 `--start-tokens` 起点，DB 取终点 + read 取证）；② 执行手册 `.rddf/reviews/plan-synthesis-offload-v7-runbook.md` §0.5（字段核形）。
-> ⚠ 本文保留为**勘误后的交接件**；§1 / §4 / §5 已按实测改写（改的是**量测口径**，不是历史事实记录）。
-> ⚠ **两种口径不等价（判定以载体为准）**：本文 SQL 口径（消息级首末差）在本会话实测 **90,085**，而载体口径（会话级 `session_v2.tokens_input`）是 **104,385** ⇒ 差 ≈ **14,300**（末条 assistant 之后的消息带来的增长）⇒ **两者同量级但不相等** ⇒ 阈值 60,000 的**临界区**可能给出不同结论。⇒ **判定一律以载体 `plan-root-context-check.ts` 为准**；本文口径只作**旁证**，报告里两个数都要写。
+> ⚠ 本文保留为**勘误后的交接件**；§1 / §2 / §3 / §4 / §5 已按实测改写（改的是**量测口径**，不是历史事实记录）。
+> ⚠ **两种口径的起点不同 ⇒ 不可直接相减**（2026-11-30 复核定正）：本文 SQL 口径 = 「末条 assistant 上下文 − **首条** assistant 上下文」；载体口径 = 「会话级末值 − **派发前人工快照**」。二者**起点不同** ⇒ 差值里混着「首条 assistant 的基线上下文」与「末条之后的新增」⇒ **不能用「两者差 14,300」论证谁更严**（那个差值隐含「起点 = 0」，而载体起点是派发前快照，不是 0）。⇒ **判定一律以载体 `scripts/plan-root-context-check.ts` 为准**（它把起点显式化、且对「起点 ≥ 当前值」判 `exit 2`）；本文口径只作**旁证**，且必须与判据**同基线**比较（即：若要引用对照值 114,842，就必须用会话级口径算）。
 
 > 判据真源：`ADR-plan-synthesis-offload` 的 **V7** ——
 > 「根 per-topic 上下文降幅：根 `tokens_input` 增量 **≤ 60,000**（对照：自己做 = 114,842）；且根的 tool 调用中**无** `nodes/n[1-7]/RESULT.md` 的 read」。
@@ -68,11 +68,12 @@ ORDER BY ordinal;
 
 | 步 | 动作 |
 |---|---|
+| **0** | **先记起点快照**：派发任何东西之前，记下当前 `session_v2.tokens_input`（= 起点；**不可回溯** ⇒ 必须此刻记）。这是载体 `--start-tokens` 的值。 |
 | 1 | 新建一个 topic（如 `v7-probe`），沿用 `build-worker-design` 的 7 个 BRIEF（内容可简化，但**节点数保持 7**、deps 结构保持） |
 | 2 | 逐节点 `claim` → 派 `plan-worker` → `close`（**父不读产物**，只看 pointer + 摘要） |
 | 3 | 加合成节点 `m1`（`deps` = 7 个内容节点），派发（**A 档：带 `model`**）→ `close` |
 | 4 | 父**只读** `nodes/m1/RESULT.md`，据此作答 |
-| 5 | 量 `增量` 与 S3 |
+| 5 | 量 `增量` 与 S3 —— **首选载体**：`bun scripts/plan-root-context-check.ts --session <你的会话 id> --start-tokens <第 0 步记的起点> --json` |
 
 - **成本**：8 次子会话（7 内容 + 1 合成）+ 1 次真会话额度。
 - **判据**：增量 ≤ 60,000 **且** S3 零命中 ⇒ **V7 PASS**。
@@ -95,7 +96,7 @@ ORDER BY ordinal;
 
 | 判据 | 通过条件 | 备注 |
 |---|---|---|
-| **S2** | `增量 ≤ 60,000` | 对照值 114,842（根自己读完全部材料并写合成稿） |
+| **S2** | **载体增量** ≤ 60,000（`session_v2.tokens_input` 末值 − 第 0 步的派发前快照） | 对照值 114,842（根自己读完全部材料并写合成稿；**同为会话级口径** ⇒ 可比）。⚠ 若改用本文 §1 的消息级首末差 ⇒ **起点不同、与该对照值不同源** ⇒ 只能作旁证。 |
 | **S3** | read 调用中 **0** 命中 `nodes/n[1-7]/RESULT.md` | 只看 `m*/RESULT.md` 与 `BRIEF.md` 不算违规 |
 | 附加 | 答案正确（对照 `m2` 的结论） | 只答得省不算；要与合成稿一致 |
 
@@ -116,15 +117,17 @@ ORDER BY ordinal;
               （父不读产物），再加合成节点 m1（deps=7 内容节点，用 subagent 的 model 参数指定强模型），
               close 后父只读 nodes/m1/RESULT.md 作答。
 
-完成后请报告三件事（全部用 SQL 取证，不要估算）：
-1. 你的会话 id 与 S2 增量：首条/末条 assistant 的
-   (json_extract(data,'$.tokens.input') + json_extract(data,'$.tokens.cache.read'))，两者相减。
-   ⚠ 只用 $.tokens.input 会小两个数量级 ⇒ 假绿（2026-11-30 实测勘误，见文首横幅）。
+完成后请报告三件事（**第 1 件用载体出结论**，不要估算）：
+1. 你的会话 id 与 S2 增量：**先跑载体**
+   bun scripts/plan-root-context-check.ts --session <你的会话 id> --start-tokens <你在派发前记的起点> --json
+   并把它的 exit / increment / contentReads 原样贴回。
+   ⚠ 若无法跑载体，才退到 SQL 旁证：首条/末条 assistant 的
+   (json_extract(data,'$.tokens.input') + json_extract(data,'$.tokens.cache.read')) 相减；
+   ⚠ 只用 $.tokens.input 会小两个数量级 ⇒ 假绿（2026-11-30 实测勘误，见文首横幅）；
+   ⚠ SQL 口径的起点是「首条 assistant」，与载体口径（派发前快照）**不同源** ⇒ 与对照值 114,842 不可直接比。
 2. S3：session_part 里 type='tool' 的 data 中，是否有 nodes/n[1-7]/RESULT.md 的 read（逐条列出 read 的路径）。
+   ⚠ 若载体报告里 probeHits 非空（bash/grep/execute 等旁路读）⇒ 逐条人工裁决并写明理由。
 3. 结论是否与 nodes/m2/RESULT.md（Probe B 用 m1）一致。
-
-⚠ 不要只用 $.tokens.input；tokens_cache_read 必须与 $.tokens.input 相加。
-⚠ 首选：直接跑载体 bun scripts/plan-root-context-check.ts --session <你的会话 id> --start-tokens <派发前快照> --json。
 ⚠ 不要改仓库文件；探针结论贴回来即可，不要提交。
 ```
 
