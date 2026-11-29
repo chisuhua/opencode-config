@@ -50,7 +50,7 @@ bun scripts/plan-root-context-check.ts --session <根会话id> --start-tokens <�
 | `0` | 两项都 PASS（⚠ 若 `deviations` 非空 ⇒ 证据**无效**，见下） |
 | `1` | FAIL（增量超限 或 读过内容节点 RESULT）—— 报告里会指出哪项、差多少 |
 | `2` | 用法错：**起点 ≥ 当前值** —— ⚠ **等号** = 忘了在派发前记快照、事后拿**当前值**当起点（增量会是 0 ⇒ 假绿）；**大于** = 记错 / 记大 / 会话压缩 ⇒ 增量不可归因。⚠ **派发后取起点不会被 exit 2 逮到**（起点偏小 ⇒ 增量被低估 ⇒ **偏绿**）⇒ 起点必须取自派发前 |
-| `3` | 不可观测（会话不存在 / `tokens_input = 0`） |
+| `3` | **不可观测**（DB 不可读 / **查询期失败（表缺失 / 列改名）** / 会话不存在 / `tokens_input = 0` / **零 tool part**）—— ⚠ 无观测 ≠ 全绿 |
 
 ⚠ **起点没记怎么办**：用「派发前最后一条 assistant 消息的 **`data.tokens.input + data.tokens.cache.read`**」近似
 （⚠ **不是** `tokens.input` 单独 —— 那只是该轮新增输入，量级差两个数量级，见 §0.5），**必须在报告里标明是近似口径**
@@ -95,6 +95,8 @@ bun scripts/plan-root-context-check.ts --session <根会话id> --start-tokens <�
 - 若同一会话里能顺带记录「provider 实际服务模型」（`scripts/plan-model-served-check.ts --session <id> --expect <model>`）⇒ 给 V11b 的宿主侧再添一个数据点。
 
 ## 6. 已知坑
+
+⚠ **另有一份旧交接件口径相反**：`.rddf/reviews/plan-synthesis-offload-v7-probe-spec.md` 要求用 per-message `$.tokens.input` 的首末差、并**禁用** `session_v2.tokens_input` —— 按 §0.5 的实测，`tokens.input` 单独**不是**上下文大小（量级差两个数量级）⇒ 照它量会**系统性低估**增量（偏绿）。**以本 runbook + 载体的 `--start-tokens` 口径为准**；该文件待修正/删除（已记 CHANGELOG 仍未做）。
 
 - `tokens_input` 是**上下文大小**，不是累计成本 ⇒ 两次快照之间不要做无关读（会让增量失真）。
 - 合成节点的 BRIEF 必须点名「上游最重/必须上报的项必须进结论层」（V6 教训），否则合成产物会被判 `synth_conclusion_layer_missing`。

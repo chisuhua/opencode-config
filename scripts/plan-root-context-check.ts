@@ -30,13 +30,15 @@
  *
  * | 码 | 含义 |
  * |---|---|
- * | `0` | 两项都 PASS（增量 ≤ 上限 且 无内容节点 RESULT 的 read） |
+ * | `0` | 两项都 PASS（增量 ≤ 上限 且 无内容节点 RESULT 的 read）。⚠ 若 `deviations` 非空 ⇒ 证据**无效** |
  * | `1` | **判据 FAIL**（增量超限 或 有内容节点 RESULT 的 read）—— 打印是哪一项、差多少 |
- * | `2` | 用法错（缺 `--session` / `--start-tokens` 非数字 / `--start-tokens` > 当前值） |
- * | `3` | **不可观测**（DB 不可读 / 表缺失 / 会话不存在 / `tokens_input` = 0）—— ⚠ **绝不静默当成全绿** |
+ * | `2` | 用法错（缺 `--session` / `--start-tokens` 非数字 / **`--start-tokens` ≥ 当前值**：等号 = 忘了派发前快照、拿当前值当起点；大于 = 记错/记大/会话压缩） |
+ * | `3` | **不可观测**（DB 不可读 / **查询期失败（表缺失 / 列改名）** / 会话不存在 / `tokens_input` = 0 / **零 tool part**）—— ⚠ **绝不静默当成全绿** |
  *
- * ⚠ **`glob` / `grep` 不算 read**：V7 字面只禁 `read`。前者命中会作为**佐证**列出（`probeReads`），
- * **不参与判定** —— 它们可能在读 `BRIEF` / `graph.json`，也可能在扫 RESULT，但判据没写就不加码。
+ * ⚠ **非 `read` 通道不算判据**：V7 字面只禁 `read`。`bash cat` / `grep` / `execute` 命中内容节点 RESULT
+ * 会作为**佐证**（`probeHits`）列出、**不参与判定**，但 runbook 要求逐条人工裁决。
+ * ⚠ **`evidenceValid` 与 `ok` 正交**：`ok=true && evidenceValid=false` = 「按被覆盖的口径算过了，但这份报告不能当 V7 证据」。
+ * ⚠ **`exit 3` 时 `evidenceValid` 也为 false**，但那表示「不可观测」而非「口径偏离」（stderr 按 exit 分文案）。
  */
 
 import { Database } from "bun:sqlite"
@@ -77,8 +79,12 @@ export interface Report {
   otherReads: string[]
   /** 偏离 V7 判据口径的入参（非空 ⇒ 本报告**不得**作为 V7 证据） */
   deviations: string[]
-  /** 证据有效性（`deviations` 为空 ⇒ true）。⚠ 与 `ok`（判据结果）**正交**：`ok=true && evidenceValid=false`
-   *  意味着「按被覆盖的口径算过了，但这份报告不能当 V7 证据」。 */
+  /**
+   * 证据有效性。⚠ 与 `ok`（判据结果）**正交**：`ok=true && evidenceValid=false` = 「按被覆盖的口径算过了，
+   * 但这份报告不能当 V7 证据」。
+   * - `deviations` 非空 ⇒ **口径被覆盖** ⇒ false；
+   * - `exit === 3`（不可观测）⇒ 也 false，但那是**另一回事**（没有观测，不是口径偏离）⇒ stderr 按 `exit` 分文案。
+   */
   evidenceValid: boolean
   problems: string[]
 }
@@ -370,7 +376,6 @@ function main(argv: string[]): void {
     process.exit(3)
   }
 
-
   // H1：**查询期**的失败（表缺失 / 列改名 / 句柄坏）也必须走 exit 3
   // —— 否则未捕获异常会以非 3 的退出码结束，与「判据 FAIL（exit 1）」撞码。
   let report: Report
@@ -402,11 +407,13 @@ function emit(report: Report, json: boolean): void {
   if (json) {
     // `--json`：stdout 纯 JSON；⚠ 但 stderr **仍要**打偏离警告 —— 否则按退出码取结论的
     // 消费方只看到 exit 0，会把「口径被覆盖」静默当成 V7 证据。
-    if (!report.evidenceValid) {
+    if (report.deviations.length > 0) {
       process.stderr.write(
         `⚠ 证据无效（偏离 V7 判据口径）：\n${report.deviations.map((d) => `  - ${d}`).join("\n")}\n` +
           "⚠ 本报告**不得**作为 V7 证据。\n",
       )
+    } else if (report.exit === 3) {
+      process.stderr.write("⚠ 不可观测（无观测 ≠ 全绿）：本报告**不得**作为 V7 证据。\n")
     }
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`)
     return
@@ -417,7 +424,7 @@ function emit(report: Report, json: boolean): void {
       `tokens_input：${s ? s.tokens_input : "-"}｜起点：${report.startTokens}｜增量：${report.increment ?? "-"}（上限 ${report.maxIncrement}）\n` +
       `内容节点 RESULT 的 read：${report.contentReads.length} 次${report.contentReads.length ? `（${report.contentReads.slice(0, 3).join(", ")}）` : ""}\n` +
       (report.probeHits.length ? `佐证（非 read 通道命中，不参与判定，须人工裁决）：\n${report.probeHits.map((p) => `  - ${p}`).join("\n")}\n` : "") +
-      (report.deviations.length ? `偏离 V7 判据口径：\n${report.deviations.map((p) => `  - ${p}`).join("\n")}\n` : "") +
+      (report.deviations.length ? `偏离 V7 判据口径（evidenceValid=${report.evidenceValid}）：\n${report.deviations.map((p) => `  - ${p}`).join("\n")}\n` : "") +
       (report.problems.length ? `问题：\n${report.problems.map((p) => `  - ${p}`).join("\n")}\n` : ""),
   )
   process.stdout.write(`${JSON.stringify(report, null, 2)}\n`)
