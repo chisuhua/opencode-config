@@ -345,6 +345,8 @@ describe("主题文档 §4 的指针名", () => {
       "REPAIRABLE_SYNTH_CODES",
       "UNREPAIRABLE_SYNTH_CODES",
       "UNREACHABLE_SYNTH_CODES",
+      "INFO_CODES",
+      "SETTLEMENT_CRITERIA_SINCE",
     ]
     for (const n of names) {
       // 文档必须仍指这个名字（\b 依赖 \w 含下划线 ⇒ 不会误配 `_V2` 之类的子串）
