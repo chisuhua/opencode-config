@@ -243,9 +243,8 @@ check_c4() {
 #      它按设计记录「当时做了什么」⇒ 必然含历史路径，与「归档记录不回改」同源）
 #      + `.rddf/improvements/**` + `openspec/changes/**`（**排除 `openspec/changes/archive/**`**
 #      —— 归档件内含大量沿革引用且不可回改）。
-#   ⑤ **沿革判定的窗口 = 同行 ±1 行**（跨行并列的沿革也算）；archive 路径正则**带名字限定**
-#      ⇒ 相邻行的**别的** change 的 archive 路径满足不了 ⇒ 不会串味（唯一逃逸口：name 含 `.`
-#      ⇒ 但归档目录名按**字面**后缀比较，不走正则 ⇒ 也不串）。
+#   ⑤ **沿革判定的窗口 = 同行 ±1 行**（跨行并列的沿革也算）；归档目录名与沿革窗口**均按字面比较**
+#      （不用正则 ⇒ name 里的 `.` 不会被当通配）⇒ 相邻行的**别的** change 的归档路径满足不了 ⇒ 不会串味。
 #   ⑥ **归档目录名用字面后缀比较**（`grep -E -- "-${name}$"` 会把 name 里的 `.` 当通配 ⇒ 假绿）。
 #   ⑦ 同一 change 的「文件级」与「目录级」两个命中 ⇒ **只判定一次**（文件级优先）⇒ 同一指针不报两次。
 #
@@ -261,49 +260,60 @@ check_c4() {
 #   ⑦ **沿革引用不报红，也不登记**（实现里是静默 `continue`，无 info 通道）⇒ 「只允许 info 级登记」是承诺而非机制。
 # ⚠ C5 **不**受 `RECORD_EPOCH` 约束 ⇒ 扫描面内**存量全查**。
 check_c5() {
-    local root="$1" f ln p name file arch
+    local root="$1" f ln p name file arch cand
     local -A seen_names=()
     # 判定单个指针（$1=文件 $2=行号 $3=指针全文 $4=name $5=file 部分）
+    # 形参用 `pf_` 前缀 ⇒ 与外层的 `f/ln/p/name/file` 区分（避免误读为同义变量）
     c5_judge() {
-        local ff="$1" lln="$2" pp="$3" nn="$4" ffpart="$5" aa
-        [[ "$nn" == *'*'* || "$nn" == *'<'* || "$nn" == *'>'* ]] && return 0
-        [[ "$nn" =~ ^[A-Za-z0-9_.-]+$ ]] || return 0
-        if [[ -d "$root/openspec/changes/$nn" ]]; then
-            if [[ -n "$ffpart" && ! -e "$root/openspec/changes/$nn/$ffpart" ]]; then
-                note_fail "${ff}:${lln}: 悬空指针 → $pp（活 change 内该文件不存在）"
+        local pf_f="$1" pf_ln="$2" pf_p="$3" pf_name="$4" pf_file="$5" pf_arch=""
+        [[ "$pf_name" == *'*'* || "$pf_name" == *'<'* || "$pf_name" == *'>'* ]] && return 0
+        [[ "$pf_name" =~ ^[A-Za-z0-9_.-]+$ ]] || return 0
+        if [[ -d "$root/openspec/changes/$pf_name" ]]; then
+            if [[ -n "$pf_file" && ! -e "$root/openspec/changes/$pf_name/$pf_file" ]]; then
+                note_fail "${pf_f}:${pf_ln}: 悬空指针 → ${pf_p}（活 change 内该文件不存在）"
             fi
             return 0
         fi
-        aa=""
+        pf_arch=""
         while IFS= read -r cand; do
-            [[ -n "$cand" && "$cand" == *-"$nn" ]] && { aa="$cand"; break; }
-        done < <(ls "$root/openspec/changes/archive" 2>/dev/null | sort)
-        if [[ -z "$aa" || ! -d "$root/openspec/changes/archive/$aa" ]]; then
-            note_fail "${ff}:${lln}: 悬空指针 → $pp（change 不存在）"
+            [[ -n "$cand" && "$cand" == *-"$pf_name" ]] && { pf_arch="$cand"; break; }
+        done < <(printf '%s\n' "${ARCH_LIST[@]}")
+        if [[ -z "$pf_arch" || ! -d "$root/openspec/changes/archive/$pf_arch" ]]; then
+            note_fail "${pf_f}:${pf_ln}: 悬空指针 → ${pf_p}（change 不存在）"
             return 0
         fi
-        # 沿革：同**行 ±1 行**并列 archive 路径 ⇒ 可解析 ⇒ 不报红
-        if grep -qE "openspec/changes/archive/[0-9-]+-${nn}/" <<<"$(sed -n "$((lln-1)),$((lln+1))p" "$ff")"; then
+        # 沿革：同**行 ±1 行**并列**该 change 的**归档路径 ⇒ 可解析 ⇒ 不报红。
+        # ⚠ **字面**比较（不用 `grep -E "...[0-9-]+-${pf_name}/"`）：name 里的 `.` 会被当正则通配
+        #   ⇒ 可能被**别的** change 的归档目录满足（假绿）。
+        if [[ "$(sed -n "$((pf_ln-1)),$((pf_ln+1))p" "$pf_f")" == *"openspec/changes/archive/${pf_arch}/"* ]]; then
             return 0
         fi
-        note_fail "${ff}:${lln}: 悬空指针 → $pp（归档后未同步指针）"
+        note_fail "${pf_f}:${pf_ln}: 悬空指针 → ${pf_p}（归档后未同步指针）"
         return 0
     }
+    # 归档目录列表**缓存一次**（避免每个指针跑一次 ls ⇒ 成本按指针数线性增长）
+    local -a ARCH_LIST=()
+    while IFS= read -r cand; do
+        [[ -n "$cand" ]] && ARCH_LIST+=("$cand")
+    done < <(ls "$root/openspec/changes/archive" 2>/dev/null | sort)
     while IFS= read -r f; do
+        # ⚠ 去重范围 = **当前文件内**、键 = 「行号:name」⇒ 去重口径 = **同一指针**，
+        #   不得跨文件累积（否则别的文件里同名 change 的目录级命中会被静默压掉 ⇒ 窄假绿）。
+        seen_names=()
         # ① 文件级（**优先**）
         while IFS= read -r hit; do
             ln="${hit%%:*}"; p="${hit#*:}"
             name="${p#openspec/changes/}"; name="${name%%/*}"
             file="${p#openspec/changes/${name}/}"
-            seen_names["$name"]=1
+            seen_names["${ln}:${name}"]=1
             c5_judge "$f" "$ln" "$p" "$name" "$file"
         done < <(grep -noE 'openspec/changes/[^/` )]+/[A-Za-z0-9_.-]+\.(md|yaml|yml|json|txt)' "$f" 2>/dev/null | sort -u)
         # ② 目录级（该 change 已有文件级命中 ⇒ 跳过，避免同一指针报两次）
         while IFS= read -r hit; do
             ln="${hit%%:*}"; p="${hit#*:}"
             name="${p#openspec/changes/}"; name="${name%%/*}"
-            [[ -n "${seen_names[$name]:-}" ]] && continue
-            seen_names["$name"]=1
+            [[ -n "${seen_names[${ln}:${name}]:-}" ]] && continue
+            seen_names["${ln}:${name}"]=1
             c5_judge "$f" "$ln" "$p" "$name" ""
         done < <(grep -noE 'openspec/changes/[^/` )]+/' "$f" 2>/dev/null | sort -u)
     done < <( { find "$root/prompts" -type f -name '*.md' 2>/dev/null
@@ -515,7 +525,9 @@ EOF
     expect_silent check_c5 "C5 沿革引用不报红" "$tmp/c5"
     # C5d：name 里的 `.` 不得当正则通配（否则会命中**别的** change 的归档目录 ⇒ 假绿）
     mkdir -p "$tmp/c5d/docs/adr" "$tmp/c5d/openspec/changes/archive/2026-01-01-fooXbar"
-    printf '%s\n' '# ADR' '' '| 关联 change | `openspec/changes/foo.bar/proposal.md` |' > "$tmp/c5d/docs/adr/ADR-x.md"
+    # ⚠ 必须**同行再给一个形似的归档路径** ⇒ 旧实现（文件级兜底：文件里有 archive/ 且提到该 name ⇒ 跳过）
+    #   是**绿**、新实现（字面比较 ⇒ `foo.bar` 匹配不到 `fooXbar`）是**红** ⇒ 红绿可区分 ⇒ 钉得住修复。
+    printf '%s\n' '# ADR' '' '| 关联 change | `openspec/changes/foo.bar/proposal.md`（对照 `openspec/changes/archive/2026-01-01-fooXbar/`） |' > "$tmp/c5d/docs/adr/ADR-x.md"
     expect_reports check_c5 "C5 名字含点不得通配到别的 change 的归档目录" "$tmp/c5d"
 
     # C6
