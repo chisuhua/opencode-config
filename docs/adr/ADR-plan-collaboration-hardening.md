@@ -12,6 +12,7 @@
 - **范围**: 只改 plan 侧协作机制的**配置面 / 判据面 / prompt 面**；不改 delegate 通道、不改 `plan-worker` 权限模板、不动 `scope-check`、不新增 agent
 - **审稿**: 轮次、判定与 finding 闭合证据见 `.rddf/reviews/ADR-plan-collaboration-hardening.md`（v1 首轮 + v2 / v3 定向修订各自一轮；末次 = critic 第 3 轮 `APPROVE_WITH_CONDITIONS`，**0 未闭合 BLOCKER**）
 - **元数据同步（2026-11-28）**: 据实订正（**纯事实同步，不改决策**）：Status 转 `Accepted`、关联 change 回填归档路径、AC 映射回填、指针同步；除本元数据表外，D1–D6 与 §Verification 判据正文**均未动**（另加 **D7 SU** 声明 V4 / V10b / V13 的操作口径，判据谓词仍未改）
+- **观察项订正（2026-11-29，纯事实同步，不改判据）**: 回滚面收口时核对 `.rddf/plan-topics/v7-probe/graph.json` ⇒ V11 观察项的「同 8 内容」订正为 **7 内容节点（`nodes/n[1-7]`）**，合成节点不再钉 `m1` 字面（按 `max(非 cancelled m*)` 取，实测为 `m4`；`m3` cancelled）。V11 仍是**不作 gate 的观察指标**，判据谓词与门禁语义未改。
 - **v2 定向修订（2026-11-27，实施期触发）**: 触发源 = 实施期 metis 复核（`design_drift`，凭据 `feedback-20261127-001`）⇒ 修 5 项：V10 拆 **V10a/b/c**（并要求真追加 m2）、D4 加**精确记录形状 + `model_id` 第 7 字段**、D1 配置缺失改 **fail-closed**（删「回落查 models」）、**P4 依赖 P3**、V11 降为**观察指标**。
 - **v3 定向修订（2026-11-27，V10c 实施触发）**: 触发源 = `build-worker-design` 在 `--phase final` 下报 `settlement_missing`，而其实测失败集含**可修复码**（`synth_brief_no_ruling_set`，判据生效前既有）⇒ v2 的豁免条款（要求「全不可修复」）不成立；且实测 `cancel` **硬拒已 done 节点**（`禁止「完成后取消」`）⇒ 无法用「撤销合成」收口。修 3 项：D4 加 **grandfather 规则**（可豁免性由 attempt `finished_at` 派生，不新增父自述字段）、V8 加用例 **(f)**、V10c 改写为 grandfather 路径；选项对比表加第 **7** 行。
 
