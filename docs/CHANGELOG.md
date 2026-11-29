@@ -19,30 +19,24 @@
 > **v2.85 V7 判据载体落地（`plan-root-context-check.ts`）—— 把「新根会话人工量测」变成一次查询（2026-11-29）**：
 > **背景**：V7（根 `tokens_input` 增量 ≤ 60,000 且根无 `nodes/n[1-7]/RESULT.md` 的 read）此前只有**人工探针规格**（`.rddf/reviews/plan-synthesis-offload-ab-verdict.md` §5.3）⇒ 结论不可复算、不可复核。
 > **载体**：`scripts/plan-root-context-check.ts`（**自包含**，只 import `bun:sqlite` + node 内置）：
-> - 增量 = `session_v2.tokens_input`（**当前上下文大小**，非累计）− `--start-tokens`（**派发前**快照，本载体**唯一**人工输入 —— 起点不可从 DB 回溯）；
-> - 内容节点 read = `session_part` 里 `type='tool'` 且 `name='read'` 的路径匹配 `(?:^|/)nodes/<prefix>[1-9][0-9]*/RESULT\.md$`（`n0` 不匹配、`n10` 匹配、`m*` 不匹配）；
-> - 四值退出码 `0`（两项 PASS）/ `1`（FAIL，报告指出哪项、差多少）/ `2`（用法错，典型：`--start-tokens` 填成派发后的值）/ `3`（**不可观测**：DB 不可读 / 会话不存在 / `tokens_input = 0`）；
-> - `glob` / `grep` 命中内容节点 RESULT **只作佐证**、不参与判定（V7 字面只禁 `read` —— 不加码）。
-> **真实 DB 验证**：对 `v7-probe` 的 m4 合成会话（`ses_de3ffc369ffe30coSVVOLx1un4`，`tokens_input` = 104,385）运行 ⇒ `contentReads` 精确列出 **7 条** `nodes/n1..n7/RESULT.md`、`otherReads` 是 BRIEF/TOPIC/graph（合成子会话**本来就要**读上游 ⇒ 载体只对**根**会话有意义，已在 usage 与 runbook 写明）。
-> **测试**：`tests/plan-root-context-check.test.ts`（**20 例**，临时 SQLite，不依赖真实 DB）：正则边界（`n0`/`n10`/`m1`/`.bak`/绝对路径/自定义 prefix 含元字符）、`parseToolCall` 容错、`judge` 组合、端到端 8 类（PASS / 增量超 / 内容 read / glob 佐证 / `m*` 不计 / 会话不存在 / `tokens_input=0` / `start>tokens` / 坏 JSON 可见）。
-> **两处实现修正**（自测发现）：① 注释里写 `` `n*/RESULT.md` `` 会让 `*/` **提前终止块注释**（语法错误）⇒ 改 `nodes/n<k>/RESULT.md`；② 坏 JSON 的 tool part 原先被静默跳过 ⇒ 改为计入 `badRows` 并进 `problems`（形状变化必须可见）。
-> **回滚面**：按 B1 先例（本机制自己的清单覆盖自己的新载体）把两个载体纳入 `.rddf/rollback/plan-synthesis-offload.json` 的 `delete[]`；`watch[]` **不加**（载体是判据工具，不是机制在跑的锚点）。清单内容实质改动 ⇒ 两段式演练。
-> **runbook 更新**：`.rddf/reviews/plan-synthesis-offload-v7-runbook.md` 的量测段改为「一条命令出结论」，并给出「起点没记」的近似口径（派发前最后一条 assistant 的 `data.tokens.input`）与其偏差来源。
-> **仍未完成（AC2 本身）**：V7 的**实测**仍需**新根会话**（本会话根已吸收全部材料 ⇒ 增量不可归因）。载体只把「量测与复核」变成可复算；**不得**用本会话或既有会话冒充实测。
-> **演练**：清单内容实质改动 ⇒ 两段式 ⇒ **PASS**（基线 `03b6cad`，`--keep`）；副本确认两个新载体与清单自身均已删除、条目转 `retired` ⇒ 回填 `last_drill` 并转回 `active`。
-> **闸门**：`bun test tests/` **1434 pass / 1 skip / 0 fail**（**1435** tests / **45** files）；`scripts/check-upstream-anchors.sh` **31/31**；`bun scripts/rollback-registry.ts` **PASS**（census **16 active / 0 proving** / 0 unmanifested / 3 exempt）；`tests/verify_record_discipline.sh` **OK**。
+> - 增量 = `session_v2.tokens_input`（**当前上下文大小**，非累计）− `--start-tokens`（**派发前**快照，唯一人工输入 —— 起点不可从 DB 回溯）；
+> - 内容 read = `session_part` 里 `type='tool'` 且 `name='read'` 的路径匹配 `(?:^|/)nodes/<prefix>[1-9][0-9]*/RESULT\.md$`（`n10` 匹配；`m*` 不匹配；`n0`/`n-1` 在 `NODE_ID_RE` 下**是合法 id** ⇒ 与 V7 字面共同的盲区，已登记）；
+> - 四值退出码 `0` 两项 PASS / `1` FAIL（指出哪项、差多少）/ `2` 用法错（**起点 ≥ 当前值**：记错/记大/会话压缩 —— ⚠ **派发后取起点不会被它逮到**，起点偏小 ⇒ 增量低估 ⇒ 偏绿）/ `3` **不可观测**（DB 不可读 / **查询期失败（表缺失）** / 会话不存在 / `tokens_input = 0` / **零 tool part**）。
+> **oracle 复审抓到的四条真问题（H1–H4，全部已修）**：
+> - **H1**：`exit 3` 的「表缺失」只写在文档里、未实现（裸查询抛异常 ⇒ 退出码非 3 ⇒ 与「判据 FAIL」撞码）⇒ `main()` 包 try/catch，查询期失败走同一条 exit 3 路径 + 单测（只建 `session_v2`、不建 `session_part`）。
+> - **H2**：**零 tool part 曾是 `exit 0`**（真空 PASS，且被测试锁死）⇒ 改为 `exit 3`（「空集为真 ≠ 已观测」，与 V11b 载体的「空会话 ⇒ exit 3」同纪律）。
+> - **H3**：`exit 2` 的文档说明**与实现相反**（原文称「典型 = 起点填成派发后的值」，而派发后取起点**更小** ⇒ 不触发 exit 2 ⇒ 失败方向偏绿）⇒ 三处措辞统一改为「起点 ≥ 当前值」，并显式警告「派发后取起点逮不到」。
+> - **H4**：「佐证」桶原先只对 `glob`/`grep` 的 `input.path` 匹配，而二者给的是**目录** ⇒ 几乎永不命中（`bash cat nodes/n1/RESULT.md` 完全看不见）⇒ 改为对**任意非 `read` tool** 的 `state.input` 整段 JSON 匹配（新增 `contentResultRefPattern`，去掉 `$` 断言）⇒ `bash` / `grep` / `execute` 的旁路读都会列出；**仍不参与判定**（V7 字面只禁 `read`）。
+> **口径偏离可见（M4）**：`--max-increment ≠ 60,000` 或 `--content-prefix ≠ "n"` ⇒ `deviations[]` 写「本报告不得作为 V7 证据」（不改 exit：那是**证据有效性**而非判据结果）。
+> **字段核形（M1 的前置，本批实测）**：`session_message.data.tokens` = `{input, output, reasoning, cache:{read,write}}`；**`tokens.input` 单独 ≠ 上下文大小**（实测同刻 `input` = 1,603 而 `cache.read` = 97,152，和 ≈ 98,755 vs `session_v2.tokens_input` = 104,385）⇒ runbook 里「起点没记」的近似口径已从 `tokens.input` 修正为 **`tokens.input + tokens.cache.read`**，并标注近似与偏差（~5k）。
+> **登记三处（M2）**：ADR 的 **D5 载体清单**补第三对载体；主题文档 §11 载体格追加；followups 的 `tasks.md` §2 加一条已勾的「落载体」+ `proposal.md` 的 AC2 状态行加「载体已落地（⚠ 载体落地 ≠ 实测通过）」。
+> **`watch[]`（M3）**：按 V11b 先例把该载体也加入 registry 的 `watch[]`（同一机制的两个判据载体口径一致）。⚠ 机制缺口仍在：`active` 分支**不**校验 `watch[]` 存在性（见 v2.84 仍未做 ⑧）。
+> **测试**：`tests/plan-root-context-check.test.ts`（**22 例**，临时 SQLite，不依赖真实 DB）：正则边界（`n0`/`n10`/`m1`/`.bak`/绝对路径/自定义 prefix 含元字符/`(?:^|[^\w])` 前导）、`parseToolCall` 容错、`judge` 组合、端到端 10 类（PASS / 增量超 / 内容 read / 非 read 通道佐证 / `m*` 不计 / 会话不存在 / `tokens_input=0` / `start>tokens` / 坏 JSON 可见 / 零 tool part ⇒ 3 / 表缺失 ⇒ 3 / deviations）。
+> **自测抓到的实现 bug**：① 注释里写 `` `n*/RESULT.md` `` 会让 `*/` **提前终止块注释**；② 坏 JSON 的 tool part 原被静默跳过 ⇒ 改计入 `badRows` 并进 `problems`；③「佐证」正则的 `(?:^|/)` 前导断言在整段 JSON 里永不匹配（路径前是引号）⇒ 改 `(?:^|[^\w])`。
+> **回滚面**：按 B1 先例把两个载体纳入 `plan-synthesis-offload.json` 的 `delete[]`；两段式演练 **PASS**（基线 `03b6cad`，`--keep` 副本确认两个载体与清单自身均已删除、条目转 `retired`）。
+> **仍未完成（AC2 本身）**：V7 的**实测**仍需**新根会话**（本会话根已吸收全部材料 ⇒ 增量不可归因）。载体只把量测与复核变成可复算；**不得**用本会话或既有会话冒充实测。
+> **闸门**：`bun test tests/` **1436 pass / 1 skip / 0 fail**（**1437** tests / **45** files）；`scripts/check-upstream-anchors.sh` **31/31**；`bun scripts/rollback-registry.ts` **PASS**（census **16 active / 0 proving** / 0 unmanifested / 3 exempt）；`tests/verify_record_discipline.sh` **OK**。
 
-> **v2.84 P1 判据可靠性：主题文档指针名断言 + base 清单处置该文档（2026-11-29）**：
-> **背景**：v2.80 把主题文档 §4 的 `synth_*` 手抄清单改成了指针（`VIOLATION_CODES` / `SETTLEMENT_REQUIRED_KEYS` / 三组 `*_SYNTH_CODES`）；本轮核查确认那一步已完成，但留下两个缺口。
-> **缺口 1（无断言）**：常量改名而文档不改 ⇒ 文档**静默指空**。新增断言：**7 个名字**（初版 5 个 + 复审补 `INFO_CODES` / `SETTLEMENT_CRITERIA_SINCE`）**都**须在文档里、且**都**以 `export const` 形态存在于 `lib/plan-topics.ts`（只看注释里留旧名不算）。
-> **断言载体（复审后修正，这是本批最关键的一处）**：初版放在 `tests/plan-topics.test.ts` ⇒ oracle 指出 **hardening 的 drill 在当前 HEAD 必红** —— hardening 的 `edits[23]` 会把 §4 从「指针形态」还原成「手抄 20 码」清单，而该测试文件**不在 hardening 的 `delete[]`** ⇒ 断言照跑、4 条 expect 必红；V8 只比对清单内容哈希、不比对树 ⇒ 机器看不见这个红。⇒ **已迁到 `tests/plan-topics-settlement.test.ts`**（hardening 与 base 的 `delete[]` 都含它）⇒ 生命周期与判据重合（5 个名字里 4 个属结算门），退役时断言随文件消失。
-> **两处表达式修正**：① 初版「按出现过滤 + `referenced.length >= 4`」是**假绿**（实测改坏 `SETTLEMENT_REQUIRED_KEYS` ⇒ 40 pass）⇒ 改为 5 名硬性 + doc 侧 `\b` 正则（`\w` 含下划线 ⇒ 不会误配 `_V2` 子串）；② 跳过条件从「缺任一」改「**双缺**才跳过」（单缺 = 指针指向不存在的真源 ⇒ 必须红）。
-> **缺口 2（base 清单不处置主题文档）**：`plan-topics.json` 的 `delete[]` 增补 `docs/architecture/plan-topics-topic-model.md`（退役 ⇒ 当前态快照整体消失）。
-> **一处如实登记的残留**：`docs/architecture/README.md` 的 `## Doc Map` 表行仍指向该文档 ⇒ base 退役后悬空。**未用 edit 删除**：形态守卫（`tests/rollback-manifests.test.ts`）的 `pipe` 计的是「起始 `|` 且**连续 >1 行**的 `find` 条数」（单行 row 不触发）；要**干净**删掉表格行需把表头 + 数据行一起放进 `find`（≥2 行 pipe 上下文）⇒ 实测触发守卫、`bun test` 2 fail ⇒ 现行回滚模型**表达不了「干净删表格行」**。根因修法 = 形态守卫对「单行表格删除」开白（需评审）或把 Doc Map 改成列表。
-> **演练**：base 清单改动 ⇒ 两段式重跑 **PASS**（最终基线 `fe1aee5`），副本确认主题文档与 `tests/plan-topics-settlement.test.ts` 均已删除。**hardening 树变后也重跑了两次**（最终基线 `1be3bdf`，清单内容未变 ⇒ `content_hash` 不变）—— oracle 指出这是必须做完的一步，否则 `active` 的证据是过期的。
-> **顺带暴露的既有问题（本批不修，登记）**：hardening 的 `edits[23]` 会把 §4 从「指针形态」**还原成 v2.80 之前的手抄 20 码** ⇒ 等于把 v2.80（不属于 hardening）的改动一并回退（副本实测确认）。修它要改 hardening 的回滚语义 ⇒ 需单独评审。
-> **闸门**：`bun test tests/` **1414 pass / 1 skip / 0 fail**（1415 tests / **44** files）；`scripts/check-upstream-anchors.sh` **31/31**；`bun scripts/rollback-registry.ts` **PASS**（census **16 active / 0 proving** / 0 unmanifested / 3 exempt）；`tests/rollback-manifests.test.ts` **42 pass**；`tests/verify_record_discipline.sh` **OK**。
-> ⚠ **仍未做**：① `prompts/plan.md:298` 的合成节指针仍指向非归档的 `design.md`（独立治理 patch）；② hardening 的 `edits[23]` 语义漂移（见上）；③ 组清单化 / 抽 `parseGraph` 到共享模块（P0 登记的前置阻塞）；④ **形态守卫对「单行表格删除」开白**（归属：下一批判据面；落地前 `docs/architecture/README.md` 的 Doc Map 悬空行**保持可见**，不得遗忘——回滚态留下指向已删文档的索引正是本仓「不留仍在宣称该能力的残留载体」判据要防的形态）；⑤ 记录纪律守卫扫描面扩到 `openspec/changes/**` + `prompts/**`；⑤b **只退役 `plan-synthesis-offload` 时 §11 代码地图仍宣称其 4 个已删载体**（`plan-synthesis-check.ts` / `tests/plan-synthesis.test.ts` / `plan-model-served-check.ts` / `tests/plan-model-served-check.test.ts`），而指针名断言只查 §4 ⇒ 静默通过（critic 判 `scope_exceeded`，登记为 backlog，不在本批）；⑥ registry 的 `active` 分支校验 `watch[]`；⑦ V7 实测（需新根会话，AC2）；⑧ **V8 只比对清单内容哈希、不比对树**（`lib/rollback-registry.ts:255-265`）⇒ **树漂移时 `active` 的证据会过期且不可机检**（本轮靠手工重跑补上；下次「改被 edits pin 的文件却不改清单」会重现）⇒ 需单独立项（给 V8 加树比对会带进 git 开销与自指问题，不能顺手改）。
 
 
 ---

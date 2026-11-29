@@ -14,8 +14,9 @@
 
 ## 2. V7 —— 根上下文的降幅实测（AC2）
 
+- [x] **落载体**（2026-11-29）：`scripts/plan-root-context-check.ts`（自包含；四值退出码 `0/1/2/3`；`--start-tokens` = 派发前快照）+ `tests/plan-root-context-check.test.ts`（22 例）⇒ 量测与复核**可复算**；按 B1 先例纳入 `plan-synthesis-offload.json` 的 `delete[]`、registry 的 `watch[]`。⚠ **载体落地 ≠ 实测通过**（见下条）。
 - [ ] **起新根会话**（不得复用主 change 的实施会话），按 **ADR 的 V7 判据口径**重跑：**7 个内容节点（`nodes/n[1-7]`）+ 1 个合成节点（`m1`）** —— 与判据**同构**。⚠ 口径归属说明：主 change 的转移项字面写的是「8 内容 + 1 合成」（**与判据不同构**）⇒ **以 ADR 判据为准**；归档记录不回改，故在此显式登记。⚠ 若实跑用 8 个内容节点 ⇒ **不得判 PASS**（判据枚举是 `n[1-7]`）⇒ 须先由 architect 改判据。
-- [ ] 观测两项：① 根 `tokens_input` 增量（≤ 60,000 为 PASS）；② 根是否 read 过 `nodes/n[1-7]/RESULT.md`（应为**无**）。⚠ 排除探针自身量测段的开销，并在记录里写明排除了哪些段。
+- [ ] 观测两项：① 根 `tokens_input` 增量（≤ 60,000 为 PASS）；② 根是否 read 过 `nodes/n[1-7]/RESULT.md`（应为**无**）—— **用载体一条命令出结论**：`bun scripts/plan-root-context-check.ts --session <根id> --start-tokens <派发前快照> --json`（起点必须在派发前记；忘了见 runbook 的近似口径）。⚠ 排除探针自身量测段的开销，并在记录里写明排除了哪些段。
 - [ ] 落实测记录到 `.rddf/reviews/plan-synthesis-offload-v7-root-context.md`（口径 / 排除段 / 两项观测值 / 与主 change 的口径对照）。
 - [ ] 结论回填 ADR 的 V7 行（只回填状态与证据指针，**不改判据**）。
 

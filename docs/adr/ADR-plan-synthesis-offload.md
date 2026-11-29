@@ -111,6 +111,7 @@
 - **20 码闭集的处理（口径修正）**：V4/V5 是**质量判据**，**不进** `plan-topic-check` 的 20 码闭集与四值退出码（否则同时破 D1 的「零改动」与 V2 的「零改动」）⇒ **B1 为 V4/V5 指定独立载体，路径在本篇钉死**：
   - **载体 = `scripts/plan-synthesis-check.ts`（自包含 CLI）+ `tests/plan-synthesis.test.ts`（其单测）**；
   - **V11b 判据载体（2026-11-29 追加，同口径）= `scripts/plan-model-served-check.ts`（自包含 CLI）+ `tests/plan-model-served-check.test.ts`（其单测，18 例）** —— 同样**自包含**、同样**新增文件闸门**决定（已按 B1 先例纳入本机制的回滚清单 `delete[]`）；
+  - **V7 判据载体（2026-11-29 追加，同口径）= `scripts/plan-root-context-check.ts`（自包含 CLI）+ `tests/plan-root-context-check.test.ts`（其单测，22 例）** —— 同样**自包含**、同样**新增文件闸门**决定（已按 B1 先例纳入本机制的回滚清单 `delete[]`）；
   - **自包含**（不 import `lib/plan-topics.ts`、不改 `lib/**`）⇒ V2 的「`lib/plan-topics.ts` 零改动」**严格成立**；
   - ⚠ **须做一次显式的新增文件闸门决定**：`scripts/`、`tests/` 新文件**不在任何既有清单内**（本仓现状，`ADR-plan-multi-session-collaboration` 对同类的处理是先例）⇒ 新增这两个文件须**显式登记**并过一次决定，不默认继承。
   - ⇒ 载体路径**必须在本篇钉死**的原因：回滚登记表的 `declared` 态要求 `watch[]` 列出**未来路径**且**这些路径当前不得存在**（`lib/rollback-registry.ts` 的 M4）⇒ 载体路径若不钉死，登记表无法合法登记本机制。
@@ -176,7 +177,7 @@
 
 ## Verification（可勾选验收判据，前瞻）
 
-> 判据面向实现完成后的可观察事实。**按行状态如实概括（2026-11-29 更新）**：V1–V3 / V6 / V8 / V10 **已实测**（`build-worker-design` 场景，证据 `.rddf/reviews/plan-synthesis-offload-ab-verdict.md`）；**V11b 已实测**（载体 `scripts/plan-model-served-check.ts`；**v7-probe 的三个真实合成会话** m1/m2/m4 的全部 assistant 消息都命中覆盖模型 `opencode-go/kimi-k3.1-pro#high`）；**V4 / V4a / V4b / V4c / V5a–V5d 载体已落地**（`scripts/plan-synthesis-check.ts` + 32 例单测；**未对真实合成 topic 跑**）；**V7 未实测**（需新根会话）；**V9 已实测**（锚点 31/31，含 P7）；**V11 限会话配置层 PASS**。
+> 判据面向实现完成后的可观察事实。**按行状态如实概括（2026-11-29 更新）**：V1–V3 / V6 / V8 / V10 **已实测**（`build-worker-design` 场景，证据 `.rddf/reviews/plan-synthesis-offload-ab-verdict.md`）；**V11b 已实测**（载体 `scripts/plan-model-served-check.ts`；**v7-probe 的三个真实合成会话** m1/m2/m4 的全部 assistant 消息都命中覆盖模型 `opencode-go/kimi-k3.1-pro#high`）；**V7 的载体已落地**（`scripts/plan-root-context-check.ts`；**实测仍未做**）；**V4 / V4a / V4b / V4c / V5a–V5d 载体已落地**（`scripts/plan-synthesis-check.ts` + 32 例单测；**未对真实合成 topic 跑**）；**V7 未实测**（需新根会话）；**V9 已实测**（锚点 31/31，含 P7）；**V11 限会话配置层 PASS**。
 
 | # | 判据 | 验证方式 | 状态 |
 |---|---|---|---|
@@ -192,7 +193,7 @@
 | **V5c** | **合成节点不互依**：任一合成节点的 `deps` **不含**其它合成节点 ⇒ 报违规（避免合成节点之间成环） | 同上 | ✅ **B1 已实现** |
 | **V5d** | **歧义 id**：id 满足 `^m[0-9._-]` 却不匹配 `^m[1-9][0-9]*$`（如 `m01`/`m1-extra`/`m_1`/`m1a`）⇒ `synth_id_ambiguous`，**强制显式改名**。⚠ `metrics`/`migration` **不触发** ⇒ 正常内容节点 | 载体断言 + 单测 | ✅ **B1 已实现** |
 | V6 | 根的**材料吸收量** = 合成稿体积（非全部子产出体积）：实测 244,703 B → **35,265 B（-86%）**（**按 D2 答案惯例取当前答案节点 = A 档 `m2`**；C 档 `m1` 对照 27,112 B / -89%） | `wc -c` 对照 | ✅ 实测 |
-| V7 | 根 per-topic 上下文降幅：根 `tokens_input` 增量 **≤ 60,000**（对照：自己做 = 114,842）；且根的 tool 调用中**无** `nodes/n[1-7]/RESULT.md` 的 read | **须在新根会话跑**（本会话根已吸收全部材料 ⇒ 增量不可归因）⇒ 探针规格见 `.rddf/reviews/plan-synthesis-offload-ab-verdict.md` §5.3｜**判据载体（2026-11-29 落地）**：`scripts/plan-root-context-check.ts`（自包含；四值退出码 `0/1/2/3`；`--start-tokens` = **派发前**快照，唯一人工输入；`glob`/`grep` 命中只作佐证、不参与判定） | ⬜ **未实测** ⇒ **已转交** `openspec/changes/plan-synthesis-offload-followups/`（AC2） |
+| V7 | 根 per-topic 上下文降幅：根 `tokens_input` 增量 **≤ 60,000**（对照：自己做 = 114,842）；且根的 tool 调用中**无** `nodes/n[1-7]/RESULT.md` 的 read | **须在新根会话跑**（本会话根已吸收全部材料 ⇒ 增量不可归因）⇒ 探针规格见 `.rddf/reviews/plan-synthesis-offload-ab-verdict.md` §5.3｜**判据载体（2026-11-29 落地）**：`scripts/plan-root-context-check.ts`（自包含；四值退出码 `0/1/2/3`；`--start-tokens` = **派发前**快照，唯一人工输入；非 `read` 通道（`bash cat` / `grep` / `execute`）命中只作佐证、不参与判定）。⚠ **载体与字面判据的两处口径差**：① 载体按 `nodes/n<k>/RESULT.md`（`k ≥ 1`）匹配 ⇒ 比字面 `n[1-7]` **宽**（`n8`+ 亦命中）；② 载体**按路径模式**匹配、**不按 topic 作用域**（跨 topic 的同名路径亦命中） | ⬜ **未实测**（⚠ **载体已落地 ≠ 本行通过**）⇒ **已转交** `openspec/changes/plan-synthesis-offload-followups/`（AC2） |
 | V8 | 合成质量 A/B（vs 父手写 golden）：① 结论一致性 ② 缺陷清单覆盖 ③ 裁决项覆盖；**且**「上游标为最重的发现必须进结论层」 | A/B 脚本 + 人工逐条比对 | ✅ **A 档 PASS**（2026-11-26 实测：文件级 **31/31**、行号级 28/31（缺口全是**引用口径差异**：`opencode.jsonc` vs `.opencode-go` 副本）、裁决 **33** 条、**三条「最重/关键」发现 3/3 进结论层**）；C 档对照：文件级 29/31、三条 0/3 ⇒ **阶梯停在 A 档 ⇒ B2 不触发** |
 | V9 | 上游语义锚点 P7 存在且绿：`scripts/check-upstream-anchors.sh` 报 `RESULT: OK`（含 P7，语义 token 锚点） | `bash scripts/check-upstream-anchors.sh` | ✅ **实测**（31/31，含 P7） |
 | V10 | 零治理面漂移（除 B1 明列的 `prompts/plan.md` 与 `scripts/check-upstream-anchors.sh` 外，其余治理面文件均不动） | `git diff --name-only`（**按提交限定范围**，不用含他人提交的分支区间） | ✅ 实测（限本篇 B0） |

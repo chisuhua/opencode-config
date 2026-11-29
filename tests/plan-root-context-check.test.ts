@@ -6,6 +6,7 @@
 import { afterAll, describe, expect, test } from "bun:test"
 import { Database } from "bun:sqlite"
 import { mkdtempSync, rmSync } from "node:fs"
+import { spawnSync } from "node:child_process"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import {
@@ -17,6 +18,7 @@ import {
 } from "../scripts/plan-root-context-check.ts"
 
 const dirs: string[] = []
+const SCRIPT = path.resolve(import.meta.dir, "..", "scripts", "plan-root-context-check.ts")
 
 afterAll(() => {
   for (const d of dirs) {
@@ -32,7 +34,7 @@ afterAll(() => {
 
 function makeDb(opts: {
   session?: { id: string; title?: string; tokens_input: number; tokens_output?: number } | null
-  parts?: Array<{ name: string; path?: string } | string>
+  parts?: Array<{ name: string; path?: string; input?: Record<string, unknown> } | string>
 }): Database {
   const d = mkdtempSync(path.join(tmpdir(), "root-ctx-"))
   dirs.push(d)
@@ -51,7 +53,11 @@ function makeDb(opts: {
     const data =
       typeof p === "string"
         ? p
-        : JSON.stringify({ type: "tool", name: p.name, state: { status: "completed", input: { path: p.path } } })
+        : JSON.stringify({
+            type: "tool",
+            name: p.name,
+            state: { status: "completed", input: p.input ?? { path: p.path } },
+          })
     db.run("INSERT INTO session_part (session_id, type, data) VALUES (?, 'tool', ?)", [opts.session?.id ?? "ses_x", data])
   }
   return db
@@ -145,7 +151,10 @@ describe("check（端到端）", () => {
   })
 
   test("FAIL：增量超限", () => {
-    const db = makeDb({ session: { id: "ses_root", tokens_input: 180_000 } })
+    const db = makeDb({
+      session: { id: "ses_root", tokens_input: 180_000 },
+      parts: [{ name: "read", path: "nodes/m1/RESULT.md" }],
+    })
     const r = run(db)
     expect(r.exit).toBe(1)
     expect(r.ok).toBe(false)
@@ -165,17 +174,19 @@ describe("check（端到端）", () => {
     expect(r.contentReads).toEqual(["nodes/n3/RESULT.md", "nodes/n10/RESULT.md"])
   })
 
-  test("glob / grep 命中只作佐证，不参与判定", () => {
+  test("非 read 通道（glob / grep / bash cat）只作佐证，不参与判定", () => {
     const db = makeDb({
       session: { id: "ses_root", tokens_input: 110_000 },
       parts: [
         { name: "glob", path: "nodes/n2/RESULT.md" },
-        { name: "grep", path: "nodes/n4/RESULT.md" },
+        { name: "grep", input: { path: "nodes/", pattern: "nodes/n4/RESULT.md" } },
+        { name: "bash", input: { command: "cat nodes/n5/RESULT.md" } },
       ],
     })
     const r = run(db)
     expect(r.exit).toBe(0)
-    expect(r.probeReads.length).toBe(2)
+    // 三条都命中「佐证」（含 bash cat —— 这正是 oracle 指出的旁路）
+    expect(r.probeHits.length).toBe(3)
     expect(r.contentReads).toEqual([])
   })
 
@@ -215,11 +226,12 @@ describe("check（端到端）", () => {
     expect(r.problems.join(" ")).toContain("无法解析")
   })
 
-  test("无 tool part ⇒ 增量照算、内容 read 为 0", () => {
+  test("零 tool part ⇒ exit 3（read 项无观测；空集为真 ≠ 已观测）", () => {
     const db = makeDb({ session: { id: "ses_root", tokens_input: 130_000 }, parts: [] })
     const r = run(db)
-    expect(r.exit).toBe(0)
-    expect(r.increment).toBe(30_000)
+    expect(r.exit).toBe(3)
+    expect(r.increment).toBe(30_000) // 增量仍算出，但 read 项无观测 ⇒ 不判 PASS
+    expect(r.problems.join(" ")).toContain("无观测")
   })
 
   test("自定义 contentPrefix 生效", () => {
@@ -229,5 +241,33 @@ describe("check（端到端）", () => {
     })
     expect(run(db, { contentPrefix: "c" }).exit).toBe(1)
     expect(run(db).exit).toBe(0)
+  })
+
+  test("H1：查询期失败（表缺失）⇒ exit 3，不与判据 FAIL 撞码", () => {
+    const d = mkdtempSync(path.join(tmpdir(), "root-ctx-h1-"))
+    dirs.push(d)
+    const dbPath = path.join(d, "t.db")
+    const db = new Database(dbPath)
+    // 只建 session_v2，**不建** session_part ⇒ 查询期抛错
+    db.run("CREATE TABLE session_v2 (id TEXT PRIMARY KEY, title TEXT, tokens_input INTEGER, tokens_output INTEGER)")
+    db.run("INSERT INTO session_v2 VALUES ('ses_root', 'x', 110000, 0)")
+    db.close()
+    const r = spawnSync("bun", [SCRIPT, "--session", "ses_root", "--start-tokens", "0", "--db", dbPath, "--json"], {
+      encoding: "utf8",
+    })
+    expect(r.status).toBe(3)
+    const report = JSON.parse(r.stdout) as Report
+    expect(report.problems.join(" ")).toContain("查询失败")
+  })
+
+  test("M4：--max-increment 偏离 60,000 ⇒ deviations 非空（不改 exit）", () => {
+    const db = makeDb({
+      session: { id: "ses_root", tokens_input: 110_000 },
+      parts: [{ name: "read", path: "nodes/m1/RESULT.md" }],
+    })
+    const r = run(db, { maxIncrement: 999_999_999 })
+    expect(r.exit).toBe(0)
+    expect(r.deviations.length).toBe(1)
+    expect(r.deviations[0]).toContain("不得作为 V7 证据")
   })
 })

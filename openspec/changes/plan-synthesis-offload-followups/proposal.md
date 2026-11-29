@@ -23,7 +23,7 @@
 | AC | V | 判据摘要（不复制正文） | 状态 |
 |---|---|---|---|
 | AC1 | **V11b** | 合成会话**全部** assistant 消息的实际服务模型 == 覆盖模型；判据**可机判**且有载体 | ✅ **已落地**（2026-11-29）：载体 `scripts/plan-model-served-check.ts` + 测试 17 例；并在 **v7-probe 的三个真实合成会话**（m1/m2/m4）上实测 **PASS**（覆盖模型 `opencode-go/kimi-k3.1-pro#high` 全部命中）；FAIL 路径亦用真实会话验证（1,500 条 mismatch ⇒ exit 1） |
-| AC2 | **V7** | 根 `tokens_input` 增量 ≤ 60,000 且根无 `nodes/n[1-7]/RESULT.md` 的 read | ⬜ 待新根会话实测（**环境阻塞**：须起新根会话按 ADR 判据口径重跑） |
+| AC2 | **V7** | 根 `tokens_input` 增量 ≤ 60,000 且根无 `nodes/n[1-7]/RESULT.md` 的 read | ⬜ 待新根会话实测（**环境阻塞**）；**判据载体已落地（2026-11-29）**：`scripts/plan-root-context-check.ts`（量测可复算，⚠ 载体落地 ≠ 实测通过） |
 
 ## 非目标
 

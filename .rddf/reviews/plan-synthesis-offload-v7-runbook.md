@@ -13,7 +13,21 @@
 | 合成模型 | `plan-models.json` 的 `synthesis.model`（当前 = `opencode-go/kimi-k3.1-pro`，变体照配置） |
 | 上游材料 | 可复用已提交的 BRIEF（`docs/CHANGELOG` v2.66–v2.7x 的 7 节点 BRIEF），**不要**把材料正文贴进根上下文 |
 
-⚠ **不得**用 `accept-with-gap` 绕过；⚠ 若实跑成 8 内容节点（或节点 id 不匹配 `n1`–`n7`）⇒ **不得判 PASS**，先由 architect 改判据。
+**前置一步（必做）**：派发前先核 `graph.json` 的 `nodes[].id` **恰为** `n1`…`n7`（+ 合成 `m1`）：
+
+```bash
+python3 -c "import json;print([n['id'] for n in json.load(open('<topic>/graph.json'))['nodes']])"
+```
+
+⚠ 若实跑成 8 内容节点（或节点 id 不匹配 `n1`–`n7`）⇒ **不得判 PASS**，先由 architect 改判据。
+⚠ **不得**用 `accept-with-gap` 绕过。
+⚠ 载体按 `nodes/n<k>/RESULT.md`（`k ≥ 1`）匹配 ⇒ 比字面 `n[1-7]` **宽**（`n8`+ 也会命中）；且按**路径模式**匹配、**不按 topic 作用域**。
+
+## 0.5 字段核形（2026-11-29 实测）
+
+- `session_v2.tokens_input` = **当前上下文大小**；`session_message.data.tokens` = `{input, output, reasoning, cache:{read,write}}`。
+- **`tokens.input` 单独 ≠ 上下文大小**（实测：`input` = 1,603 而 `cache.read` = 97,152，二者之和 ≈ 完整的上下文 ~98,755）。
+  ⇒ 若要用消息级近似，口径必须是 **`tokens.input + tokens.cache.read`**（并与 `session_v2.tokens_input` 标注为「近似、差 ~5k」）。
 
 ## 1. 量测（根侧；判据已载具化）
 
@@ -35,19 +49,23 @@ bun scripts/plan-root-context-check.ts --session <根会话id> --start-tokens <�
 |---|---|
 | `0` | 两项都 PASS |
 | `1` | FAIL（增量超限 或 读过内容节点 RESULT）—— 报告里会指出哪项、差多少 |
-| `2` | 用法错（典型：`--start-tokens` 填成了派发后的值） |
+| `2` | 用法错：**起点 ≥ 当前值**（记错 / 记大 / 会话发生过压缩 ⇒ 增量不可归因）。⚠ **派发后取起点不会被 exit 2 逮到**（起点偏小 ⇒ 增量被低估 ⇒ **偏绿**）⇒ 起点必须取自派发前 |
 | `3` | 不可观测（会话不存在 / `tokens_input = 0`） |
 
-⚠ **起点没记怎么办**：可用「派发前最后一条 assistant 消息的 `data.tokens.input`」近似
-（`session_message` 里逐条有 `tokens.input`），**必须在报告里标明是近似口径**、并说明偏差来源
-（该值与 `session_v2.tokens_input` 不是同一字段）。
+⚠ **起点没记怎么办**：用「派发前最后一条 assistant 消息的 **`data.tokens.input + data.tokens.cache.read`**」近似
+（⚠ **不是** `tokens.input` 单独 —— 那只是该轮新增输入，量级差两个数量级，见 §0.5），**必须在报告里标明是近似口径**
+并说明偏差来源（实测该和 ≈ 98,755 而 `session_v2.tokens_input` = 104,385，差 ~5k）。
 ⚠ **载体只对根会话有意义**：合成/worker 子会话**本来就要**读 `nodes/n*/RESULT.md` ⇒ 对它们跑必 FAIL。
 
 **判据**：增量 **≤ 60,000**（对照：根自己做 = 114,842）；且根无内容节点 RESULT 的 `read`。
 
+⚠ **操作纪律**：载体必须在步骤 4（根只读 `m1/RESULT.md`）之后**立刻**跑，**跑前不得再读任何文件**（含本 runbook / 报告模板 / 统计脚本）—— 否则终点 `tokens_input` 已被抬高 ⇒ 增量虚高（偏严）。
+⚠ **两个口径的时间窗不同步**：`read` 项覆盖**整个会话**，增量只覆盖「起点 → 跑载体时刻」。
+
 ## 2. 断言（可机判）
 
-- **无 n[1-7] 的 RESULT read**：查根的 `session_part.data`，不得出现 `nodes/n[1-7]/RESULT.md` 的 read 调用；允许且只允许 `nodes/m1/RESULT.md`。
+- **无 n[1-7] 的 RESULT read（判据项，机判）**：载体只认 `name='read'` 的路径；允许且只允许 `nodes/m1/RESULT.md`。
+- **无「旁路读」（人工裁决项）**：载体的 `probeHits` 会列出**任何非 `read` 的 tool** 在 `state.input` 里出现内容节点 RESULT 路径的调用（`bash cat …/RESULT.md`、`grep … nodes/n1/RESULT.md`、`execute` 的 code 等）。⚠ **机器不判它们**（V7 字面只禁 read），但报告里**每一条都要人工裁决并写明理由** —— 因为正文一旦进了根上下文，增量那一项才是唯一能发现它的信号。
 - **排除探针量测段**：两次 `tokens_input` 快照之间不得包含「为量测而打开的辅助读取」（例如读 `ab-verdict.md`、跑统计脚本）——若做过，在报告里**逐项列出并说明如何扣除**（无法扣除 ⇒ 本次不算）。
 
 ## 3. 落盘

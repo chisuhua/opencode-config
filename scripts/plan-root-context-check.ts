@@ -67,10 +67,16 @@ export interface Report {
   contentPrefix: string
   /** 命中内容节点 RESULT 的 `read`（判据 FAIL 的原因） */
   contentReads: string[]
-  /** `glob` / `grep` 命中内容节点 RESULT 的调用（**佐证，不参与判定**） */
-  probeReads: string[]
+  /**
+   * **佐证（不参与判定）**：任意 tool 调用的 `state.input` 里出现了内容节点 RESULT 路径
+   * （`bash cat …/RESULT.md` / `grep pattern nodes/n1/RESULT.md` / `execute` 的 code 等）。
+   * ⚠ 这些不是 `read`，V7 字面不判它们 ⇒ 只列出来供人工裁决。
+   */
+  probeHits: string[]
   /** 其它 read（`m*` / BRIEF / 其它）—— 便于人复核 */
   otherReads: string[]
+  /** 偏离 V7 判据口径的入参（非空 ⇒ 本报告**不得**作为 V7 证据） */
+  deviations: string[]
   problems: string[]
 }
 
@@ -79,8 +85,22 @@ export interface Report {
 /** 内容节点 RESULT 的路径正则（`nodes/n1/RESULT.md`…；`n0` 与 `n10` 的行为见测试）。 */
 export function contentResultPattern(prefix: string): RegExp {
   const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-  // 允许前导 `./` 或任意目录前缀；`k ≥ 1`（`n0` 不是合法节点 id）
+  // 允许前导 `./` 或任意目录前缀；`k ≥ 1`（**V7 字面**写的是 `n[1-7]`，载体按 `k ≥ 1` 实现 ⇒
+  // 比字面**宽**：`n8`+ 也命中）。⚠ `n0` / `n01` / `n-1` 在 `NODE_ID_RE`（`^[a-z0-9][a-z0-9._-]{0,63}$`）
+  // 下**是**合法内容节点 id ⇒ 它们的 RESULT read **不可判**（本载体与 V7 字面共同的盲区，登记在 ADR）。
   return new RegExp(`(?:^|/)nodes/${escaped}[1-9][0-9]*/RESULT\\.md$`)
+}
+
+/**
+ * **全文引用**正则（不带 `$`）：用于「佐证」桶 —— 整段 `state.input` JSON 里出现该路径即算旁路命中。
+ * ⚠ 与 `contentResultPattern` 的差别只在尾部断言：路径字段要求**结尾**是该路径（避免 `RESULT.md.bak`），
+ * 而整段 JSON 以 `}` 结尾 ⇒ 必须去掉 `$`。两者都只用于「列出」；判定只用前者。
+ */
+export function contentResultRefPattern(prefix: string): RegExp {
+  const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  // ⚠ 前导断言不能用 `(?:^|/)`：整段 JSON 里路径前面是引号（`"nodes/n1/RESULT.md"`）⇒ 会永不命中。
+  // 用「非 word 字符或行首」：`"` / 空格 / `=` / `/` 都成立。
+  return new RegExp(`(?:^|[^\\w])nodes/${escaped}[1-9][0-9]*/RESULT\\.md(?!\\w)`)
 }
 
 /** 从 `session_part.data`（JSON 文本）里抽 tool 调用；坏 JSON ⇒ `null`（调用方记 problem）。 */
@@ -135,23 +155,44 @@ export function fetchSession(db: Database, sessionID: string): SessionRow | null
   return row ?? null
 }
 
-export function fetchToolCalls(db: Database, sessionID: string): { calls: ToolCall[]; badRows: number } {
-  const rows = db
-    .query("SELECT data FROM session_part WHERE session_id = ? AND type = 'tool'")
+export interface ToolRow {
+  call: ToolCall
+  /** `state.input` 的 JSON 文本（供「佐证」全文匹配：bash / grep / execute 的正文都在里面） */
+  inputJson: string
+}
+
+export function fetchToolCalls(
+  db: Database,
+  sessionID: string,
+): { rows: ToolRow[]; badRows: number } {
+  const raws = db
+    .query("SELECT data FROM session_part WHERE session_id = ? AND type = 'tool' ORDER BY rowid")
     .all(sessionID) as Array<{ data: string }>
-  const calls: ToolCall[] = []
+  const rows: ToolRow[] = []
   let badRows = 0
-  for (const r of rows) {
-    const c = parseToolCall(String(r.data))
+  for (const r of raws) {
+    const text = String(r.data)
+    const c = parseToolCall(text)
     if (c === null) {
       // `WHERE type='tool'` 已保证行是 tool ⇒ 解析失败 = 形状变化（坏 JSON / 缺 name）
       // ⇒ 计入 badRows 并在 problems 里可见（不静默跳过）
       badRows++
       continue
     }
-    calls.push(c)
+    let inputJson = ""
+    try {
+      const o = JSON.parse(text) as Record<string, unknown>
+      const st = o["state"]
+      if (typeof st === "object" && st !== null) {
+        const inp = (st as Record<string, unknown>)["input"]
+        inputJson = inp === undefined ? "" : JSON.stringify(inp)
+      }
+    } catch {
+      /* 已被 parseToolCall 覆盖；这里保持 empty */
+    }
+    rows.push({ call: c, inputJson })
   }
-  return { calls, badRows }
+  return { rows, badRows }
 }
 
 // ── 主流程 ───────────────────────────────────────────────────────────────────
@@ -171,9 +212,22 @@ export function check(db: Database, opts: {
     maxIncrement: opts.maxIncrement,
     contentPrefix: opts.contentPrefix,
     contentReads: [],
-    probeReads: [],
+    probeHits: [],
     otherReads: [],
+    deviations: [],
     problems: [],
+  }
+
+  // 偏离 V7 判据口径的入参 ⇒ 报告里必须可见（不改 exit：这是「证据有效性」而非「判据结果」）
+  if (opts.maxIncrement !== 60_000) {
+    report.deviations.push(
+      `--max-increment = ${opts.maxIncrement}（V7 口径是 60,000）⇒ 本报告不得作为 V7 证据`,
+    )
+  }
+  if (opts.contentPrefix !== "n") {
+    report.deviations.push(
+      `--content-prefix = "${opts.contentPrefix}"（V7 口径是内容节点 "n"）⇒ 本报告不得作为 V7 证据`,
+    )
   }
 
   const session = fetchSession(db, opts.sessionID)
@@ -188,7 +242,7 @@ export function check(db: Database, opts: {
   }
   if (opts.startTokens > session.tokens_input) {
     report.problems.push(
-      `--start-tokens ${opts.startTokens} > 当前 tokens_input ${session.tokens_input}（起点快照不可能是派发后的值 ⇒ 用法错）`,
+      `--start-tokens ${opts.startTokens} ≥ 当前 tokens_input ${session.tokens_input}（起点不可能大于当前值：记错/记大，或会话发生过压缩 ⇒ 增量不可归因）`,
     )
     report.exit = 2
     return report
@@ -196,18 +250,26 @@ export function check(db: Database, opts: {
 
   report.increment = session.tokens_input - opts.startTokens
 
-  const { calls, badRows } = fetchToolCalls(db, opts.sessionID)
+  const { rows, badRows } = fetchToolCalls(db, opts.sessionID)
   if (badRows > 0) report.problems.push(`有 ${badRows} 条 tool part 的 data 无法解析（已跳过）`)
+  if (rows.length === 0) {
+    // 空集为真 ≠ 已观测（与 V11b 载体「空会话 ⇒ exit 3」同纪律）
+    report.problems.push("该会话 0 条 tool 调用 ⇒ read 项**无观测**（空集为真不等于没读过）")
+    return report
+  }
 
   const re = contentResultPattern(opts.contentPrefix)
-  for (const c of calls) {
-    if (c.path === null) continue
+  const refRe = contentResultRefPattern(opts.contentPrefix)
+  for (const { call: c, inputJson } of rows) {
     if (c.name === "read") {
-      if (re.test(c.path)) report.contentReads.push(c.path)
-      else report.otherReads.push(c.path)
-    } else if (c.name === "glob" || c.name === "grep") {
-      if (re.test(c.path)) report.probeReads.push(`${c.name}:${c.path}`)
+      if (c.path !== null && re.test(c.path)) report.contentReads.push(c.path)
+      else if (c.path !== null) report.otherReads.push(c.path)
+      continue
     }
+    // 佐证：任何**非 read** 的 tool，只要 input 正文里出现内容节点 RESULT 路径就列出
+    // （`bash cat …/RESULT.md`、`grep … nodes/n1/RESULT.md`、`execute` 的 code …）
+    // ⚠ 不参与判定：V7 字面只禁 read；这里只让「旁路读」在报告里可见。
+    if (inputJson !== "" && refRe.test(inputJson)) report.probeHits.push(`${c.name}: ${inputJson.slice(0, 160)}`)
   }
 
   const failures = judge(report.increment, opts.maxIncrement, report.contentReads)
@@ -228,7 +290,8 @@ function usage(msg: string): never {
   process.stderr.write(
     "用法：bun scripts/plan-root-context-check.ts --session <root-id> --start-tokens <n> [--max-increment <n>] [--content-prefix <s>] [--db <path>] [--json]\n" +
       "  --start-tokens：**派发前**的 tokens_input 快照（唯一人工输入；起点不可从 DB 回溯）\n" +
-      "  退出码：0 两项 PASS / 1 判据 FAIL / 2 用法错 / 3 不可观测\n",
+      "  退出码：0 两项 PASS / 1 判据 FAIL / 2 用法错（起点 ≥ 当前值：记错/记大/会话压缩）/ 3 不可观测\n" +
+      "  ⚠ 派发后取起点**不会**被 exit 2 逮到（起点偏小 ⇒ 增量被低估 ⇒ 偏绿）⇒ 起点必须取自派发前\n",
   )
   process.exit(2)
 }
@@ -290,15 +353,36 @@ function main(argv: string[]): void {
       maxIncrement,
       contentPrefix,
       contentReads: [],
-      probeReads: [],
+      probeHits: [],
       otherReads: [],
+      deviations: [],
       problems: [`DB 不可读：${resolved}`],
     }
     emit(report, json)
     process.exit(3)
   }
 
-  const report = check(db, { sessionID, startTokens, maxIncrement, contentPrefix })
+  // H1：**查询期**的失败（表缺失 / 列改名 / 句柄坏）也必须走 exit 3
+  // —— 否则未捕获异常会以非 3 的退出码结束，与「判据 FAIL（exit 1）」撞码。
+  let report: Report
+  try {
+    report = check(db, { sessionID, startTokens, maxIncrement, contentPrefix })
+  } catch (e) {
+    report = {
+      ok: false,
+      exit: 3,
+      session: null,
+      startTokens,
+      increment: null,
+      maxIncrement,
+      contentPrefix,
+      contentReads: [],
+      probeHits: [],
+      otherReads: [],
+      deviations: [],
+      problems: [`DB 查询失败（表/列缺失或形状变化）：${e instanceof Error ? e.message : String(e)}`],
+    }
+  }
   emit(report, json)
   process.exit(report.exit)
 }
@@ -313,7 +397,8 @@ function emit(report: Report, json: boolean): void {
     `会话：${s ? `${s.id}（${s.title ?? "-"}）` : "（未知）"}\n` +
       `tokens_input：${s ? s.tokens_input : "-"}｜起点：${report.startTokens}｜增量：${report.increment ?? "-"}（上限 ${report.maxIncrement}）\n` +
       `内容节点 RESULT 的 read：${report.contentReads.length} 次${report.contentReads.length ? `（${report.contentReads.slice(0, 3).join(", ")}）` : ""}\n` +
-      (report.probeReads.length ? `佐证（glob/grep，不参与判定）：${report.probeReads.slice(0, 3).join(", ")}\n` : "") +
+      (report.probeHits.length ? `佐证（非 read 通道命中，不参与判定，须人工裁决）：\n${report.probeHits.map((p) => `  - ${p}`).join("\n")}\n` : "") +
+      (report.deviations.length ? `偏离 V7 判据口径：\n${report.deviations.map((p) => `  - ${p}`).join("\n")}\n` : "") +
       (report.problems.length ? `问题：\n${report.problems.map((p) => `  - ${p}`).join("\n")}\n` : ""),
   )
   process.stdout.write(`${JSON.stringify(report, null, 2)}\n`)
