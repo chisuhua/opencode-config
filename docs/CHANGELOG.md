@@ -16,6 +16,14 @@
 
 ---
 
+> **v2.89 死指针判据（C5）精确化：逐指针三态 + 显式扫描面 + 判别力自测（2026-11-30）**：
+> **问题**：`check_c5` 的两条兜底（`tests/verify_record_discipline.sh` 的旧 `:241`/`:242`）是**文件级**的 ⇒ 「文件里提到 archive/ 或已归档」时，该 name 的**全部**指针被跳过 ⇒ 真死指针一并放过 ⇒ 命中数 0 是**假零**。
+> **新判据（逐指针 + 三态）**：① **逐指针**判定（不再按文件跳过）；② **三态** —— 活 change ⇒ **文件级目标必须存在**（目录级天然满足）；已归档 ⇒ 同**行**并列 archive 路径 = **沿革引用**（可解析 ⇒ 不报红，只允许 info 级登记），否则 = 「归档后未同步指针」⇒ 报红；change 不存在 ⇒ 报红；③ **通配/占位**（`*` / `<name>` / `*/`）⇒ 豁免；④ **扫描面（显式清单）** = `prompts/**` + `docs/**`（**排除 `docs/CHANGELOG.md`** —— 它按设计记录「当时做了什么」⇒ 必然含历史路径，与「归档记录不回改」同源）+ `.rddf/improvements/**` + `openspec/changes/**`（**排除 `openspec/changes/archive/**`** —— 归档件内含大量沿革引用且不可回改）；⑤ 「同处」粒度 = **行**。
+> **判别力自测（同批落）**：新增 2 例 —— **反例**「change 已归档、活文档只给非归档路径 ⇒ 必红」、**正例**「同句并列 archive 路径 ⇒ 沿革引用、不报红」；并把旧正例从「建目录」改为「建**文件**」（新判据要求活 change 的文件级目标存在）⇒ `--selftest` **7 条判据全绿**（反例都能报出、正例都不误报）。
+> **顺带修**：新判据下唯一剩下的红项 `docs/review-automation-backlog.md:129`（目录级、change 已归档未同步）⇒ 按仓内既有形状改为「主句保留**原路径** + archive 路径放括注」（沿革不丢）。
+> **一处建议被拒绝并记录**：oracle NIT 建议「给逐字重复的共享 claim 加一条相等断言」⇒ **实测该断言恒绿、无独立判别力**（既有漂移守卫「find 恰好命中 1 次」已覆盖：两份 find 若都匹配当前内容 ⇒ 必然逐字相同；若只改一份 ⇒ 漂移守卫先红）⇒ 按 `docs/test-authoring.md` §2.1「当场即绿的断言也必须做判别力实测」**不新增**（避免恒绿断言污染套件）。
+> **闸门**：`bun test tests/` **1437 pass / 1 skip / 0 fail**（**1438** tests / **45** files）；`bash tests/verify_record_discipline.sh` **OK**；`--selftest` **7/7 绿**；`scripts/check-upstream-anchors.sh` **31/31**；`bun scripts/rollback-registry.ts` **PASS**（census **16 active / 0 proving**）。
+
 > **v2.88 死指针修复（3 处）+ `prompts/plan.md` 的指针同步代价实测（2026-11-30）**：
 > **背景**：v2.87 的精确扫描（逐指针 + 三态分类）确认**真死指针 3 处**（全部是「change 已归档、但活文档仍指非归档路径」）。本批全部修掉，并只改**指针**、不动正文判据。
 > **① `prompts/plan.md:298`**（合成节「判据与解析规格见 `openspec/changes/plan-synthesis-offload/design.md`」）→ `openspec/changes/archive/2026-11-29-plan-synthesis-offload/design.md`。⚠ 这是 v2.81 登记的「仍未做 ①」的闭合。

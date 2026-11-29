@@ -9,7 +9,8 @@
 #   C2 勾选要有证据    ：`- [x] AC…` 必须有 `> **验收证据**` 注记或 `.rddf/reviews/<name>*`
 #   C3 勘误要自足      ：「勘误（…）」块必须含权威源 + 原文位置
 #   C4 过期段要标注    ：观察报告里 pending 与已确认并存 ⇒ 必须有取代标注
-#   C5 活文档指针不悬空：`docs/adr/**` / `.rddf/improvements/**` 的 change 指针必须存在
+#   C5 活文档指针不悬空：`prompts/**` / `docs/**`（排除 CHANGELOG）/ `.rddf/improvements/**` /
+#                    `openspec/changes/**`（排除 archive/）的 change 指针必须存在（逐指针三态判定）
 #   C6 commit 级归因要带命令：含提交语境的「未改/未碰/只碰/只改」必须给 `git show|git diff|按文件归属`
 #   C7 门槛已到要带指针：「已到/已达标」+150 的断言必须同 bullet 给取数指针
 #
@@ -229,20 +230,52 @@ check_c4() {
     done < <(find "$root/.rddf/reviews" -maxdepth 1 -type f -name '*observation.md' 2>/dev/null | sort)
 }
 
-# ── C5 活文档指针不悬空 ─────────────────────────────────────
+# ── C5 活文档指针不悬空 ───────────────────────────────────────────────
+# 2026-11-30 精确化（此前是「文件级兜底」⇒ 把真死指针一并放过 ⇒ 命中数 0 是**假零**）：
+#   ① **逐指针**判定（不再是「文件里提到 archive/ 就跳过该 name 的全部指针」）；
+#   ② **三态**：活 change ⇒ 文件级目标必须存在；已归档 ⇒ 同**行**并列 archive 路径 = 沿革引用
+#      （可解析 ⇒ 不报红，只允许 info 级登记），否则 = 「归档后未同步指针」⇒ 报红；
+#      change 不存在 ⇒ 报红。
+#   ③ **通配/占位**（`*` / `<name>` / `*/`）⇒ 豁免。
+#   ④ **扫描面**（显式清单）：`prompts/**` + `docs/**`（**排除 `docs/CHANGELOG.md`** ——
+#      它按设计记录「当时做了什么」⇒ 必然含历史路径，与「归档记录不回改」同源）
+#      + `.rddf/improvements/**` + `openspec/changes/**`（**排除 `openspec/changes/archive/**`**
+#      —— 归档件内含大量沿革引用且不可回改）。
+#   ⑤ 「同处」粒度 = **行**（沿革引用都是同句/同行并列 archive 路径）。
+# ⚠ 本判据只覆盖**带 `openspec/changes/` 前缀**的指针（裸名如 `role-aware-permissions/proposal.md`
+#   不在扫描器命中范围 ⇒ 不算漏扫）。
 check_c5() {
-    local root="$1" f p name arch
+    local root="$1" f ln p name file arch line
     while IFS= read -r f; do
-        while IFS= read -r p; do
-            name="$(sed -E 's#^openspec/changes/([^/]+)/.*#\1#' <<<"$p")"
-            [[ -d "$root/openspec/changes/$name" ]] && continue
+        while IFS= read -r hit; do
+            ln="${hit%%:*}"; p="${hit#*:}"
+            line="$(sed -n "${ln}p" "$f")"
+            name="${p#openspec/changes/}"; name="${name%%/*}"
+            file="${p#openspec/changes/${name}/}"
+            # ③ 占位符豁免
+            [[ "$name" == *'*'* || "$name" == *'<'* || "$name" == *'>'* ]] && continue
+            [[ "$name" =~ ^[A-Za-z0-9_.-]+$ ]] || continue
+            if [[ -d "$root/openspec/changes/$name" ]]; then
+                # 活 change：文件级目标必须存在（目录级指针天然满足）
+                if [[ -n "$file" && ! -e "$root/openspec/changes/$name/$file" ]]; then
+                    note_fail "${f}:${ln}: 悬空指针 → $p（活 change 内该文件不存在）"
+                fi
+                continue
+            fi
             arch="$(ls "$root/openspec/changes/archive" 2>/dev/null | grep -E -- "-${name}$" | head -1)"
-            [[ -n "$arch" && -d "$root/openspec/changes/archive/$arch" ]] && continue
-            grep -qE "openspec/changes/archive/[0-9-]+-${name}/" "$f" && continue
-            if grep -qE '已归档|archive/' "$f" && grep -q -- "$name" "$f"; then continue; fi
-            note_fail "${f}: 悬空指针 → $p（归档后未同步）"
-        done < <(grep -ohE 'openspec/changes/[^/` )]+/' "$f" | sort -u)
-    done < <(find "$root/docs/adr" -type f -name '*.md' 2>/dev/null; find "$root/.rddf/improvements" -type f -name '*.md' 2>/dev/null)
+            if [[ -z "$arch" || ! -d "$root/openspec/changes/archive/$arch" ]]; then
+                note_fail "${f}:${ln}: 悬空指针 → $p（change 不存在）"
+                continue
+            fi
+            # ② 已归档：同**行**并列 archive 路径 ⇒ 沿革引用（可解析 ⇒ 不报红）
+            grep -qE "openspec/changes/archive/[0-9-]+-${name}/" <<<"$line" && continue
+            note_fail "${f}:${ln}: 悬空指针 → $p（归档后未同步指针）"
+        done < <( { grep -noE 'openspec/changes/[^/` )]+/[A-Za-z0-9_.-]+\.(md|yaml|yml|json|txt)' "$f" 2>/dev/null
+                   grep -noE 'openspec/changes/[^/` )]+/' "$f" 2>/dev/null; } | sort -u )
+    done < <( { find "$root/prompts" -type f -name '*.md' 2>/dev/null
+               find "$root/docs" -type f -name '*.md' 2>/dev/null | grep -v -e '/docs/CHANGELOG.md$'
+               find "$root/.rddf/improvements" -type f -name '*.md' 2>/dev/null
+               find "$root/openspec/changes" -type f -name '*.md' 2>/dev/null | grep -v -e '/openspec/changes/archive/'; } | sort -u )
 }
 
 # ── C6 commit 级归因要带命令 ────────────────────────────────
@@ -437,7 +470,15 @@ EOF
     printf '%s\n' '# ADR' '' '| 关联 change | `openspec/changes/ghost/proposal.md` |' > "$tmp/c5/docs/adr/ADR-x.md"
     expect_reports check_c5 "C5 悬空指针" "$tmp/c5"
     mkdir -p "$tmp/c5/openspec/changes/ghost"
+    printf 'x\n' > "$tmp/c5/openspec/changes/ghost/proposal.md"
     expect_silent check_c5 "C5 指针存在" "$tmp/c5"
+    # C5b：change 已归档、但活文档**只**给非归档路径 ⇒ 必红（兜底逐指针化后的判别力）
+    rm -rf "$tmp/c5/openspec/changes/ghost"
+    mkdir -p "$tmp/c5/openspec/changes/archive/2026-01-01-ghost"
+    expect_reports check_c5 "C5 已归档未同步指针" "$tmp/c5"
+    # C5c：同**行**并列 archive 路径 ⇒ 沿革引用（可解析 ⇒ 不报红，只允许 info 级登记）
+    printf '%s\n' '# ADR' '' '| 关联 change | `openspec/changes/archive/2026-01-01-ghost/proposal.md`（已归档 2026-01-01；原路径 `openspec/changes/ghost/proposal.md`） |' > "$tmp/c5/docs/adr/ADR-x.md"
+    expect_silent check_c5 "C5 沿革引用不报红" "$tmp/c5"
 
     # C6
     mkdir -p "$tmp/c6/openspec/changes/x"
