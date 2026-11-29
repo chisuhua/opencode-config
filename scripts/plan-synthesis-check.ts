@@ -2,7 +2,7 @@
 /**
  * plan-synthesis-check.ts —— 合成节点的**质量判据**载体（ADR-plan-synthesis-offload D4/D5）
  *
- * 规格真源：`openspec/changes/plan-synthesis-offload/design.md`（§2 解析规则 / §3 V4 / §4 V5 / §5 V4c / §6 码表 / §7 退出码）
+ * 规格真源：`openspec/changes/archive/2026-11-29-plan-synthesis-offload/design.md`（§2 解析规则 / §3 V4 / §4 V5 / §5 V4c / §6 码表 / §7 退出码；该 change 已于 2026-11-29 归档）
  *
  * ⚠ **自包含**：不 import `lib/plan-topics.ts`（ADR V2 的硬约束）⇒ 本文件自行解析 `graph.json`。
  *    同一 fixture 的节点集合一致性由 `tests/plan-synthesis.test.ts` 交叉断言守护。

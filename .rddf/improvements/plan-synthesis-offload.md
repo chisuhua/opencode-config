@@ -50,7 +50,7 @@
 
 ## Acceptance
 
-判据真源 = **ADR 的 `## Verification` 章（V1–V11b）**；本表只做映射与状态登记，不复制判据正文。
+判据真源 = **ADR 的 `## Verification` 章（V1–V11b）**；**本节只留指针**（AC 表已降级为指针，见下），不复制判据正文。
 
 > ⚠ **状态真源 = 归档 proposal 的 AC 表**（`openspec/changes/archive/2026-11-29-plan-synthesis-offload/proposal.md` 的 `## 验收标准`）；本草稿**不再复制 AC 表**（第三份副本会静默陈旧 —— 2026-11-29 复审实测：本文件此前仍有 9 行「⬜ B1」的陈旧状态）。转交项见 `openspec/changes/plan-synthesis-offload-followups/`（AC1 = V11b、AC2 = V7）。
 

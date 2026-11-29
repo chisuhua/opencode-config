@@ -14,7 +14,7 @@
 ## What Changes
 
 1. **实现 V11b 的判据载体**：对指定（子）会话查 `session_message` 的 assistant 消息，逐条取 `$.model.id` / `$.model.providerID`，与派发时声明的覆盖模型比对 ⇒ 输出 PASS / FAIL（任一不同 ⇒ FAIL，说明 provider 静默换模型）+ 可机读 JSON。
-2. **新根会话实测 V7**：按主 change 的同口径重跑，落盘「根 `tokens_input` 增量 + 根是否 read 过 `nodes/n*/RESULT.md`」两项观测值。
+2. **新根会话实测 V7**：按 **ADR 的 V7 判据口径**（`nodes/n[1-7]` + `m1`）重跑，落盘「根 `tokens_input` 增量 + 根是否 read 过 `nodes/n*/RESULT.md`」两项观测值。
 
 ## 验收标准
 
@@ -42,4 +42,4 @@
 | 风险 | 缓解 |
 |---|---|
 | V11b 的 `session_message` 形状随上游版本变化 | 载体落 `scripts/` 且带测试；形状变化时应**响亮失败**而不是静默空结果 |
-| V7 的新根会话仍受「根已吸收材料」污染 | 起新根会话、按主 change 的同口径重跑，并在记录里写明「与主 change 的口径对照 + 排除了哪些段」 |
+| V7 的新根会话仍受「根已吸收材料」污染 | 起新根会话、按 **ADR 的 V7 判据口径**重跑，并在记录里写明「与主 change 的口径对照 + 排除了哪些段」 |
