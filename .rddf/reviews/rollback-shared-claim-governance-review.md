@@ -30,6 +30,22 @@
 | 复审 2 | `hardening → base` 是 5 条非 4 条；claim 者是 7 份非 6 份 | 已改 5 条（补 `tests/helpers/plan-topic-fixture.ts`）、7 份（补 `delegate-knowledge-delivery`）+「6 份参与重叠 19 对」 |
 | 复审 2 | README 第 3 条「4 处」只枚举 3 类 | 改为「3 类 4 处」并给行号 |
 
+## critic（第 2 腿）的 finding 与处置
+
+critic 判 **REJECT**（1 BLOCKER + 5 SHOULD_FIX + 3 NITS）⇒ 全部处置：
+
+| # | finding | 处置 |
+|---|---|---|
+| **B1（BLOCKER）** | README 第 7 条写「base↔synthesis 已满足组清单触发条件」+「本批不做」⇒ 与 `README:72` / ADR:48 的「内核耦合必须同批」相反；且用载体级证据下了 U11（要求调用点行号级 + 反向代价确认）的评审级结论 | 改为「**疑似**构成内核耦合（载体级证据）」+「按 `:72` 的必须同批与 U11 ⇒ **退役 base/synthesis 的前置条件是先建组清单**；本批**不裁定**、不建组」；并明确第 4/5 条的口径只适用于**非内核耦合**（区间重叠 / 共享 delete / 纯文本补丁），不得绕过 `:72` |
+| S1 | 第 4 条漏 `plan-synthesis-offload → plan-topics`（`prompts/plan-worker.md`）⇒ plan 全序是 hardening → synthesis → base；原「base 与 synthesis 顺序自由」是错的 | 已补，并列全库 7 对 |
+| S2 | 缺 `delete ∩ delete` 型（无顺序解） | 补第三型「共享删除型」，列全库 2 组 |
+| S3 | CHANGELOG 的副本矩阵只记 `find` 失配 | 按错误类型分行（`find` / `missing_file`），补 hardening 退役后 base 的 3 条 missing_file |
+| S4 | README「1 fail」与 CHANGELOG「5 fail」不可对照 | 改为精确表述：变体树上全量跑（不跳守卫）5 fail = AC7 1 + 清单守卫 3 + 形态守卫 1 |
+| S5 | ADR 改了 §Verification 的 V11 bullet，但 `:14` 声明「§Verification 判据正文均未动」 | 新增元数据 bullet「观察项订正（2026-11-29，纯事实同步，不改判据）」 |
+| N1 | notes/registry 仍写「6 份」 | 移除具体计数，改为「矩阵见 README 第 4 条」（单一真源） |
+| N2 | registry notes 混列旧演练基线 | 删除旧基线句，证据以 `last_drill.sha` 为准 |
+| N3 | 「与 V7 判据同构」措辞错（V7 是 `settlement_missing`） | 改为「与 `v7-probe/graph.json` 的图同构（`n1`–`n7`，`max(非 cancelled m*)` = `m4`）」 |
+
 ## 未改动（自证）
 
 - **零判据/代码/测试断言改动**：`lib/**`、`scripts/**`、`tests/**` 一行未动；改动全部在 `.rddf/rollback/**`、`docs/CHANGELOG.md`、`docs/adr/ADR-plan-collaboration-hardening.md:254`。
