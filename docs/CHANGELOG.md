@@ -14,6 +14,23 @@
 
 ---
 
+---
+
+> **v2.85 V7 判据载体落地（`plan-root-context-check.ts`）—— 把「新根会话人工量测」变成一次查询（2026-11-29）**：
+> **背景**：V7（根 `tokens_input` 增量 ≤ 60,000 且根无 `nodes/n[1-7]/RESULT.md` 的 read）此前只有**人工探针规格**（`.rddf/reviews/plan-synthesis-offload-ab-verdict.md` §5.3）⇒ 结论不可复算、不可复核。
+> **载体**：`scripts/plan-root-context-check.ts`（**自包含**，只 import `bun:sqlite` + node 内置）：
+> - 增量 = `session_v2.tokens_input`（**当前上下文大小**，非累计）− `--start-tokens`（**派发前**快照，本载体**唯一**人工输入 —— 起点不可从 DB 回溯）；
+> - 内容节点 read = `session_part` 里 `type='tool'` 且 `name='read'` 的路径匹配 `(?:^|/)nodes/<prefix>[1-9][0-9]*/RESULT\.md$`（`n0` 不匹配、`n10` 匹配、`m*` 不匹配）；
+> - 四值退出码 `0`（两项 PASS）/ `1`（FAIL，报告指出哪项、差多少）/ `2`（用法错，典型：`--start-tokens` 填成派发后的值）/ `3`（**不可观测**：DB 不可读 / 会话不存在 / `tokens_input = 0`）；
+> - `glob` / `grep` 命中内容节点 RESULT **只作佐证**、不参与判定（V7 字面只禁 `read` —— 不加码）。
+> **真实 DB 验证**：对 `v7-probe` 的 m4 合成会话（`ses_de3ffc369ffe30coSVVOLx1un4`，`tokens_input` = 104,385）运行 ⇒ `contentReads` 精确列出 **7 条** `nodes/n1..n7/RESULT.md`、`otherReads` 是 BRIEF/TOPIC/graph（合成子会话**本来就要**读上游 ⇒ 载体只对**根**会话有意义，已在 usage 与 runbook 写明）。
+> **测试**：`tests/plan-root-context-check.test.ts`（**20 例**，临时 SQLite，不依赖真实 DB）：正则边界（`n0`/`n10`/`m1`/`.bak`/绝对路径/自定义 prefix 含元字符）、`parseToolCall` 容错、`judge` 组合、端到端 8 类（PASS / 增量超 / 内容 read / glob 佐证 / `m*` 不计 / 会话不存在 / `tokens_input=0` / `start>tokens` / 坏 JSON 可见）。
+> **两处实现修正**（自测发现）：① 注释里写 `` `n*/RESULT.md` `` 会让 `*/` **提前终止块注释**（语法错误）⇒ 改 `nodes/n<k>/RESULT.md`；② 坏 JSON 的 tool part 原先被静默跳过 ⇒ 改为计入 `badRows` 并进 `problems`（形状变化必须可见）。
+> **回滚面**：按 B1 先例（本机制自己的清单覆盖自己的新载体）把两个载体纳入 `.rddf/rollback/plan-synthesis-offload.json` 的 `delete[]`；`watch[]` **不加**（载体是判据工具，不是机制在跑的锚点）。清单内容实质改动 ⇒ 两段式演练。
+> **runbook 更新**：`.rddf/reviews/plan-synthesis-offload-v7-runbook.md` 的量测段改为「一条命令出结论」，并给出「起点没记」的近似口径（派发前最后一条 assistant 的 `data.tokens.input`）与其偏差来源。
+> **仍未完成（AC2 本身）**：V7 的**实测**仍需**新根会话**（本会话根已吸收全部材料 ⇒ 增量不可归因）。载体只把「量测与复核」变成可复算；**不得**用本会话或既有会话冒充实测。
+> **闸门**：`bun test tests/` **1434 pass / 1 skip / 0 fail**（**1435** tests / **45** files）；`scripts/check-upstream-anchors.sh` **31/31**；`bun scripts/rollback-registry.ts` **PASS**（census 见下）；`tests/verify_record_discipline.sh` **OK**。
+
 > **v2.84 P1 判据可靠性：主题文档指针名断言 + base 清单处置该文档（2026-11-29）**：
 > **背景**：v2.80 把主题文档 §4 的 `synth_*` 手抄清单改成了指针（`VIOLATION_CODES` / `SETTLEMENT_REQUIRED_KEYS` / 三组 `*_SYNTH_CODES`）；本轮核查确认那一步已完成，但留下两个缺口。
 > **缺口 1（无断言）**：常量改名而文档不改 ⇒ 文档**静默指空**。新增断言：**7 个名字**（初版 5 个 + 复审补 `INFO_CODES` / `SETTLEMENT_CRITERIA_SINCE`）**都**须在文档里、且**都**以 `export const` 形态存在于 `lib/plan-topics.ts`（只看注释里留旧名不算）。

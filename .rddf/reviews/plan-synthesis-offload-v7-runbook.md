@@ -15,14 +15,35 @@
 
 ⚠ **不得**用 `accept-with-gap` 绕过；⚠ 若实跑成 8 内容节点（或节点 id 不匹配 `n1`–`n7`）⇒ **不得判 PASS**，先由 architect 改判据。
 
-## 1. 量测（根侧，只做两次快照）
+## 1. 量测（根侧；判据已载具化）
 
-1. **起点快照**：根会话尚未派发任何节点时，记 `tokens_input`（= 当前上下文大小，非累计）。
+**载体**：`scripts/plan-root-context-check.ts`（2026-11-29 落地；自包含、只读 DB）。
+它把 V7 的两项都变成一次查询：`session_v2.tokens_input`（当前上下文大小，非累计）与 `--start-tokens` 的差；
+`session_part` 里 `type='tool'` 且 `name='read'` 的路径 → 匹配 `nodes/n<k>/RESULT.md`（`k ≥ 1`）。
+
+1. **起点快照（唯一人工输入）**：根会话尚未派发任何节点时，记 `tokens_input`。
 2. 照常 `ready` → `claim` → 平台派发 → `close`，7 个内容节点逐个完成。
 3. 派发合成节点 `m1` → `close`。
 4. 根**只读** `nodes/m1/RESULT.md`（**不得**读 `nodes/n1..n7/RESULT.md`）。
-5. **终点快照**：记账后记 `tokens_input`。
-6. **增量 = 终点 − 起点**，判据 **≤ 60,000**（对照：根自己做 = 114,842）。
+5. **出结论**：
+
+```bash
+bun scripts/plan-root-context-check.ts --session <根会话id> --start-tokens <起点> --json
+```
+
+| 退出码 | 含义 |
+|---|---|
+| `0` | 两项都 PASS |
+| `1` | FAIL（增量超限 或 读过内容节点 RESULT）—— 报告里会指出哪项、差多少 |
+| `2` | 用法错（典型：`--start-tokens` 填成了派发后的值） |
+| `3` | 不可观测（会话不存在 / `tokens_input = 0`） |
+
+⚠ **起点没记怎么办**：可用「派发前最后一条 assistant 消息的 `data.tokens.input`」近似
+（`session_message` 里逐条有 `tokens.input`），**必须在报告里标明是近似口径**、并说明偏差来源
+（该值与 `session_v2.tokens_input` 不是同一字段）。
+⚠ **载体只对根会话有意义**：合成/worker 子会话**本来就要**读 `nodes/n*/RESULT.md` ⇒ 对它们跑必 FAIL。
+
+**判据**：增量 **≤ 60,000**（对照：根自己做 = 114,842）；且根无内容节点 RESULT 的 `read`。
 
 ## 2. 断言（可机判）
 
