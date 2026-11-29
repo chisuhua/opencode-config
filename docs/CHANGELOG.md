@@ -16,6 +16,16 @@
 
 ---
 
+> **v2.86 V7 载体批的 critic 复审收口 + 方法论沉淀到 `docs/test-authoring.md`（2026-11-29）**：
+> **critic 首判 REJECT（1 BLOCKER）**：上一批只把 `exit 2` 的**文档**改成「起点 ≥ 当前值」，**代码仍是 `>`** ⇒ **等号子情形**（`startTokens === tokens_input`）不拦 ⇒ `increment = 0` ⇒ `judge()` 通过 ⇒ **exit 0 假绿 PASS**。这条路径真实且最易发生：**忘了在派发前记快照、事后拿当前 `session_v2.tokens_input` 当起点**（与终值天然相等）；此时 tool part 非空 ⇒ 「零 tool part ⇒ exit 3」那条兜底**拦不住**。⇒ 条件改 **`>=`** + 等号边界测试（断言 `exit 2` 且文案含「严格小于」）+ `usage()` / runbook / CHANGELOG 三处同步。**复审判定：B1 已闭合**（`APPROVE_WITH_CONDITIONS`，`mergeable: yes`）。
+> **复审的 SHOULD_FIX 六条（已处置）**：① 文件头退出码表仍写 `>`（同文件三套表述）⇒ 改 `≥` 并补「等号/大于」分工；② `evidenceValid: false` 但 `deviations` 为空 ⇒ 与自述不变量矛盾、且 stderr 把「不可观测」误标成「口径偏离」⇒ 注释改两条不变量、stderr 按 `exit` 分文案；③ ADR 的「两处口径差」未补第三处（载体**拒绝**字面判据允许的 `增量 = 0`）⇒ 改「三处」；④ exit 3 的触发条件在文件头与 runbook 未列全 ⇒ 两处补齐（查询期失败 / 零 tool part）；⑤ `watch[]` 口径反转只写新状态 ⇒ registry notes 与 CHANGELOG 均写「先前不加（理由）⇒ 现加（理由）」；⑥ NITS（空行 / 非 JSON 分支未印 `evidenceValid` / exit-2 文案未覆盖「近似口径偏高」）⇒ 一并修。
+> **方法论沉淀（新写进 `docs/test-authoring.md`，本批两条真实教训）**：
+> - **§2.1 判别力实测**：阈值型断言（`filter` + `length >= N`）会把**改坏的对象过滤掉** ⇒ 阈值仍过 ⇒ 永远绿（实测：改坏 `SETTLEMENT_REQUIRED_KEYS` ⇒ 40 pass）⇒ 一律改成**逐个硬性点名**；且**判别力实测是必做动作**（把被检查对象临时改坏一次 ⇒ 必须红；恢复 ⇒ 必须绿；两步留痕）—— 不只对「有红→绿过程」的测试。
+> - **§2.2 断言的载体生命周期**：断言放在哪个测试文件里，决定它在回滚态是「消失」还是「假红」⇒ **载体文件必须与被断言对象同生共死**（同一退役动作同时删掉两者）⇒ 落法 = 放进同一份退役清单 `delete[]` 的测试文件 + 实测那个机制的 drill（副本里断言文件随之消失、drill 仍 PASS）。
+> - §8 核对单同步加这两条。
+> **登记的 backlog（本批 scope 外）**：`.rddf/reviews/plan-synthesis-offload-v7-probe-spec.md` 是**旧交接件**，它要求用 per-message `$.tokens.input` 首末差并**禁用** `session_v2.tokens_input` —— 与字段核形**方向相反**（`tokens.input` 单独不是上下文大小 ⇒ 系统性低估 ⇒ 偏绿），且带可直接粘贴的 prompt ⇒ runbook 已加「以本 runbook + 载体口径为准」的警告，该文件待修正或删除。
+> **闸门**：`bun test tests/` **1437 pass / 1 skip / 0 fail**（**1438** tests / **45** files）；`scripts/check-upstream-anchors.sh` **31/31**；`bun scripts/rollback-registry.ts` **PASS**（census **16 active / 0 proving** / 0 unmanifested / 3 exempt）；`tests/verify_record_discipline.sh` **OK**。
+
 > **v2.85 V7 判据载体落地（`plan-root-context-check.ts`）—— 把「新根会话人工量测」变成一次查询（2026-11-29）**：
 > **背景**：V7（根 `tokens_input` 增量 ≤ 60,000 且根无 `nodes/n[1-7]/RESULT.md` 的 read）此前只有**人工探针规格**（`.rddf/reviews/plan-synthesis-offload-ab-verdict.md` §5.3）⇒ 结论不可复算、不可复核。
 > **载体**：`scripts/plan-root-context-check.ts`（**自包含**，只 import `bun:sqlite` + node 内置）：
