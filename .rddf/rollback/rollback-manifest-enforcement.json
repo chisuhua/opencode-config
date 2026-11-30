@@ -43,5 +43,11 @@
         "tests/"
       ]
     ]
+  },
+  "last_drill": {
+    "sha": "7a22eb93a8113e84b51c622220589247022825f2",
+    "at": "2026-11-30",
+    "result": "pass",
+    "content_hash": "296cbf90586c348960a2579dc692dfca256183378633976b0bdb65e79342341c"
   }
 }

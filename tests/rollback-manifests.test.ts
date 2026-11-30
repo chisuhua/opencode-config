@@ -116,6 +116,7 @@ function anchorCoverageProblems(
     seen.add(a)
   }
   // `sharedAnchorOf` 取**登记顺序里的首个**匹配 ⇒ 前缀关系会让归属取决于登记顺序
+  // ⚠ 这是**有意过严**（fail-closed），不是疏漏：要支持嵌套锚点须改成「最长匹配」。
   for (const a of anchors) {
     for (const b of anchors) {
       if (a !== b && b.startsWith(a)) {
@@ -123,16 +124,33 @@ function anchorCoverageProblems(
       }
     }
   }
-  for (const a of anchors) {
-    const names = new Set<string>()
-    for (const { name, edits } of entries) {
-      if (edits.some((e) => e.find.split("\n")[0].startsWith(a))) names.add(name)
+  // 分组键 = **字面 `path::anchor`**（与 V17 的 `sharedClaimProblems` 对齐）：
+  //   只按锚点计数会漏掉「把 find 挪到另一个 path / 改成 `./` 写法」的分裂形态。
+  const groups = new Map<string, { anchor: string; names: Set<string> }>()
+  for (const { name, edits } of entries) {
+    for (const e of edits) {
+      const first = e.find.split("\n")[0]
+      for (const a of anchors) {
+        if (!first.startsWith(a)) continue
+        const key = `${e.path}::${a}`
+        const g = groups.get(key) ?? { anchor: a, names: new Set<string>() }
+        g.names.add(name)
+        groups.set(key, g)
+      }
     }
-    if (names.size < 2) {
-      const who = names.size === 0 ? "" : `（${[...names].join(" / ")}）`
-      problems.push(
-        `锚点 ${JSON.stringify(a)} 只被 ${names.size} 份清单命中${who} ⇒ 共享 claim 判据对该锚点已失效（删掉锚点行 = 静默撤判据）`,
-      )
+  }
+  for (const a of anchors) {
+    const own = [...groups.entries()].filter(([, g]) => g.anchor === a)
+    if (own.length === 0) {
+      problems.push(`锚点 ${JSON.stringify(a)} 未被任何清单命中 ⇒ 共享 claim 判据对该锚点已失效（删掉锚点行 = 静默撤判据）`)
+      continue
+    }
+    for (const [key, g] of own) {
+      if (g.names.size < 2) {
+        problems.push(
+          `锚点 ${JSON.stringify(a)} 在 ${key} 只被 ${g.names.size} 份清单命中（${[...g.names].join(" / ")}）⇒ 共享 claim 判据对该锚点已失效（删掉一侧锚点行 / 路径写法不同 ⇒ 静默撤判据）`,
+        )
+      }
     }
   }
   return problems
@@ -210,6 +228,32 @@ describe.skipIf(IN_DRILL)("回滚清单：在场性 + 可执行性（当前工�
     )
     expect(problems.length).toBeGreaterThan(0)
     expect(problems.join("\n")).toContain("只被 1 份清单命中")
+  })
+
+  test("判别力：同一锚点落在不同 path（含 ./ 写法）⇒ 分裂成两个各 1 份的组 ⇒ 必红", () => {
+    const e = (name: string, path: string, find: string) => ({ name, edits: [{ path, find }] })
+    // 正例：同一 path ⇒ 覆盖成立
+    expect(
+      anchorCoverageProblems(
+        [e("a.json", "prompts/plan.md", "#### 合成节点\nx"), e("b.json", "prompts/plan.md", "#### 合成节点\ny")],
+        ["#### 合成节点"],
+      ),
+    ).toEqual([])
+    // 反例①：路径写法不同（./ 前缀）⇒ 覆盖按字面 path 分组 ⇒ 两组各 1 份
+    const dotted = anchorCoverageProblems(
+      [e("a.json", "prompts/plan.md", "#### 合成节点\nx"), e("b.json", "./prompts/plan.md", "#### 合成节点\ny")],
+      ["#### 合成节点"],
+    )
+    expect(dotted.join("\n")).toContain("只被 1 份清单命中")
+    // 反例②：第三份清单在别的 path 上「补位」⇒ 按锚点计数会以为覆盖成立，按 path::anchor 分组则红
+    const backfill = anchorCoverageProblems(
+      [
+        e("a.json", "prompts/plan.md", "#### 合成节点\nx"),
+        e("c.json", "docs/other.md", "#### 合成节点\nz"),
+      ],
+      ["#### 合成节点"],
+    )
+    expect(backfill.join("\n")).toContain("只被 1 份清单命中")
   })
 
   test("判别力：锚点被 0 份命中 / 空集合 / 重复 / 前缀歧义 ⇒ 必红", () => {

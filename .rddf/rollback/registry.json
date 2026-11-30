@@ -51,8 +51,8 @@
     {
       "mechanism": "rollback-manifest-enforcement",
       "adr_primary": "docs/adr/ADR-rollback-manifest-enforcement.md",
-      "state": "proving",
-      "notes": "本机制自身：退役 = 撤守卫 + 删 registry + 删本清单（自清单见 `.rddf/rollback/rollback-manifest-enforcement.json`）。⚠ 2026-11-30：清单内容变更（锚点覆盖判据同步 `tests/README.md` 行）⇒ 撤 `last_drill`、退回 `proving`；演练证据下一提交回填。",
+      "state": "active",
+      "notes": "本机制自身：退役 = 撤守卫 + 删 registry + 删本清单（自清单见 `.rddf/rollback/rollback-manifest-enforcement.json`）。2026-11-30：U13 锚点覆盖机判落地（同步 `tests/README.md` 行与清单 `find`）⇒ 两段式演练已回填，转回 active。",
       "watch": [
         "lib/rollback-registry.ts",
         "scripts/rollback-registry.ts",
