@@ -114,6 +114,7 @@ const base: {
   startCtx: number
   startTokens: number | null
   endSeq: number | null
+  replay: boolean
   maxIncrement: number
   contentPrefix: string
 } = {
@@ -121,6 +122,7 @@ const base: {
   startCtx: 100_000,
   startTokens: null,
   endSeq: null,
+  replay: false,
   maxIncrement: 60_000,
   contentPrefix: "n",
 }
@@ -423,25 +425,87 @@ describe("check（端到端）", () => {
     expect(r.ctxIncrement!).toBeLessThan(2_000)
   })
 
-  test("--end-seq 钉住终点 ⇒ 可复算指定终点（默认取末轮）", () => {
+  test("--end-seq 钉住末轮 ⇒ 可复算且证据有效", () => {
     const db = makeDb({
       session: { id: "ses_root", tokens_input: 320_634 },
       turns: [
         { seq: 484, input: 5_305, cacheRead: 123_964 }, // ctx = 129,269（起点）
-        { seq: 912, input: 8_457, cacheRead: 177_360 }, // ctx = 185,817（终点）
-        { seq: 1000, input: 9_000, cacheRead: 200_000 }, // ctx = 209,000（更晚的一轮）
+        { seq: 912, input: 8_457, cacheRead: 177_360 }, // ctx = 185,817（末轮）
+      ],
+      parts: [{ name: "read", path: "nodes/m1/RESULT.md" }],
+    })
+    const r = run(db, { startCtx: 129_269, endSeq: 912 })
+    expect(r.exit).toBe(0)
+    expect(r.endSeq).toBe(912)
+    expect(r.latestObservedSeq).toBe(912)
+    expect(r.ctxEnd).toBe(185_817)
+    expect(r.ctxIncrement).toBe(56_548)
+    expect(r.endTokens).toEqual({ input: 8_457, cacheRead: 177_360 })
+    expect(r.deviations).toEqual([])
+    expect(r.evidenceValid).toBe(true)
+    expect(r.replay).toBe(false)
+  })
+
+  test("--end-seq 钉早（后面还有带 token 的末轮）⇒ deviation + 证据无效（防把增量做小）", () => {
+    const db = makeDb({
+      session: { id: "ses_root", tokens_input: 320_634 },
+      turns: [
+        { seq: 484, input: 5_305, cacheRead: 123_964 }, // ctx = 129,269（起点）
+        { seq: 912, input: 8_457, cacheRead: 177_360 }, // ctx = 185,817（被钉住的早端点）
+        { seq: 1000, input: 9_000, cacheRead: 200_000 }, // ctx = 209,000（真实末轮）
       ],
       parts: [{ name: "read", path: "nodes/m1/RESULT.md" }],
     })
     // 默认终点 = 末轮带 token 观测的 assistant
     expect(run(db, { startCtx: 129_269 }).ctxEnd).toBe(209_000)
-    // 钉住 seq=912 ⇒ 复算得同一个数
+    // 钉住 seq=912 ⇒ 判据按 56,548 算（仍是 0），但**证据无效**且 deviation 点名末轮
     const r = run(db, { startCtx: 129_269, endSeq: 912 })
     expect(r.exit).toBe(0)
     expect(r.endSeq).toBe(912)
-    expect(r.ctxEnd).toBe(185_817)
+    expect(r.latestObservedSeq).toBe(1000)
     expect(r.ctxIncrement).toBe(56_548)
-    expect(r.endTokens).toEqual({ input: 8_457, cacheRead: 177_360 })
+    expect(r.deviations.length).toBe(1)
+    expect(r.deviations[0]).toContain("不是末轮")
+    expect(r.deviations[0]).toContain("seq 1000")
+    expect(r.deviations[0]).toContain("--replay")
+    expect(r.evidenceValid).toBe(false)
+  })
+
+  test("--replay 显式回放：允许钉早，报告 replay=true 且证据有效", () => {
+    const db = makeDb({
+      session: { id: "ses_root", tokens_input: 320_634 },
+      turns: [
+        { seq: 484, input: 5_305, cacheRead: 123_964 },
+        { seq: 912, input: 8_457, cacheRead: 177_360 },
+        { seq: 1000, input: 9_000, cacheRead: 200_000 },
+      ],
+      parts: [{ name: "read", path: "nodes/m1/RESULT.md" }],
+    })
+    const r = run(db, { startCtx: 129_269, endSeq: 912, replay: true })
+    expect(r.exit).toBe(0)
+    expect(r.replay).toBe(true)
+    expect(r.latestObservedSeq).toBe(1000)
+    expect(r.ctxIncrement).toBe(56_548)
+    expect(r.deviations).toEqual([])
+    expect(r.evidenceValid).toBe(true)
+  })
+
+  test("默认终点（不钉）⇒ replay=false、无 deviation", () => {
+    const db = makeDb({
+      session: { id: "ses_root", tokens_input: 320_634 },
+      turns: [
+        { seq: 484, input: 5_305, cacheRead: 123_964 },
+        { seq: 912, input: 8_457, cacheRead: 177_360 },
+        { seq: 1000, input: 9_000, cacheRead: 200_000 },
+      ],
+      parts: [{ name: "read", path: "nodes/m1/RESULT.md" }],
+    })
+    const r = run(db, { startCtx: 129_269 })
+    expect(r.endSeq).toBe(1000)
+    expect(r.latestObservedSeq).toBe(1000)
+    expect(r.replay).toBe(false)
+    expect(r.deviations).toEqual([])
+    expect(r.evidenceValid).toBe(true)
   })
 
   test("--end-seq 指向不存在的 seq ⇒ exit 3（终点无观测）", () => {
@@ -515,7 +579,7 @@ describe("CLI", () => {
     expect(r.stderr).toContain("--start-ctx")
   })
 
-  test("--start-ctx + --end-seq ⇒ exit 0 且 JSON 含判定量", () => {
+  test("--start-ctx + --end-seq（末轮）⇒ exit 0 且 JSON 含判定量", () => {
     const db = makeDb({
       session: { id: "ses_root", tokens_input: 320_634 },
       turns: [
@@ -535,9 +599,74 @@ describe("CLI", () => {
     expect(report.ctxStart).toBe(129_269)
     expect(report.ctxEnd).toBe(185_817)
     expect(report.endSeq).toBe(912)
+    expect(report.latestObservedSeq).toBe(912)
     expect(report.startCtx).toBe(129_269)
     expect(report.contentReads).toEqual([])
     expect(report.evidenceValid).toBe(true)
+    expect(report.replay).toBe(false)
     expect(report.problems).toEqual([])
+  })
+
+  test("--end-seq 钉早但不给 --replay ⇒ exit 0 但 evidenceValid=false，stderr 点名 --replay", () => {
+    const db = makeDb({
+      session: { id: "ses_root", tokens_input: 320_634 },
+      turns: [
+        { seq: 484, input: 5_305, cacheRead: 123_964 },
+        { seq: 912, input: 8_457, cacheRead: 177_360 },
+        { seq: 1000, input: 9_000, cacheRead: 200_000 },
+      ],
+      parts: [{ name: "read", path: "nodes/m1/RESULT.md" }],
+    })
+    const r = spawnSync(
+      "bun",
+      [SCRIPT, "--session", "ses_root", "--start-ctx", "129269", "--end-seq", "912", "--db", db.filename, "--json"],
+      { encoding: "utf8" },
+    )
+    expect(r.status).toBe(0)
+    const report = JSON.parse(r.stdout) as Report
+    expect(report.latestObservedSeq).toBe(1000)
+    expect(report.evidenceValid).toBe(false)
+    expect(report.replay).toBe(false)
+    expect(report.deviations.join(" ")).toContain("不是末轮")
+    expect(r.stderr).toContain("--replay")
+  })
+
+  test("--replay 但没给 --end-seq ⇒ exit 2（拒绝静默 no-op）", () => {
+    const db = makeDb({
+      session: { id: "ses_root", tokens_input: 150_000 },
+      turns: ONE_TURN,
+      parts: [{ name: "read", path: "nodes/m1/RESULT.md" }],
+    })
+    const r = spawnSync(
+      "bun",
+      [SCRIPT, "--session", "ses_root", "--start-ctx", "100000", "--replay", "--db", db.filename, "--json"],
+      { encoding: "utf8" },
+    )
+    expect(r.status).toBe(2)
+    expect(r.stderr).toContain("--end-seq")
+  })
+
+  test("--replay ⇒ 允许钉早，JSON replay=true 且证据有效", () => {
+    const db = makeDb({
+      session: { id: "ses_root", tokens_input: 320_634 },
+      turns: [
+        { seq: 484, input: 5_305, cacheRead: 123_964 },
+        { seq: 912, input: 8_457, cacheRead: 177_360 },
+        { seq: 1000, input: 9_000, cacheRead: 200_000 },
+      ],
+      parts: [{ name: "read", path: "nodes/m1/RESULT.md" }],
+    })
+    const r = spawnSync(
+      "bun",
+      [SCRIPT, "--session", "ses_root", "--start-ctx", "129269", "--end-seq", "912", "--replay", "--db", db.filename, "--json"],
+      { encoding: "utf8" },
+    )
+    expect(r.status).toBe(0)
+    const report = JSON.parse(r.stdout) as Report
+    expect(report.replay).toBe(true)
+    expect(report.latestObservedSeq).toBe(1000)
+    expect(report.ctxIncrement).toBe(56_548)
+    expect(report.deviations).toEqual([])
+    expect(report.evidenceValid).toBe(true)
   })
 })

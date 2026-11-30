@@ -91,7 +91,7 @@
 | 运行 | 命令 | 判据口径 | 退出码 | 增量 | 证据效力 |
 |---|---|---|---|---|---|
 | **① 旧载体（口径1，改口径前）** | `--start-tokens 124386`（2026-11-30T08:16:23Z） | `session_v2.tokens_input` 增量 | **`exit = 1`**（口径1 判据 FAIL） | 196,248 | **不作为 V7 判据证据**（口径已被裁决弃用；数值保留在案） |
-| **② 改口径后（判据口径）** | `--start-ctx 129269 --end-seq 912` | 根上下文增长（`input + cache.read`） | **`exit = 0`**（判据 PASS） | **56,548** | ✅ **本报告的 V7 证据**（`deviations = []`、`evidenceValid = true`） |
+| **② 改口径后（判据口径）** | `--start-ctx 129269 --end-seq 912 --replay` | 根上下文增长（`input + cache.read`） | **`exit = 0`**（判据 PASS） | **56,548** | ✅ **本报告的 V7 证据**（`deviations = []`、`evidenceValid = true`） |
 
 - 两次运行的 `deviations` 均为 `[]`、`evidenceValid` 均为 `true`；不可观测四类（DB 不可读 / 查询期失败 / 会话不存在 / `tokens_input = 0` / 零 tool part）**均未触发**。
 - ⚠ **判据结论以运行 ② 为准（PASS，56,548 ≤ 60,000）**；运行 ① 的 `exit 1` 是**被裁决弃用的旧口径**的读数，不是本判据的结论。
@@ -136,11 +136,11 @@
 - **判据口径的复核命令**（口径裁决后载体的现行形态；**这就是 §3.3 的运行 ②**，oracle SHOULD_FIX 5 的收口）：
 
   ```bash
-  bun scripts/plan-root-context-check.ts --session ses_dd4b56be4ffenL01sU3U6ixM41 --start-ctx 129269 --end-seq 912 --json
+  bun scripts/plan-root-context-check.ts --session ses_dd4b56be4ffenL01sU3U6ixM41 --start-ctx 129269 --end-seq 912 --replay --json
   # ⇒ exit 0、ctxIncrement = 56548、ctxStart = 129269、ctxEnd = 185817、contentReads = []、deviations = []
   ```
 
-- ⚠ 载体的终点是**跑载体那一刻**的值 ⇒ **现在重跑会得到更大的增量**（根上下文已继续增长）⇒ 复核时**必须用 `--end-seq 912` 钉住终点**（不钉 ⇒ 终点漂移 ⇒ 增量不可复算）。⚠ `--start-tokens` 现降级为**仅观测**、**单独给 ⇒ exit 2**（用法错：缺 `--start-ctx`）⇒ 复核旧口径那次的读数请看 §3.3 的运行 ①，不要用 `--start-tokens` 重跑。
+- ⚠ 载体的终点是**跑载体那一刻**的值 ⇒ **现在重跑会得到更大的增量**（根上下文已继续增长）⇒ 复核时**必须用 `--end-seq 912` 钉住终点**（不钉 ⇒ 终点漂移 ⇒ 增量不可复算）。⚠ 有更晚的 assistant 消息后，钉 912 **须加 `--replay`**（否则载体记 `deviation`、`evidenceValid = false` —— 这是 v2.91 的止点纪律）。⚠ `--start-tokens` 现降级为**仅观测**、**单独给 ⇒ exit 2**（用法错：缺 `--start-ctx`）⇒ 复核旧口径那次的读数请看 §3.3 的运行 ①，不要用 `--start-tokens` 重跑。
 
 ---
 
@@ -175,7 +175,7 @@
 | ⚠ **口径2 的已知边界**（oracle NIT） | 口径2 是**净上下文大小差** ⇒ 对「窗口内发生自动压缩」**天然不敏感**（压缩后终点变小 ⇒ 增长被低估 ⇒ 偏绿；载体的 `起点 ≥ 终点 ⇒ exit 2` 只能逮「终点小于起点」，逮不到「压缩后仍略大于起点」）⇒ **故并记口径1 观测值（196,248）作兜底**，不单一口径2 |
 | ⚠ **形态缺陷（登记，本批未处理）** | V7 行单格承载判据正文 + 勘误 + 实测 + 对照 + 复算命令 ⇒ 决策/后果/备选不足一半（critic 2026-11-30 SF1）；建议另批把实测数值外移到本报告，V7 行只留判据 + 后果 + 指针 |
 | ⚠ 载体自身的实现缺陷（顺手登记） | `scripts/plan-model-served-check.ts` 的 docstring 写有 `--json`，但 CLI **拒绝**该参数（`未知参数：--json`，exit 2）⇒ 文档与实现漂移 |
-| ⚠ **未落地的 oracle SHOULD_FIX（残留，登记转交）** | oracle 复审（PASS-WITH-NOTES，零 BLOCKER）另给两条载体收口，**本批未落地**（落地途中因 **Token Plan 用量上限耗尽**中断，已回退到「36 例全绿」的已验证版本）：① **`--end-seq` 可把终点钉早而不记 deviation** ⇒ 增量可被做小、绕过上限 ⇒ 应记 deviation（`evidenceValid=false`）或显式标注；② 载体 docstring「起点不可从 DB 回溯」与实测矛盾（起点值确实可由 DB 某轮的 ctx 复算，**不可机判的只是「哪一轮是派发前」**）⇒ 应改表述并把「人工 `--start-ctx` 偏小 ⇒ 偏绿」提升为显式警告。⚠ **设计张力已浮现**：`--end-seq` 若按「非末轮即无效」实现，会**同时阻断历史回放**（根会话已继续增长 ⇒ 任何归档端点都变成「非末轮」）⇒ 落地时需同时定义「回放」的合法形态（例如 `--replay` 显式标注），否则两难。⇒ 建议**另开一批**（builder + 载体单测）处理，并同步已归档 change 之外的口径文档 |
+| ✅ **oracle SHOULD_FIX 已收口（2026-11-30 批 v2.91）** | ① `--end-seq` 钉早 ⇒ 默认记 `deviation`（`evidenceValid = false`）；历史回放须 `--replay`（报告 `replay: true` + `latestObservedSeq`）⇒ 设计张力（非末轮即无效 vs 阻断回放）由**显式回放模式**解决，不再两难。② docstring 已改：「起点值可由 DB 复算，不可机判的只是『哪一轮是派发前』」，并写明「起点偏小 ⇒ 偏绿」。载体单测 **41 例**（含钉早默认红 / `--replay` 绿）。 |
 
 ---
 

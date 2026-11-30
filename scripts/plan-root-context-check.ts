@@ -18,8 +18,11 @@
  * - **上下文大小** = 某一轮 assistant 请求的**真实输入规模** = `tokens.input`（本轮**未命中缓存**的部分）
  *   + `tokens.cache.read`（本轮从供应商 prompt cache 读回的部分）——取自 `session_message` 的**消息级**
  *   token 分解。
- * - **起点** = 人工给的 `--start-ctx`（**唯一**人工输入；起点那一轮的消息**无法从 DB 回溯**）。
+ * - **起点** = 人工给的 `--start-ctx`（**唯一**人工输入）。⚠ 起点**值**可由 DB 某轮 assistant 的
+ *   `input + cache.read` **复算**；不可机判的只是「**哪一轮**是派发前」⇒ 起点仍须人工确认（偏小 ⇒ 偏绿）。
  * - **终点** = 末轮**带 token 观测**的 assistant 消息（可用 `--end-seq` 钉住某一条，便于复算）。
+ *   ⚠ 钉住的端点**不是**末轮 ⇒ 默认记 `deviation`（`evidenceValid = false`，终点可被钉早 ⇒ 增长可被做小）；
+ *   复算历史证据须显式加 `--replay`（报告标 `replay: true`，并记 `latestObservedSeq`）。
  *
  * ⚠ **`session_v2.tokens_input` 的语义 —— 本文件此前写反了（2026-11-30 更正）**：
  * 它 = **Σ 每轮 assistant 未命中缓存的 `input`**（**累计值**），**不是**「当前上下文大小」。
@@ -39,7 +42,7 @@
  *
  * ```bash
  * bun scripts/plan-root-context-check.ts --session <root-id> --start-ctx <n> \
- *   [--start-tokens <n>] [--end-seq <seq>] [--max-increment <n>] [--content-prefix <s>] \
+ *   [--start-tokens <n>] [--end-seq <seq>] [--replay] [--max-increment <n>] [--content-prefix <s>] \
  *   [--db <path>] [--json]
  * ```
  *
@@ -49,6 +52,8 @@
  *   缓存的 `input`）⇒ **不能单独给**（只给它 ⇒ `exit 2`）；与 `--start-ctx` 同给时**只填观测字段**
  *   `tokensInputIncrement`、**不参与判定**，并在 `deviations` 里记一条 ⇒ `evidenceValid = false`。
  * - `--end-seq`：钉住终点 assistant 消息的 `seq`（默认 = 末轮带 token 观测的 assistant）⇒ 便于复算。
+ *   ⚠ 它不是末轮时默认记 `deviation`（防「把终点钉早、把增长做小」）；`--replay` 显式放行（回放历史证据）。
+ * - `--replay`：显式声明「按历史端点回放」⇒ 允许 `--end-seq` 不是末轮（报告 `replay: true`，不改判据结果）。
  * - `--content-prefix`：内容节点的 id 前缀（默认 `n`）⇒ 匹配 `nodes/<prefix><k>/RESULT.md`（`k ≥ 1`）。
  *   合成节点用 `m` ⇒ 不在匹配范围内（V7 只禁内容节点的 RESULT read）。
  * - stdout = **机读 JSON**（报告）；stderr = 人读摘要。
@@ -59,7 +64,7 @@
  * |---|---|
  * | `0` | 两项都 PASS（上下文增长 ≤ 上限 且 无内容节点 RESULT 的 read）。⚠ 若 `deviations` 非空 ⇒ 证据**无效** |
  * | `1` | **判据 FAIL**（增长超限 或 有内容节点 RESULT 的 read）—— 打印是哪一项、差多少 |
- * | `2` | 用法错（缺 `--session` / 缺 `--start-ctx` / **只给 `--start-tokens`** / 非数字 / **`--start-ctx` ≥ 终点上下文大小**：等号 = 拿了终点值当起点 ⇒ 增量 0 ⇒ 假绿；大于 = 记错/记大或端点钉早） |
+ * | `2` | 用法错（缺 `--session` / 缺 `--start-ctx` / **只给 `--start-tokens`** / 非数字 / **`--start-ctx` ≥ 终点上下文大小**：等号 = 拿了终点值当起点 ⇒ 增量 0 ⇒ 假绿；大于 = 记错/记大；端点钉早的情形由 deviations 记，不在此） |
  * | `3` | **不可观测**（DB 不可读 / **查询期失败（表缺失 / 列改名）** / 会话不存在 / 无 assistant 消息 / 终点无 token 观测 / **零 tool part**）—— ⚠ **绝不静默当成全绿** |
  *
  * ⚠ **非 `read` 通道不算判据**：V7 字面只禁 `read`。`bash cat` / `grep` / `execute` 命中内容节点 RESULT
@@ -109,7 +114,8 @@ export interface Report {
   session: SessionRow | null
   /**
    * 判定用的**起点**上下文大小（= `--start-ctx` 入参）。
-   * ⚠ 载体**不从 DB 回溯**起点那一轮的 assistant 消息 ⇒ 起点只能由人给。
+   * ⚠ 起点**值**可由 DB 某轮 assistant 的 `input + cache.read` 复算；不可机判的只是「哪一轮是派发前」
+   * ⇒ 起点仍须人工确认（偏小 ⇒ 增长被低估 ⇒ 偏绿）。
    */
   ctxStart: number | null
   /** 判定用的**终点**上下文大小（终点 assistant 消息的 `input + cache.read`，实测） */
@@ -120,6 +126,10 @@ export interface Report {
   startCtx: number | null
   /** 终点 assistant 消息的 `seq`（null = 未观测到终点） */
   endSeq: number | null
+  /** 该会话**末轮带 token 观测**的 assistant seq（用于核 `--end-seq` 是否钉早） */
+  latestObservedSeq: number | null
+  /** 是否为显式回放（`--replay` 且 `--end-seq` 不是末轮） */
+  replay: boolean
   /** 终点那一轮的原始 token 分解（便于复核 `ctxEnd`） */
   endTokens: { input: number | null; cacheRead: number | null } | null
   maxIncrement: number
@@ -352,6 +362,8 @@ export function blankReport(opts: {
     ctxIncrement: null,
     startCtx: opts.startCtx,
     endSeq: null,
+    latestObservedSeq: null,
+    replay: false,
     endTokens: null,
     maxIncrement: opts.maxIncrement,
     contentPrefix: opts.contentPrefix,
@@ -374,6 +386,8 @@ export function check(db: Database, opts: {
   startTokens: number | null
   /** 钉住终点 assistant 消息的 seq；null = 默认末轮 */
   endSeq: number | null
+  /** 显式回放：允许 `--end-seq` 不是末轮（报告标 `replay: true`） */
+  replay: boolean
   maxIncrement: number
   contentPrefix: string
 }): Report {
@@ -452,13 +466,28 @@ export function check(db: Database, opts: {
   report.endTokens = { input: endTurn.input, cacheRead: endTurn.cacheRead }
   report.ctxEnd = endTurn.ctx
 
+  // ── 止点纪律：`--end-seq` 不是末轮 ⇒ 终点被钉早（增长可被做小）──
+  // 末轮 = **末条带 token 观测**的 assistant（更晚的空 assistant 不改变上下文大小）。
+  const lastObserved = [...turns].reverse().find((t) => t.ctx !== null)
+  report.latestObservedSeq = lastObserved === undefined ? null : lastObserved.seq
+  if (lastObserved !== undefined && endTurn.seq !== lastObserved.seq) {
+    if (opts.replay) {
+      report.replay = true
+    } else {
+      report.deviations.push(
+        `--end-seq ${endTurn.seq} 不是末轮带 token 观测的 assistant（末轮 = seq ${lastObserved.seq}）⇒ 终点被钉早，增长可被做小；复算历史证据请显式加 --replay`,
+      )
+    }
+  }
+  report.evidenceValid = report.deviations.length === 0
+
   // ── 起点（人工输入）──
   report.ctxStart = opts.startCtx
   // ⚠ 必须用 `>=`：等号 = 操作者拿了**终点**的值当起点（事后取起点 / 端点钉错）
   // ⇒ 增长 = 0 ⇒ 会得到假绿 PASS。
   if (report.ctxStart >= report.ctxEnd) {
     report.problems.push(
-      `--start-ctx ${report.ctxStart} ≥ 终点上下文大小 ${report.ctxEnd}（seq=${endTurn.seq}）（起点必须**严格小于**终点：等号 = 拿了终点值当起点 ⇒ 增长 0 ⇒ 假绿；大于 = 记错/记大或端点钉早）`,
+      `--start-ctx ${report.ctxStart} ≥ 终点上下文大小 ${report.ctxEnd}（seq=${endTurn.seq}）（起点必须**严格小于**终点：等号 = 拿了终点值当起点 ⇒ 增长 0 ⇒ 假绿；大于 = 记错/记大；端点钉早的情形由 deviations 记，不在此）`,
     )
     report.exit = 2
     return report
@@ -519,11 +548,12 @@ export function check(db: Database, opts: {
 function usage(msg: string): never {
   process.stderr.write(`${msg}\n`)
   process.stderr.write(
-    "用法：bun scripts/plan-root-context-check.ts --session <root-id> --start-ctx <n> [--start-tokens <n>] [--end-seq <seq>] [--max-increment <n>] [--content-prefix <s>] [--db <path>] [--json]\n" +
+    "用法：bun scripts/plan-root-context-check.ts --session <root-id> --start-ctx <n> [--start-tokens <n>] [--end-seq <seq>] [--replay] [--max-increment <n>] [--content-prefix <s>] [--db <path>] [--json]\n" +
       "  --start-ctx：**起点处**的上下文大小（= 那一轮 assistant 的 `input + cache.read`）—— **唯一**人工输入\n" +
       "  --start-tokens：legacy **仅观测**入参（原口径 = `session_v2.tokens_input` 起点值）⇒ **不能单独给**（exit 2）；与 --start-ctx 同给时只填 `tokensInputIncrement`、不参与判定，并记入 `deviations`\n" +
-      "  --end-seq：钉住终点 assistant 消息的 `seq`（默认 = 末轮带 token 观测的 assistant）⇒ 便于复算\n" +
-      "  退出码：0 两项 PASS / 1 判据 FAIL / 2 用法错（只给 --start-tokens；**起点 ctx ≥ 终点 ctx**：**等号** = 拿了终点值当起点 ⇒ 增长 0 ⇒ 假绿；大于 = 记错/记大或端点钉早）/ 3 不可观测\n" +
+      "  --end-seq：钉住终点 assistant 消息的 `seq`（默认 = 末轮带 token 观测的 assistant）⇒ 便于复算；不是末轮 ⇒ 记 deviation（防钉早）\n" +
+      "  --replay：显式按历史端点回放（允许 --end-seq 不是末轮；报告 replay: true）\n" +
+      "  退出码：0 两项 PASS / 1 判据 FAIL / 2 用法错（只给 --start-tokens；**起点 ctx ≥ 终点 ctx**：**等号** = 拿了终点值当起点 ⇒ 增长 0 ⇒ 假绿；大于 = 记错/记大；端点钉早的情形由 `deviations` 记，不在此）/ 3 不可观测\n" +
       "  ⚠ 起点必须在派发前取（起点偏小 ⇒ 增长被低估 ⇒ 偏绿）\n",
   )
   process.exit(2)
@@ -534,6 +564,7 @@ function main(argv: string[]): void {
   let startCtx: number | null = null
   let startTokens: number | null = null
   let endSeq: number | null = null
+  let replay = false
   let maxIncrement = 60_000
   let contentPrefix = "n"
   let dbPath: string | null = null
@@ -557,6 +588,8 @@ function main(argv: string[]): void {
       const v = argv[++i]
       if (!v || !/^[0-9]+$/.test(v)) usage("--end-seq 需要非负整数")
       endSeq = Number(v)
+    } else if (a === "--replay") {
+      replay = true
     } else if (a === "--max-increment") {
       const v = argv[++i]
       if (!v || !/^[0-9]+$/.test(v)) usage("--max-increment 需要非负整数")
@@ -576,6 +609,7 @@ function main(argv: string[]): void {
     }
   }
 
+  if (replay && endSeq === null) usage("--replay 需要与 --end-seq 同用（显式回放某一历史端点）")
   if (sessionID === null) usage("缺 --session")
   if (startCtx === null) {
     if (startTokens !== null) {
@@ -610,7 +644,7 @@ function main(argv: string[]): void {
   // —— 否则未捕获异常会以非 3 的退出码结束，与「判据 FAIL（exit 1）」撞码。
   let report: Report
   try {
-    report = check(db, { sessionID, startCtx, startTokens, endSeq, maxIncrement, contentPrefix })
+    report = check(db, { sessionID, startCtx, startTokens, endSeq, replay, maxIncrement, contentPrefix })
   } catch (e) {
     report = blankReport({
       startCtx,

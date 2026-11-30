@@ -46,7 +46,7 @@ python3 -c "import json;print([n['id'] for n in json.load(open('<topic>/graph.js
 
 ```bash
 # 2026-11-30 口径勘误后的现行形态（判据口径 = 根上下文增长）
-bun scripts/plan-root-context-check.ts --session <根会话id> --start-ctx <起点处的上下文大小> --end-seq <终点消息seq> --json
+bun scripts/plan-root-context-check.ts --session <根会话id> --start-ctx <起点处的上下文大小> --end-seq <终点消息seq> [--replay] --json
 ```
 
 > ⚠ **2026-11-30 实跑用的是改口径前的形态**：`--start-tokens <起点>`（判据量测 = `session_v2.tokens_input` 增量）⇒ 其字面判定为 **FAIL（196,248）**，其中 **143,205 = 单次 provider prompt-cache 失效重发**（根空闲 13.5 分钟等 n7 ⇒ 缓存过期 ⇒ 整上下文重发，而该轮前后真实 ctx 几乎不变 142,533 → 143,392）。改口径后用 `--start-ctx 129269 --end-seq 912` **复算得 56,548（exit 0）**，与在案值一致。⚠ **`--start-tokens` 现降级为「仅观测」**：单独给 ⇒ **exit 2**（用法错：缺 `--start-ctx`）。
@@ -66,6 +66,7 @@ bun scripts/plan-root-context-check.ts --session <根会话id> --start-ctx <起�
 **判据**：增量 **≤ 60,000**（对照：根自己做 = 114,842）；且根无内容节点 RESULT 的 `read`。
 
 ⚠ **证据有效性 ≠ 判据结果**：若传了非默认的 `--max-increment` / `--content-prefix`，报告里 `deviations` 非空、`evidenceValid = false` ⇒ **不得**作为 V7 证据（stderr 会打醒目标记）。
+⚠ **止点纪律（v2.91）**：`--end-seq` 不是末轮带 token 观测的 assistant ⇒ 默认记 `deviation`、`evidenceValid = false`（防把终点钉早、把增长做小）；**回放历史证据**须显式 `--replay`（报告 `replay: true` + `latestObservedSeq`）。
 
 ⚠ **操作纪律**：载体必须在步骤 4（根只读 `m1/RESULT.md`）之后**立刻**跑，**跑前不得再读任何文件**（含本 runbook / 报告模板 / 统计脚本）—— 否则终点 ctx 已被抬高 ⇒ 增长虚高（偏严）。
 ⚠ **两个口径的时间窗不同步**：`read` 项覆盖**整个会话**，增量只覆盖「起点 → 跑载体时刻」。
