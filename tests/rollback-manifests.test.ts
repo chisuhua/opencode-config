@@ -91,6 +91,53 @@ function sharedAnchorOf(find: string): string | null {
   return null
 }
 
+/**
+ * 锚点覆盖（U13 的可机判形态）：每个**已登记**锚点必须被 **≥2 份**清单的 `find` 首行命中。
+ *
+ * ⚠ 为什么必须单独判：`sharedClaimProblems` 只在「锚点已被命中」的组内比文本 ⇒
+ *   某份清单把锚点行删掉后，该组只剩 1 份（`texts.size === 1`）⇒ **静默不报**；
+ *   若两份都删掉 ⇒ 组直接消失 ⇒ 同样不报。锚点是**外部登记**的 ⇒ 覆盖度本身可机判。
+ * ⚠ 这里只判**已登记锚点 → ≥2 份**（正向）。「未登记的新共享 claim」无法可靠机判：
+ *   按首行分组会把 `/**`、空行等通用首行误报（实测 `lib/delegate-core.ts` 4 条 /
+ *   `tests/config-guards.test.ts` 3 条），故该面仍属 U13 的人工评审面。
+ */
+function anchorCoverageProblems(
+  entries: Array<{ name: string; edits: Array<{ path: string; find: string }> }>,
+  anchors: readonly string[] = SHARED_CLAIM_ANCHORS,
+): string[] {
+  const problems: string[] = []
+  if (anchors.length === 0) {
+    return ["锚点集合为空 ⇒ 共享 claim 判据无覆盖面（删光锚点 = 静默撤判据）"]
+  }
+  const seen = new Set<string>()
+  for (const a of anchors) {
+    if (a.trim() === "") problems.push("锚点不得为空串")
+    if (seen.has(a)) problems.push(`锚点重复登记：${JSON.stringify(a)}`)
+    seen.add(a)
+  }
+  // `sharedAnchorOf` 取**登记顺序里的首个**匹配 ⇒ 前缀关系会让归属取决于登记顺序
+  for (const a of anchors) {
+    for (const b of anchors) {
+      if (a !== b && b.startsWith(a)) {
+        problems.push(`锚点前缀歧义：${JSON.stringify(a)} 是 ${JSON.stringify(b)} 的前缀（归属取决于登记顺序）`)
+      }
+    }
+  }
+  for (const a of anchors) {
+    const names = new Set<string>()
+    for (const { name, edits } of entries) {
+      if (edits.some((e) => e.find.split("\n")[0].startsWith(a))) names.add(name)
+    }
+    if (names.size < 2) {
+      const who = names.size === 0 ? "" : `（${[...names].join(" / ")}）`
+      problems.push(
+        `锚点 ${JSON.stringify(a)} 只被 ${names.size} 份清单命中${who} ⇒ 共享 claim 判据对该锚点已失效（删掉锚点行 = 静默撤判据）`,
+      )
+    }
+  }
+  return problems
+}
+
 /** 共享 claim 分叉问题（空数组 = 一致）。 */
 function sharedClaimProblems(
   entries: Array<{ name: string; edits: Array<{ path: string; find: string }> }>,
@@ -141,6 +188,50 @@ describe.skipIf(IN_DRILL)("回滚清单：在场性 + 可执行性（当前工�
       ).toEqual([])
     })
   }
+
+  test("锚点覆盖：每个已登记锚点必须被 ≥2 份清单命中（防「删锚点行 ⇒ 判据静默消失」）", () => {
+    // U13 的可机判形态：正向覆盖。删掉任一侧的锚点行 ⇒ 该锚点只剩 1 份（或 0 份）⇒ 必红。
+    expect(anchorCoverageProblems(parseAllManifests())).toEqual([])
+  })
+
+  test("判别力：锚点只被 1 份清单命中 ⇒ 必红（删掉另一侧锚点行的形态）", () => {
+    const one = (name: string, find: string) => ({
+      name,
+      edits: [{ path: "prompts/plan.md", find }],
+    })
+    // 正例：两份都命中 ⇒ 覆盖成立（只传被测锚点，避免默认锚点集合里的另一项未覆盖）
+    expect(
+      anchorCoverageProblems([one("a.json", "#### 合成节点\nx"), one("b.json", "#### 合成节点\ny")], ["#### 合成节点"]),
+    ).toEqual([])
+    // 反例：只有 a 命中 ⇒ 覆盖失效（b 的锚点行被删的形态）
+    const problems = anchorCoverageProblems(
+      [one("a.json", "#### 合成节点\nx"), one("b.json", "普通文本\n")],
+      ["#### 合成节点"],
+    )
+    expect(problems.length).toBeGreaterThan(0)
+    expect(problems.join("\n")).toContain("只被 1 份清单命中")
+  })
+
+  test("判别力：锚点被 0 份命中 / 空集合 / 重复 / 前缀歧义 ⇒ 必红", () => {
+    const one = (name: string, find: string) => ({
+      name,
+      edits: [{ path: "prompts/plan.md", find }],
+    })
+    expect(anchorCoverageProblems([one("a.json", "#### 合成节点\nx")], ["#### 合成节点"]).length).toBe(1)
+    expect(anchorCoverageProblems([one("a.json", "x\n")], [])).toEqual([
+      "锚点集合为空 ⇒ 共享 claim 判据无覆盖面（删光锚点 = 静默撤判据）",
+    ])
+    const dup = anchorCoverageProblems(
+      [one("a.json", "#### 合成节点\nx"), one("b.json", "#### 合成节点\ny")],
+      ["#### 合成节点", "#### 合成节点"],
+    )
+    expect(dup.join("\n")).toContain("重复登记")
+    const prefix = anchorCoverageProblems(
+      [one("a.json", "#### 合成节点\nx"), one("b.json", "#### 合成节点扩展\ny")],
+      ["#### 合成节点", "#### 合成节点扩展"],
+    )
+    expect(prefix.join("\n")).toContain("前缀歧义")
+  })
 
   test("共享 claim：已登记锚点下的 find 必须逐字相等（防静默分叉）", () => {
     // ⚠ 为什么需要它：drill 对 `find` 的唯一约束是「在当前内容里出现**恰好 1 次**」
@@ -258,7 +349,7 @@ const FIND_SHAPE_BASELINE: Record<string, { sep: number; pipe: number; maxLen: n
   "plan-delegate.json": { sep: 1, pipe: 1, maxLen: 4849 },
   "plan-topics.json": { sep: 1, pipe: 1, maxLen: 5229 },
   "role-class-write-set.json": { sep: 3, pipe: 3, maxLen: 8844 },
-  "rollback-manifest-enforcement.json": { sep: 0, pipe: 1, maxLen: 500 },
+  "rollback-manifest-enforcement.json": { sep: 0, pipe: 1, maxLen: 752 },
 }
 
 /** 未登记清单适用的全局硬上限。 */

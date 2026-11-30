@@ -31,7 +31,7 @@ bun test tests/delegate-tool.test.ts   # 假 ctx 端到端
 | `plan-topics-dag.test.ts` | **L1 语义 e2e**（真文件 + 真 git fixture）：5 级链·fan-out·fan-in·菱形·4 层跨层 DAG·森林·120 节点长链·800 级深栈 / 交付物门控 / 动态改图（增删节点、改 deps、改 BRIEF）/ 调度并发（重复派发·锁·scope-check 并行假阳性·baseline 漂移）/ 收敛信号 / `--phase dispatch\|final` 契约。带「钉住」字样的用例断言的是**已登记缺陷**的现状 |
 | `plan-topics-lifecycle.test.ts` | **生命周期语义**（ADR D9 取消 / D10 在飞与 fence / D11 收敛）：V16–V36 —— 取消派生与豁免·`cancelled_dep_active` 不变量·claim 互斥·close/reap·`stale_inputs` 逐成分指名·`inputs_reviewed` 豁免·图结构投影哈希（溯源）·`converged` + 七桶明细·dispatch 口径下的刻意不一致（`ok=true ∧ converged=false`） |
 | `rollback-drill.test.ts` | **回滚清单**的纯逻辑层 + CLI 退出码 + 判别力负向（少删一件 / `find` 漂移 / 路径写法差异 / 顺序语义 / `replace` 按字面落盘 / `find` 按字面匹配 / dry-run 与 apply 同判据） |
-| `rollback-manifests.test.ts` | **清单漂移守卫**（零成本）：每份清单的 schema / `mechanism`↔文件名 / `adr` 存在 / `verify` 非空 / `planDrill` 可执行 |
+| `rollback-manifests.test.ts` | **清单漂移守卫**（零成本）：每份清单的 schema / `mechanism`↔文件名 / `adr` 存在 / `verify` 非空 / `planDrill` 可执行；**共享 claim 一致性**（已登记锚点下逐字相等）+ **锚点覆盖**（每个登记锚点须被 ≥2 份清单命中，防删锚点行后判据静默消失） |
 | `rollback-registry.test.ts` | **机制登记表**一致性守卫（M1–M9 / V1–V16）：ADR 全集双向相等、清单集合与 `active`∪`proving` 双向、指针闭集、豁免闭集、债指针逐机制 + 全状态卫生、清单形态防空壳、`last_drill` 时效（内容哈希） |
 | `record-discipline.test.ts`（+ `verify_record_discipline.sh`） | **记录纪律 7 条判据**（C1 判据可机判 / C2 勾选要有证据 / C3 勘误要自足 / C4 过期段要标注 / C5 活文档指针不悬空 / C6 commit 级归因要带命令 / C7 门槛已到要带取数指针）；带 `--selftest` 判别力自测（每条必须能报出反例、且不误报正例）。保鲜期 `RECORD_EPOCH=2026-11-19` |
 | `real-repo-git-budget.test.ts` | **元守卫**：触真实仓历史的 git 只能经 `tests/helpers/real-repo-git.ts`（R 形态 `cwd` 指向仓根 ⇒ 只允许在 helper 内；**缺 `cwd` ⇒ 红**）；清单项静态计数与用例超时下限（`{ timeout }` < 20s ⇒ 红）；helper 的两层预算与「超时不得被吞」的结构判据。规则文本见 `docs/test-authoring.md` §9 |
