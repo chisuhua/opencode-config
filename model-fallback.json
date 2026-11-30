@@ -21,18 +21,18 @@
       { "providerID": "opencode-go", "id": "deepseek-v4.1-flash" }
     ],
     "oracle": [
-      { "providerID": "minimax-cn", "id": "MiniMax-M3.1-Flash" },
       { "providerID": "commandcode", "id": "deepseek/deepseek-v4.1-flash" },
+      { "providerID": "minimax-cn", "id": "MiniMax-M3.1-Flash" },
       { "providerID": "opencode-go", "id": "deepseek-v4.1-flash" }
     ],
     "metis": [
-      { "providerID": "minimax-cn", "id": "MiniMax-M3.1-Flash" },
       { "providerID": "commandcode", "id": "deepseek/deepseek-v4.1-flash" },
+      { "providerID": "minimax-cn", "id": "MiniMax-M3.1-Flash" },
       { "providerID": "opencode-go", "id": "deepseek-v4.1-flash" }
     ],
     "critic": [
-      { "providerID": "minimax-cn", "id": "MiniMax-M3.1-Flash" },
       { "providerID": "commandcode", "id": "deepseek/deepseek-v4.1-flash" },
+      { "providerID": "minimax-cn", "id": "MiniMax-M3.1-Flash" },
       { "providerID": "opencode-go", "id": "deepseek-v4.1-flash" }
     ]
   },
