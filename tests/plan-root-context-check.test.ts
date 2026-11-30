@@ -1,7 +1,11 @@
 /**
  * plan-root-context-check.ts —— V7 判据载体的单测
  *
- * 全部用**临时 SQLite**（不依赖真实 opencode.db）；只建脚本实际查询的两张表。
+ * 全部用**临时 SQLite**（不依赖真实 opencode.db）；只建脚本实际查询的三张表
+ * （`session_v2` / `session_message` / `session_part`）。
+ *
+ * 判据口径（2026-11-30 用户裁决后）= **根上下文增长**（终点轮 assistant 的 `input + cache.read`
+ * 减起点处的上下文大小）≤ 60,000；且根无 `nodes/n<k>/RESULT.md` 的 read。
  */
 import { afterAll, describe, expect, test } from "bun:test"
 import { Database } from "bun:sqlite"
@@ -13,6 +17,7 @@ import {
   check,
   contentResultPattern,
   judge,
+  parseAssistantTurn,
   parseToolCall,
   type Report,
 } from "../scripts/plan-root-context-check.ts"
@@ -32,14 +37,42 @@ afterAll(() => {
 
 // ── fixtures ──────────────────────────────────────────────────────────────────
 
+interface TurnSpec {
+  seq: number
+  input?: number | null
+  cacheRead?: number | null
+  /** 该 assistant 消息**没有** `tokens` 段（无 token 观测） */
+  noTokens?: boolean
+}
+
+function turnData(spec: TurnSpec): string {
+  if (spec.noTokens === true) return JSON.stringify({ type: "assistant", content: [] })
+  return JSON.stringify({
+    type: "assistant",
+    tokens: {
+      input: spec.input ?? 0,
+      output: 10,
+      reasoning: 0,
+      cache: { read: spec.cacheRead ?? 0, write: 0 },
+    },
+  })
+}
+
 function makeDb(opts: {
   session?: { id: string; title?: string; tokens_input: number; tokens_output?: number } | null
+  /** assistant 消息（带 token 分解） */
+  turns?: TurnSpec[]
+  /** 其它类型的消息（`type` ≠ assistant；只用于「--end-seq 指向非 assistant」这类用例） */
+  messages?: Array<{ seq: number; type: string }>
   parts?: Array<{ name: string; path?: string; input?: Record<string, unknown> } | string>
 }): Database {
   const d = mkdtempSync(path.join(tmpdir(), "root-ctx-"))
   dirs.push(d)
   const db = new Database(path.join(d, "t.db"))
   db.run("CREATE TABLE session_v2 (id TEXT PRIMARY KEY, title TEXT, tokens_input INTEGER, tokens_output INTEGER)")
+  db.run(
+    "CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, time_updated INTEGER, data TEXT)",
+  )
   db.run("CREATE TABLE session_part (session_id TEXT, type TEXT, data TEXT)")
   if (opts.session) {
     db.run("INSERT INTO session_v2 (id, title, tokens_input, tokens_output) VALUES (?, ?, ?, ?)", [
@@ -48,6 +81,18 @@ function makeDb(opts: {
       opts.session.tokens_input,
       opts.session.tokens_output ?? 0,
     ])
+  }
+  for (const t of opts.turns ?? []) {
+    db.run(
+      "INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES (?, ?, 'assistant', ?, 0, 0, ?)",
+      [`msg_${t.seq}`, opts.session?.id ?? "ses_x", t.seq, turnData(t)],
+    )
+  }
+  for (const m of opts.messages ?? []) {
+    db.run(
+      "INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES (?, ?, ?, ?, 0, 0, '{}')",
+      [`msg_${m.seq}`, opts.session?.id ?? "ses_x", m.type, m.seq],
+    )
   }
   for (const p of opts.parts ?? []) {
     const data =
@@ -63,11 +108,29 @@ function makeDb(opts: {
   return db
 }
 
-const base = { sessionID: "ses_root", startTokens: 100_000, maxIncrement: 60_000, contentPrefix: "n" }
+/** 起点 ctx = 100,000；终点 ctx = 150,000 ⇒ 增长 50,000（≤ 60,000 ⇒ PASS） */
+const base: {
+  sessionID: string
+  startCtx: number
+  startTokens: number | null
+  endSeq: number | null
+  maxIncrement: number
+  contentPrefix: string
+} = {
+  sessionID: "ses_root",
+  startCtx: 100_000,
+  startTokens: null,
+  endSeq: null,
+  maxIncrement: 60_000,
+  contentPrefix: "n",
+}
 
 function run(db: Database, over: Partial<typeof base> = {}): Report {
   return check(db, { ...base, ...over })
 }
+
+/** 端点 ctx = 150,000 的一轮 assistant（配合 base.startCtx = 100,000 ⇒ 增长 50,000） */
+const ONE_TURN: TurnSpec[] = [{ seq: 10, input: 0, cacheRead: 150_000 }]
 
 // ── 纯函数 ────────────────────────────────────────────────────────────────────
 
@@ -86,7 +149,6 @@ describe("contentResultPattern", () => {
     expect(re.test("nodes/m1/RESULT.md")).toBe(false)
     expect(re.test("nodes/n1/BRIEF.md")).toBe(false)
     expect(re.test("nodes/n1/RESULT.md.bak")).toBe(false)
-    expect(re.test("nodes/n1/RESULT.md"))!==null // keep ts happy
   })
 
   test("prefix 可自定义，且正则元字符被转义", () => {
@@ -111,11 +173,37 @@ describe("parseToolCall", () => {
   })
 })
 
+describe("parseAssistantTurn", () => {
+  test("上下文大小 = input + cache.read（input 单独不是上下文大小）", () => {
+    const t = parseAssistantTurn(
+      7,
+      JSON.stringify({ type: "assistant", tokens: { input: 1_603, cache: { read: 97_152, write: 0 } } }),
+    )
+    expect(t).toEqual({ seq: 7, input: 1_603, cacheRead: 97_152, ctx: 98_755 })
+  })
+
+  test("无 `tokens` 段 ⇒ ctx = null（无 token 观测，不可作终点）", () => {
+    const t = parseAssistantTurn(9, JSON.stringify({ type: "assistant", content: [] }))
+    expect(t).toEqual({ seq: 9, input: null, cacheRead: null, ctx: null })
+  })
+
+  test("坏 JSON ⇒ null", () => {
+    expect(parseAssistantTurn(3, "{not json")).toBeNull()
+  })
+
+  test("无 cache 段 ⇒ ctx = input；只有 cache.read ⇒ ctx = cache.read", () => {
+    const a = parseAssistantTurn(1, JSON.stringify({ type: "assistant", tokens: { input: 500 } }))
+    expect(a?.ctx).toBe(500)
+    const b = parseAssistantTurn(2, JSON.stringify({ type: "assistant", tokens: { cache: { read: 900 } } }))
+    expect(b?.ctx).toBe(900)
+  })
+})
+
 describe("judge", () => {
   test("两项都过 ⇒ 空", () => {
     expect(judge(50_000, 60_000, [])).toEqual([])
   })
-  test("增量超限 ⇒ 一条失败（含超出量）", () => {
+  test("增长超限 ⇒ 一条失败（含超出量）", () => {
     const f = judge(70_000, 60_000, [])
     expect(f.length).toBe(1)
     expect(f[0]).toContain("超 10000")
@@ -133,9 +221,10 @@ describe("judge", () => {
 // ── 端到端（临时 DB）─────────────────────────────────────────────────────────
 
 describe("check（端到端）", () => {
-  test("PASS：增量 50k 且只读 m1 / BRIEF", () => {
+  test("PASS：上下文增长 50k 且只读 m1 / BRIEF", () => {
     const db = makeDb({
       session: { id: "ses_root", title: "v7 根", tokens_input: 150_000 },
+      turns: ONE_TURN,
       parts: [
         { name: "read", path: ".rddf/plan-topics/t/nodes/m1/RESULT.md" },
         { name: "read", path: ".rddf/plan-topics/t/nodes/n1/BRIEF.md" },
@@ -145,25 +234,30 @@ describe("check（端到端）", () => {
     const r = run(db)
     expect(r.exit).toBe(0)
     expect(r.ok).toBe(true)
-    expect(r.increment).toBe(50_000)
+    expect(r.ctxIncrement).toBe(50_000)
+    expect(r.ctxStart).toBe(100_000)
+    expect(r.ctxEnd).toBe(150_000)
     expect(r.contentReads).toEqual([])
     expect(r.otherReads.length).toBe(3)
   })
 
-  test("FAIL：增量超限", () => {
+  test("FAIL：上下文增长超限", () => {
     const db = makeDb({
       session: { id: "ses_root", tokens_input: 180_000 },
+      turns: [{ seq: 10, input: 0, cacheRead: 180_000 }],
       parts: [{ name: "read", path: "nodes/m1/RESULT.md" }],
     })
     const r = run(db)
     expect(r.exit).toBe(1)
     expect(r.ok).toBe(false)
     expect(r.problems.join(" ")).toContain("80000")
+    expect(r.problems.join(" ")).toContain("超 20000")
   })
 
   test("FAIL：读了内容节点 RESULT（多位数也命中）", () => {
     const db = makeDb({
       session: { id: "ses_root", tokens_input: 120_000 },
+      turns: ONE_TURN,
       parts: [
         { name: "read", path: "nodes/n3/RESULT.md" },
         { name: "read", path: "nodes/n10/RESULT.md" },
@@ -177,6 +271,7 @@ describe("check（端到端）", () => {
   test("非 read 通道（glob / grep / bash cat）只作佐证，不参与判定", () => {
     const db = makeDb({
       session: { id: "ses_root", tokens_input: 110_000 },
+      turns: ONE_TURN,
       parts: [
         { name: "glob", path: "nodes/n2/RESULT.md" },
         { name: "grep", input: { path: "nodes/", pattern: "nodes/n4/RESULT.md" } },
@@ -193,36 +288,55 @@ describe("check（端到端）", () => {
   test("m* 的 RESULT 不计入", () => {
     const db = makeDb({
       session: { id: "ses_root", tokens_input: 110_000 },
+      turns: ONE_TURN,
       parts: [{ name: "read", path: "nodes/m1/RESULT.md" }],
     })
     expect(run(db).exit).toBe(0)
   })
 
   test("会话不存在 ⇒ exit 3", () => {
-    const db = makeDb({ session: null })
+    const db = makeDb({ session: null, turns: ONE_TURN })
     const r = run(db)
     expect(r.exit).toBe(3)
     expect(r.problems.join(" ")).toContain("会话不存在")
   })
 
-  test("tokens_input = 0 ⇒ exit 3（无观测）", () => {
-    const db = makeDb({ session: { id: "ses_root", tokens_input: 0 } })
-    expect(run(db).exit).toBe(3)
+  test("0 条 assistant 消息 ⇒ exit 3（上下文大小无观测）", () => {
+    const db = makeDb({ session: { id: "ses_root", tokens_input: 150_000 }, turns: [] })
+    const r = run(db)
+    expect(r.exit).toBe(3)
+    expect(r.problems.join(" ")).toContain("0 条 assistant 消息")
   })
 
-  test("start > tokens_input ⇒ exit 2（用法错）", () => {
-    const db = makeDb({ session: { id: "ses_root", tokens_input: 120_000 } })
-    const r = run(db, { startTokens: 200_000 })
-    expect(r.exit).toBe(2)
+  test("assistant 消息都无 token 观测 ⇒ exit 3（终点无观测）", () => {
+    const db = makeDb({
+      session: { id: "ses_root", tokens_input: 150_000 },
+      turns: [{ seq: 10, noTokens: true }],
+    })
+    const r = run(db)
+    expect(r.exit).toBe(3)
+    expect(r.problems.join(" ")).toContain("终点")
   })
 
-  test("B1：start === tokens_input ⇒ exit 2（拿当前值当起点 = 假绿方向）", () => {
-    // 忘了在派发前记快照、事后直接拿当前值当起点 ⇒ 增量 0 ⇒ 若不拦会是 PASS
+  test("起点 ctx > 终点 ctx ⇒ exit 2（用法错）", () => {
     const db = makeDb({
       session: { id: "ses_root", tokens_input: 120_000 },
+      turns: ONE_TURN,
       parts: [{ name: "read", path: "nodes/m1/RESULT.md" }],
     })
-    const r = run(db, { startTokens: 120_000 })
+    const r = run(db, { startCtx: 200_000 })
+    expect(r.exit).toBe(2)
+    expect(r.problems.join(" ")).toContain("严格小于")
+  })
+
+  test("起点 ctx === 终点 ctx ⇒ exit 2（拿终点值当起点 = 假绿方向）", () => {
+    // 忘了在派发前记快照、事后直接拿**终点**的值当起点 ⇒ 增长 0 ⇒ 若不拦会是 PASS
+    const db = makeDb({
+      session: { id: "ses_root", tokens_input: 120_000 },
+      turns: ONE_TURN,
+      parts: [{ name: "read", path: "nodes/m1/RESULT.md" }],
+    })
+    const r = run(db, { startCtx: 150_000 })
     expect(r.exit).toBe(2)
     expect(r.problems.join(" ")).toContain("严格小于")
   })
@@ -230,6 +344,7 @@ describe("check（端到端）", () => {
   test("坏 JSON part ⇒ 记 problem，但判定照常", () => {
     const db = makeDb({
       session: { id: "ses_root", tokens_input: 110_000 },
+      turns: ONE_TURN,
       parts: ["{not json", JSON.stringify({ type: "tool", name: "read", state: { input: { path: "nodes/n1/RESULT.md" } } })],
     })
     const r = run(db)
@@ -238,16 +353,17 @@ describe("check（端到端）", () => {
   })
 
   test("零 tool part ⇒ exit 3（read 项无观测；空集为真 ≠ 已观测）", () => {
-    const db = makeDb({ session: { id: "ses_root", tokens_input: 130_000 }, parts: [] })
+    const db = makeDb({ session: { id: "ses_root", tokens_input: 130_000 }, turns: ONE_TURN, parts: [] })
     const r = run(db)
     expect(r.exit).toBe(3)
-    expect(r.increment).toBe(30_000) // 增量仍算出，但 read 项无观测 ⇒ 不判 PASS
+    expect(r.ctxIncrement).toBe(50_000) // 增长仍算出，但 read 项无观测 ⇒ 不判 PASS
     expect(r.problems.join(" ")).toContain("无观测")
   })
 
   test("自定义 contentPrefix 生效", () => {
     const db = makeDb({
       session: { id: "ses_root", tokens_input: 110_000 },
+      turns: ONE_TURN,
       parts: [{ name: "read", path: "nodes/c2/RESULT.md" }],
     })
     expect(run(db, { contentPrefix: "c" }).exit).toBe(1)
@@ -259,11 +375,11 @@ describe("check（端到端）", () => {
     dirs.push(d)
     const dbPath = path.join(d, "t.db")
     const db = new Database(dbPath)
-    // 只建 session_v2，**不建** session_part ⇒ 查询期抛错
+    // 只建 session_v2，**不建** session_message / session_part ⇒ 查询期抛错
     db.run("CREATE TABLE session_v2 (id TEXT PRIMARY KEY, title TEXT, tokens_input INTEGER, tokens_output INTEGER)")
     db.run("INSERT INTO session_v2 VALUES ('ses_root', 'x', 110000, 0)")
     db.close()
-    const r = spawnSync("bun", [SCRIPT, "--session", "ses_root", "--start-tokens", "0", "--db", dbPath, "--json"], {
+    const r = spawnSync("bun", [SCRIPT, "--session", "ses_root", "--start-ctx", "0", "--db", dbPath, "--json"], {
       encoding: "utf8",
     })
     expect(r.status).toBe(3)
@@ -274,6 +390,7 @@ describe("check（端到端）", () => {
   test("M4：--max-increment 偏离 60,000 ⇒ deviations 非空（不改 exit）", () => {
     const db = makeDb({
       session: { id: "ses_root", tokens_input: 110_000 },
+      turns: ONE_TURN,
       parts: [{ name: "read", path: "nodes/m1/RESULT.md" }],
     })
     const r = run(db, { maxIncrement: 999_999_999 })
@@ -281,5 +398,146 @@ describe("check（端到端）", () => {
     expect(r.deviations.length).toBe(1)
     expect(r.deviations[0]).toContain("不得作为 V7 证据")
     expect(r.evidenceValid).toBe(false) // 但证据无效（与 ok 正交）
+  })
+
+  // ── 新口径专用（2026-11-30）──────────────────────────────────────────────
+
+  test("cache-miss 轮（整上下文重发）不计入上下文增长", () => {
+    // 复刻实测现场：根空闲 13.5 分钟等 worker ⇒ 供应商 prompt cache 过期
+    // ⇒ 下一轮**整个上下文被重发**（input=143,205 / cache.read=187）
+    // ⇒ 而真实上下文大小几乎不变（142,298 → 143,392 → 144,214）
+    const db = makeDb({
+      session: { id: "ses_root", title: "v7 根", tokens_input: 300_000 },
+      turns: [
+        { seq: 10, input: 445, cacheRead: 141_853 }, // ctx = 142,298
+        { seq: 20, input: 143_205, cacheRead: 187 }, // cache-miss 轮：ctx = 143,392（重发，非新增）
+        { seq: 30, input: 823, cacheRead: 143_391 }, // 缓存重建：ctx = 144,214
+      ],
+      parts: [{ name: "read", path: "nodes/m1/RESULT.md" }],
+    })
+    const r = run(db, { startCtx: 142_298 })
+    expect(r.exit).toBe(0)
+    expect(r.ctxEnd).toBe(144_214)
+    // ⚠ 关键：143,205 的重发**不计入**增长（否则旧口径会系统性误判 FAIL）
+    expect(r.ctxIncrement).toBe(1_916)
+    expect(r.ctxIncrement!).toBeLessThan(2_000)
+  })
+
+  test("--end-seq 钉住终点 ⇒ 可复算指定终点（默认取末轮）", () => {
+    const db = makeDb({
+      session: { id: "ses_root", tokens_input: 320_634 },
+      turns: [
+        { seq: 484, input: 5_305, cacheRead: 123_964 }, // ctx = 129,269（起点）
+        { seq: 912, input: 8_457, cacheRead: 177_360 }, // ctx = 185,817（终点）
+        { seq: 1000, input: 9_000, cacheRead: 200_000 }, // ctx = 209,000（更晚的一轮）
+      ],
+      parts: [{ name: "read", path: "nodes/m1/RESULT.md" }],
+    })
+    // 默认终点 = 末轮带 token 观测的 assistant
+    expect(run(db, { startCtx: 129_269 }).ctxEnd).toBe(209_000)
+    // 钉住 seq=912 ⇒ 复算得同一个数
+    const r = run(db, { startCtx: 129_269, endSeq: 912 })
+    expect(r.exit).toBe(0)
+    expect(r.endSeq).toBe(912)
+    expect(r.ctxEnd).toBe(185_817)
+    expect(r.ctxIncrement).toBe(56_548)
+    expect(r.endTokens).toEqual({ input: 8_457, cacheRead: 177_360 })
+  })
+
+  test("--end-seq 指向不存在的 seq ⇒ exit 3（终点无观测）", () => {
+    const db = makeDb({
+      session: { id: "ses_root", tokens_input: 150_000 },
+      turns: ONE_TURN,
+      parts: [{ name: "read", path: "nodes/m1/RESULT.md" }],
+    })
+    const r = run(db, { endSeq: 999 })
+    expect(r.exit).toBe(3)
+    expect(r.problems.join(" ")).toContain("没有这条消息")
+  })
+
+  test("--end-seq 指向非 assistant 消息 ⇒ exit 3", () => {
+    const db = makeDb({
+      session: { id: "ses_root", tokens_input: 150_000 },
+      turns: ONE_TURN,
+      messages: [{ seq: 20, type: "user" }],
+      parts: [{ name: "read", path: "nodes/m1/RESULT.md" }],
+    })
+    const r = run(db, { endSeq: 20 })
+    expect(r.exit).toBe(3)
+    expect(r.problems.join(" ")).toContain("不是 assistant")
+  })
+
+  test("legacy --start-tokens 只填观测字段、不参与判定，并记入 deviations", () => {
+    const db = makeDb({
+      session: { id: "ses_root", tokens_input: 320_634 },
+      turns: ONE_TURN,
+      parts: [{ name: "read", path: "nodes/m1/RESULT.md" }],
+    })
+    const r = run(db, { startTokens: 124_386 })
+    expect(r.exit).toBe(0)
+    // 判定量仍 = 上下文增长（与 legacy 无关）
+    expect(r.ctxIncrement).toBe(50_000)
+    // legacy 观测值 = tokens_input 增量
+    expect(r.tokensInputIncrement).toBe(320_634 - 124_386)
+    // 但它进了 deviations ⇒ 证据无效
+    expect(r.deviations.length).toBe(1)
+    expect(r.deviations[0]).toContain("不参与判定")
+    expect(r.evidenceValid).toBe(false)
+  })
+
+  test("未给 --start-tokens ⇒ tokensInputIncrement = null（口径1 不可得）", () => {
+    const db = makeDb({
+      session: { id: "ses_root", tokens_input: 320_634 },
+      turns: ONE_TURN,
+      parts: [{ name: "read", path: "nodes/m1/RESULT.md" }],
+    })
+    const r = run(db)
+    expect(r.exit).toBe(0)
+    expect(r.tokensInputIncrement).toBeNull()
+    expect(r.deviations).toEqual([])
+    expect(r.evidenceValid).toBe(true)
+  })
+})
+
+// ── CLI（端到端，含退出码）───────────────────────────────────────────────────
+
+describe("CLI", () => {
+  test("只给 --start-tokens（不给 --start-ctx）⇒ exit 2（用法错）", () => {
+    const db = makeDb({
+      session: { id: "ses_root", tokens_input: 150_000 },
+      turns: ONE_TURN,
+      parts: [{ name: "read", path: "nodes/m1/RESULT.md" }],
+    })
+    const r = spawnSync("bun", [SCRIPT, "--session", "ses_root", "--start-tokens", "100000", "--db", db.filename, "--json"], {
+      encoding: "utf8",
+    })
+    expect(r.status).toBe(2)
+    expect(r.stderr).toContain("--start-ctx")
+  })
+
+  test("--start-ctx + --end-seq ⇒ exit 0 且 JSON 含判定量", () => {
+    const db = makeDb({
+      session: { id: "ses_root", tokens_input: 320_634 },
+      turns: [
+        { seq: 484, input: 5_305, cacheRead: 123_964 },
+        { seq: 912, input: 8_457, cacheRead: 177_360 },
+      ],
+      parts: [{ name: "read", path: "nodes/m1/RESULT.md" }],
+    })
+    const r = spawnSync(
+      "bun",
+      [SCRIPT, "--session", "ses_root", "--start-ctx", "129269", "--end-seq", "912", "--db", db.filename, "--json"],
+      { encoding: "utf8" },
+    )
+    expect(r.status).toBe(0)
+    const report = JSON.parse(r.stdout) as Report
+    expect(report.ctxIncrement).toBe(56_548)
+    expect(report.ctxStart).toBe(129_269)
+    expect(report.ctxEnd).toBe(185_817)
+    expect(report.endSeq).toBe(912)
+    expect(report.startCtx).toBe(129_269)
+    expect(report.contentReads).toEqual([])
+    expect(report.evidenceValid).toBe(true)
+    expect(report.problems).toEqual([])
   })
 })

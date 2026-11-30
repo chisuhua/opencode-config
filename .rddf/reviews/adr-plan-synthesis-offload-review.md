@@ -249,3 +249,31 @@ critic 第 3 轮判 V11b「待语义确认」；此项按 ADR 的 B1 步骤 0 �
 **结论**：**该字段反映实际服务模型** ⇒ provider 层由「不可机判」降为「可机判」，判据 = V11b（待 B1 实现载体）。已回填 ADR 的 V11b 状态、「已知不可机判清单」provider 行与实施记录。
 
 **仍未做**：V4/V5 的判据规格 —— 属 openspec change 的 `design.md` 内容，**须待立项后落**，不塞进 ADR 正文（避免违反「正文 ≤ 250 行 / 决策不自长」）。
+
+## 8. 第 4 批（2026-11-30）—— V7 判据口径变更（oracle + critic）
+
+### 8.1 变更内容
+
+V7 判据由「根 `session_v2.tokens_input` 增量 ≤ 60,000」改为「根**上下文增长**（终点轮 assistant 的 `input + cache.read` − 起点处上下文大小）增量 ≤ 60,000」；原口径降级为**观测项**（+196,248 保留在案）。载体 `scripts/plan-root-context-check.ts` 改口径（`--start-ctx` / `--end-seq`），实测 `ctxIncrement = 56,548`、`contentReads = []`。
+
+### 8.2 oracle（2026-11-30）：PASS-WITH-NOTES / 零 BLOCKER
+
+认可口径变更成立；5 条 SHOULD_FIX。**2 条未落地**（落地途中 Token Plan 配额耗尽，已回退到「36 例全绿」版本）：① `--end-seq` 可钉早而不记 `deviation`；② docstring「起点不可从 DB 回溯」与实测矛盾。已登记为残留（证据报告 §8 + ADR V7 行「三条已知边界」）。
+
+### 8.3 critic（2026-11-30，arch 档）：APPROVE_WITH_CONDITIONS / `mergeable: yes` / 零 BLOCKER
+
+四类 BLOCKER 逐条不成立（无冲突 / 有取舍与回退 / 无二义 / 非伪决策）。6 条 SHOULD_FIX + 2 NIT，处置：
+
+| # | finding | 处置 |
+|---|---|---|
+| SF1 | V7 行单格承载过多 ⇒ 决策/后果/备选不足一半 | **登记未处理**（形态缺陷，另批把实测数值外移到证据报告） |
+| SF2 | 真源缺三条已知边界（样本量 = 1 / 自动压缩盲区 / `--end-seq` 钉早） | **已补进 V7 行**（「三条已知边界」） |
+| SF3 | 「落地状态限定」随提交变假 | **已改写**为「现行口径随本批提交，提交后按 HEAD 可复跑」 |
+| SF4 | 对 runbook 的残留描述过时 | **已改**为「§1/§6 已切新口径」 |
+| SF5 | 报告 77%/73% 分母与两臂表述 | **已就地改**（标分母；两臂分别写） |
+| SF6 | 归档验证来源未登记 | **已补**报告 §7「验证来源」行（未过 rdd-verifier，architect 独立复算） |
+| NIT1 | CHANGELOG 闸门段与实际不符 | **已改**为最终态（1452 pass / 纪律 OK / 指针已同步 / 提交后重跑 drill） |
+| NIT2 | runbook §0.5 的 186,193 与 185,817 | **已标**口径（会话最新末轮 vs 判据止点 seq=912） |
+
+**预算**：ADR 级 oracle 1 轮 + critic 1 轮（本批）。零 BLOCKER ⇒ 不触发复审。
+

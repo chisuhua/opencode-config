@@ -1,0 +1,288 @@
+{
+  "version": 1,
+  "topic": "v7-root-ctx",
+  "nodes": [
+    {
+      "id": "n1",
+      "title": "现有派发通道盘点",
+      "deps": [],
+      "owner": "child",
+      "status": "pending",
+      "progress": "todo",
+      "attempts": [
+        {
+          "agent": "plan-worker",
+          "started_at": "2026-11-30T07:21:38.579Z",
+          "precheck": {
+            "at": "2026-11-30T07:21:38.579Z",
+            "exit": 0,
+            "graph_rev": "944fc62926051435fec60ad1782bc9ed8024a7025d45b1661daeaec2c42ad751"
+          },
+          "input": {
+            "brief_sha256": "eb841da3582ec927cd932559eb1b146c57ea59cb3b754d02d8b5f996869ae7ce",
+            "deps": [],
+            "deliverables": [
+              "nodes/n1/RESULT.md"
+            ]
+          },
+          "finished_at": "2026-11-30T07:32:42.543Z"
+        }
+      ],
+      "deliverables": [
+        "nodes/n1/RESULT.md"
+      ]
+    },
+    {
+      "id": "n2",
+      "title": "写隔离方案选型",
+      "deps": [],
+      "owner": "child",
+      "status": "pending",
+      "progress": "todo",
+      "attempts": [
+        {
+          "agent": "plan-worker",
+          "started_at": "2026-11-30T07:21:38.694Z",
+          "precheck": {
+            "at": "2026-11-30T07:21:38.694Z",
+            "exit": 0,
+            "graph_rev": "944fc62926051435fec60ad1782bc9ed8024a7025d45b1661daeaec2c42ad751"
+          },
+          "input": {
+            "brief_sha256": "1a1d402a449f8e56874f3c1985ca418f00bf4a5068a4c11cb525dd47fb05d440",
+            "deps": [],
+            "deliverables": [
+              "nodes/n2/RESULT.md"
+            ]
+          },
+          "finished_at": "2026-11-30T07:28:39.151Z"
+        }
+      ],
+      "deliverables": [
+        "nodes/n2/RESULT.md"
+      ]
+    },
+    {
+      "id": "n3",
+      "title": "合并与冲突语义",
+      "deps": [
+        "n2"
+      ],
+      "owner": "child",
+      "status": "pending",
+      "progress": "todo",
+      "attempts": [
+        {
+          "agent": "plan-worker",
+          "started_at": "2026-11-30T07:28:48.635Z",
+          "precheck": {
+            "at": "2026-11-30T07:28:48.635Z",
+            "exit": 0,
+            "graph_rev": "944fc62926051435fec60ad1782bc9ed8024a7025d45b1661daeaec2c42ad751"
+          },
+          "input": {
+            "brief_sha256": "dcf735598dc4d8314818cddd6a9b82978212d7ce0640b7a3a31f62776be37e96",
+            "deps": [
+              "n2"
+            ],
+            "deliverables": [
+              "nodes/n3/RESULT.md"
+            ]
+          },
+          "finished_at": "2026-11-30T07:43:51.598Z"
+        }
+      ],
+      "deliverables": [
+        "nodes/n3/RESULT.md"
+      ]
+    },
+    {
+      "id": "n4",
+      "title": "判据面设计",
+      "deps": [
+        "n2",
+        "n3"
+      ],
+      "owner": "child",
+      "status": "pending",
+      "progress": "todo",
+      "attempts": [
+        {
+          "agent": "plan-worker",
+          "started_at": "2026-11-30T07:43:51.689Z",
+          "precheck": {
+            "at": "2026-11-30T07:43:51.689Z",
+            "exit": 0,
+            "graph_rev": "944fc62926051435fec60ad1782bc9ed8024a7025d45b1661daeaec2c42ad751"
+          },
+          "input": {
+            "brief_sha256": "5a94bf606f9225e50fe35633c9f43826e6e471316fac74c6de41b404bb0661d3",
+            "deps": [
+              "n2",
+              "n3"
+            ],
+            "deliverables": [
+              "nodes/n4/RESULT.md"
+            ]
+          },
+          "finished_at": "2026-11-30T07:52:21.500Z"
+        }
+      ],
+      "deliverables": [
+        "nodes/n4/RESULT.md"
+      ]
+    },
+    {
+      "id": "n5",
+      "title": "与 delegate 全局单槽的关系",
+      "deps": [
+        "n1",
+        "n2"
+      ],
+      "owner": "child",
+      "status": "pending",
+      "progress": "todo",
+      "attempts": [
+        {
+          "agent": "plan-worker",
+          "started_at": "2026-11-30T07:32:42.630Z",
+          "precheck": {
+            "at": "2026-11-30T07:32:42.630Z",
+            "exit": 0,
+            "graph_rev": "944fc62926051435fec60ad1782bc9ed8024a7025d45b1661daeaec2c42ad751"
+          },
+          "input": {
+            "brief_sha256": "aaef27ad92116630e7eae2349cf339b7ea5047d95bd3dd6e25d1a8cc479c16cb",
+            "deps": [
+              "n1",
+              "n2"
+            ],
+            "deliverables": [
+              "nodes/n5/RESULT.md"
+            ]
+          },
+          "finished_at": "2026-11-30T07:43:51.508Z"
+        }
+      ],
+      "deliverables": [
+        "nodes/n5/RESULT.md"
+      ]
+    },
+    {
+      "id": "n6",
+      "title": "与 rdd-builder P2 worktree 模式的关系",
+      "deps": [
+        "n1"
+      ],
+      "owner": "child",
+      "status": "pending",
+      "progress": "todo",
+      "attempts": [
+        {
+          "agent": "plan-worker",
+          "started_at": "2026-11-30T07:32:42.730Z",
+          "precheck": {
+            "at": "2026-11-30T07:32:42.730Z",
+            "exit": 0,
+            "graph_rev": "944fc62926051435fec60ad1782bc9ed8024a7025d45b1661daeaec2c42ad751"
+          },
+          "input": {
+            "brief_sha256": "b17729d0fe8efffab93e671611fa1ae45713c6d725dfaba73a415ebbf957e657",
+            "deps": [
+              "n1"
+            ],
+            "deliverables": [
+              "nodes/n6/RESULT.md"
+            ]
+          },
+          "finished_at": "2026-11-30T07:43:29.375Z"
+        }
+      ],
+      "deliverables": [
+        "nodes/n6/RESULT.md"
+      ]
+    },
+    {
+      "id": "n7",
+      "title": "失败模式与回滚可达性",
+      "deps": [
+        "n3",
+        "n4"
+      ],
+      "owner": "child",
+      "status": "pending",
+      "progress": "todo",
+      "attempts": [
+        {
+          "agent": "plan-worker",
+          "started_at": "2026-11-30T07:52:21.602Z",
+          "precheck": {
+            "at": "2026-11-30T07:52:21.602Z",
+            "exit": 0,
+            "graph_rev": "944fc62926051435fec60ad1782bc9ed8024a7025d45b1661daeaec2c42ad751"
+          },
+          "input": {
+            "brief_sha256": "fd7c97721ed1395f40d2e193e61696138446bd562ebaf35def8a505d0319f5d7",
+            "deps": [
+              "n3",
+              "n4"
+            ],
+            "deliverables": [
+              "nodes/n7/RESULT.md"
+            ]
+          },
+          "finished_at": "2026-11-30T08:06:29.026Z"
+        }
+      ],
+      "deliverables": [
+        "nodes/n7/RESULT.md"
+      ]
+    },
+    {
+      "id": "m1",
+      "title": "合成稿",
+      "deps": [
+        "n1",
+        "n2",
+        "n3",
+        "n4",
+        "n5",
+        "n6",
+        "n7"
+      ],
+      "owner": "child",
+      "status": "pending",
+      "progress": "todo",
+      "attempts": [
+        {
+          "agent": "plan-worker",
+          "started_at": "2026-11-30T08:08:06.946Z",
+          "precheck": {
+            "at": "2026-11-30T08:08:06.946Z",
+            "exit": 0,
+            "graph_rev": "5a38937788fa052b48fa3bc3de223fdea976cddf710197822fb7b2a671a03a81"
+          },
+          "input": {
+            "brief_sha256": "ad253a2c53823a0af1fea657f5498c9d29d0c6c5456a9011c744377a4f1c4c8c",
+            "deps": [
+              "n1",
+              "n2",
+              "n3",
+              "n4",
+              "n5",
+              "n6",
+              "n7"
+            ],
+            "deliverables": [
+              "nodes/m1/RESULT.md"
+            ]
+          },
+          "finished_at": "2026-11-30T08:12:24.501Z"
+        }
+      ],
+      "deliverables": [
+        "nodes/m1/RESULT.md"
+      ]
+    }
+  ]
+}

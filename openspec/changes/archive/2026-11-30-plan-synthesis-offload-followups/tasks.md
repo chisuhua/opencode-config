@@ -15,16 +15,18 @@
 ## 2. V7 —— 根上下文的降幅实测（AC2）
 
 - [x] **落载体**（2026-11-29）：`scripts/plan-root-context-check.ts`（自包含；四值退出码 `0/1/2/3`；`--start-tokens` = 派发前快照）+ `tests/plan-root-context-check.test.ts`（22 例）⇒ 量测与复核**可复算**；按 B1 先例纳入 `plan-synthesis-offload.json` 的 `delete[]`、registry 的 `watch[]`。⚠ **载体落地 ≠ 实测通过**（见下条）。
-- [ ] **起新根会话**（不得复用主 change 的实施会话），按 **ADR 的 V7 判据口径**重跑：**7 个内容节点（`nodes/n[1-7]`）+ 1 个合成节点（`m1`）** —— 与判据**同构**。⚠ 口径归属说明：主 change 的转移项字面写的是「8 内容 + 1 合成」（**与判据不同构**）⇒ **以 ADR 判据为准**；归档记录不回改，故在此显式登记。⚠ 若实跑用 8 个内容节点 ⇒ **不得判 PASS**（判据枚举是 `n[1-7]`）⇒ 须先由 architect 改判据。
-- [ ] 观测两项：① 根 `tokens_input` 增量（≤ 60,000 为 PASS）；② 根是否 read 过 `nodes/n[1-7]/RESULT.md`（应为**无**）—— **用载体一条命令出结论**：`bun scripts/plan-root-context-check.ts --session <根id> --start-tokens <派发前快照> --json`（起点必须在派发前记；忘了见 runbook 的近似口径）。⚠ 排除探针自身量测段的开销，并在记录里写明排除了哪些段。
-- [ ] 落实测记录到 `.rddf/reviews/plan-synthesis-offload-v7-root-context.md`（口径 / 排除段 / 两项观测值 / 与主 change 的口径对照）。
-- [ ] 结论回填 ADR 的 V7 行（只回填状态与证据指针，**不改判据**）。
+  - [x] **载体改口径（2026-11-30 用户裁决后）**：判据量测从「`session_v2.tokens_input` 增量」改为「**根上下文增长**」= (终点轮 assistant 的 `input + cache.read`) − (起点处上下文大小)；入参 `--start-ctx`（**唯一**人工输入）+ `--end-seq`（钉住终点，便于复算）；`--start-tokens` 降为 **legacy 仅观测**（单独给 ⇒ `exit 2`；与 `--start-ctx` 同给 ⇒ 只填 `tokensInputIncrement`、不参与判定、并记入 `deviations`）；⚠ **docstring 勘误**：`session_v2.tokens_input` = **Σ 每轮 assistant 未命中缓存的 `input`（累计值）**，**不是**上下文大小 ⇒ 原措辞已更正；⚠ **cache-miss 教训已留痕**：cache-miss 轮（整上下文重发）**不计入**上下文增长。测试 `tests/plan-root-context-check.test.ts` 同步改写（**36 例**，含 cache-miss / 只给 `--start-tokens` ⇒ exit 2 / `--end-seq` 复算三例）。
+- [x] **起新根会话**（不得复用主 change 的实施会话），按 **ADR 的 V7 判据口径**重跑：**7 个内容节点（`nodes/n[1-7]`）+ 1 个合成节点（`m1`）** —— 与判据**同构**。⚠ 口径归属说明：主 change 的转移项字面写的是「8 内容 + 1 合成」（**与判据不同构**）⇒ **以 ADR 判据为准**；归档记录不回改，故在此显式登记。⚠ 若实跑用 8 个内容节点 ⇒ **不得判 PASS**（判据枚举是 `n[1-7]`）⇒ 须先由 architect 改判据。**2026-11-30 已完成**：全新根会话 `ses_dd4b56be4ffenL01sU3U6ixM41`、topic `.rddf/plan-topics/v7-root-ctx/`、节点 `n1 n2 n3 n4 n5 n6 n7 m1`（7 内容 + 1 合成 ⇒ **不触发**「不得判 PASS」条款）。
+- [x] 观测两项：① 根**上下文增长**（≤ 60,000 为 PASS；⚠ 2026-11-30 口径裁决：判据量测 = 末轮 assistant 的 `input + cache.read` 减起点 ctx；原口径 `tokens_input` 增量降级为**观测项**）；② 根是否 read 过 `nodes/n[1-7]/RESULT.md`（应为**无**）—— **用载体一条命令出结论**：`bun scripts/plan-root-context-check.ts --session ses_dd4b56be4ffenL01sU3U6ixM41 --start-ctx 129269 --end-seq 912 --json` ⇒ **exit 0**、`ctxIncrement = 56,548`（起点 ctx 129,269 / 终点 ctx 185,817 @ seq=912）；`contentReads = 0` ⇒ read 项 PASS。⚠ 排除探针自身量测段的开销，并在记录里写明排除了哪些段（**证据报告 §5**）。
+- [x] 落实测记录到 `.rddf/reviews/plan-synthesis-offload-v7-root-context.md`（口径 / 排除段 / 两项观测值 / 与主 change 的口径对照）。**2026-11-30 已完成**（该文件为**只读证据**，本批不改）。
+- [x] 结论回填 ADR 的 V7 行（只回填状态与证据指针，**不改判据**）。**2026-11-30 已由 architect 批完成**（V7 行 ⇒ ✅ + 口径勘误 + 证据指针）。
 
 ## 3. 收口
 
 - [x] ADR 的 **V11b 行**状态回填（证据指针指向本 change 的产物）—— **2026-11-29 已完成**：V11b 行 ⇒「✅ 判据载体已落地」；`:178` 的状态概括段同步（**V11b 单独给证据指针**，避免与 V1–V3/V6/V8/V10 的 `build-worker-design` 证据混为一谈）；`:213` 的「已知不可机判清单」provider 行同步（「已可机判」）⇒ 三处一致。
-- [ ] ADR 的 **V7 行**状态回填 —— ⏳ **待 §2 的新根会话实测完成后**再回填。
+- [x] ADR 的 **V7 行**状态回填 —— **2026-11-30 已由 architect 批完成**（V7 行 ⇒ ✅「已实测（判据口径 = 根上下文增长 ⇒ PASS）」+ 口径勘误 + 证据指针 `.rddf/reviews/plan-synthesis-offload-v7-root-context.md`；`:180` 概括段与 `:252` 未闭合项同步）。
 - [x] 闸门（2026-11-29 复跑）：`bun test tests/` **1413 pass / 1 skip / 0 fail**（1414 tests / **44** files）；`bash scripts/check-upstream-anchors.sh` **31/31**（无 FAIL / 无 SKIP）；`bun scripts/rollback-registry.ts` **PASS**（census **15 active / 1 proving** / 0 unmanifested / 3 exempt —— `proving` = 本批清单改动的**刻意过渡态**，drill PASS 后回填转回 `active`）。
+- [x] 闸门（2026-11-30 本批：载体改口径 + AC2 回填 + 归档）：`bun test tests/plan-root-context-check.test.ts` **36 pass / 0 fail**；`bun test tests/` **1451 pass / 1 skip / 1 fail**（1453 tests / 45 files）—— ⚠ 唯一 fail = `tests/record-discipline.test.ts`（记录纪律）：**本批之前已红 4 处**（C3，全在本批**改动面之外**：`docs/adr/ADR-plan-synthesis-offload.md:196` 与 `.rddf/reviews/plan-synthesis-offload-v7-root-context.md:149` 的「勘误缺少权威源 / 原文位置」）；**本批按验收判据归档后共 9 处** —— 新增 **5 处 C5「归档后未同步指针」**（`docs/adr/ADR-plan-synthesis-offload.md:11`/`:201`/`:252` 与 `.rddf/improvements/plan-synthesis-offload.md:9`/`:55` 仍只给非归档路径）⇒ 按仓内既有形状应由**文档属主**补「原路径 + archive 路径括注」；⚠ 本批**不得**改 `docs/adr/**`（验收判据 7）与 `.rddf/improvements/**`（不在 scope）⇒ 留待 architect / planner 同步。`bash scripts/check-upstream-anchors.sh` **31/31 OK**；`bun scripts/rollback-registry.ts` **PASS**（census **16 active / 0 proving** / 0 unmanifested / 3 exempt ⇒ 本批**未改**任何回滚清单；载体与测试仍在 `plan-synthesis-offload.json` 的 `delete[]` 里、**非字节 pin** ⇒ 改动不触发清单变更、无需重跑 drill）。
 
 ## 1b. V11b 的**实测**（2026-11-29，AC1 的落地证据）
 

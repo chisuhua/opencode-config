@@ -6,7 +6,7 @@
 
 > 5 段草稿（Why / What Changes / Acceptance / Capabilities / Impact）。planner 产出。
 > 决策依据：`docs/adr/ADR-plan-synthesis-offload.md`（**Proposed**，D1–D7；oracle 3 轮 + critic 3 轮，第 3 轮 **APPROVE_WITH_CONDITIONS / `mergeable: yes` / 无 BLOCKER**）
-> 关联 change：`openspec/changes/archive/2026-11-29-plan-synthesis-offload/`（2026-11-29 归档）；转交项 `openspec/changes/plan-synthesis-offload-followups/`
+> 关联 change：`openspec/changes/archive/2026-11-29-plan-synthesis-offload/`（2026-11-29 归档）；转交项 `openspec/changes/plan-synthesis-offload-followups/`（**已于 2026-11-30 归档 ⇒ 现址 `openspec/changes/archive/2026-11-30-plan-synthesis-offload-followups/`**）
 > ⚠ **本路径未启用 `rdd-planner` / `add-improve`**：`rdd-planner` 前置（`.rddf/state/.arch-handoff.json`）不存在；`add-improve` 的 HARD-GATE 形态与本仓 5 段排版不兼容（本仓先例见 `.rddf/roadmap/test-debt-e2e-followup.md` §6 说明）⇒ 走**内置流程**。
 
 ## Why
@@ -52,7 +52,7 @@
 
 判据真源 = **ADR 的 `## Verification` 章（V1–V11b）**；**本节只留指针**（AC 表已降级为指针，见下），不复制判据正文。
 
-> ⚠ **状态真源 = 归档 proposal 的 AC 表**（`openspec/changes/archive/2026-11-29-plan-synthesis-offload/proposal.md` 的 `## 验收标准`）；本草稿**不再复制 AC 表**（第三份副本会静默陈旧 —— 2026-11-29 复审实测：本文件此前仍有 9 行「⬜ B1」的陈旧状态）。转交项见 `openspec/changes/plan-synthesis-offload-followups/`（AC1 = V11b、AC2 = V7）。
+> ⚠ **状态真源 = 归档 proposal 的 AC 表**（`openspec/changes/archive/2026-11-29-plan-synthesis-offload/proposal.md` 的 `## 验收标准`）；本草稿**不再复制 AC 表**（第三份副本会静默陈旧 —— 2026-11-29 复审实测：本文件此前仍有 9 行「⬜ B1」的陈旧状态）。转交项见 `openspec/changes/plan-synthesis-offload-followups/`（AC1 = V11b、AC2 = V7；**已于 2026-11-30 归档 ⇒ 现址 `openspec/changes/archive/2026-11-30-plan-synthesis-offload-followups/`**）。
 
 **附加 AC（判据追踪缺口，critic 第 3 轮 SF③）**：
 
