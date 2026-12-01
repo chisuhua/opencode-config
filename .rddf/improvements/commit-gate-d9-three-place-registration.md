@@ -1,4 +1,6 @@
 ---
+状态: "✅ **已完成并归档**（2026-11-18 归档）"
+优先级: P2
 revision_count: 1
 last_feedback_id: null
 last_feedback_at: null

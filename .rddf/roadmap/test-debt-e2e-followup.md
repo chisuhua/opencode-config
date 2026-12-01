@@ -26,7 +26,7 @@
 | **A2** 改进池机读化 | ✅ 完成 | `6550a00`；pending **12 → 8**（7 真待办 + 1 部分闭合） |
 | **A3** 去 `skipIf` | ✅ 完成 | `cb91be2`；两条取材路径都断言 `FAIL=0` + 兜底 `PASS=64` |
 | **A4** V25 并发子句 | ✅ 完成 | `cb91be2`；barrier 编排，连跑 10 次全绿 |
-| **A6** 增量守卫 | ✅ 完成 | `cb91be2`；22 份祖父名单冻结 + 双向变红演练 |
+| **A6** 增量守卫 | ✅ 完成 | `cb91be2`；22 份祖父名单冻结 + 双向变红演练。⚠ **2026-12-01：22 份存量全部补齐 `状态:`/`优先级:` ⇒ 祖父名单已清空**（「名单外缺字段即红」现覆盖**全集**；「名单只减不增」**不是**机械不变量 ⇒ 详见 `docs/guard-authoring.md` §9.3 + `docs/CHANGELOG.md` v2.95） |
 | **A5** ADR 闭合标注 | ✅ 完成 | `9e57463`；oracle 判 APPROVE，审查记录 `.rddf/reviews/adr-plan-multi-session-collaboration-review-residue-closure.md` |
 | **Q5** 历史加注横幅 | ✅ 完成 | `6550a00`；目标文件实测在 `improvements/`（oracle 判错已订正 `acaac11`） |
 | **B1 零模型层（3 例）** | ✅ 已落（L1） | e2e `28669e6`；**CI 已能真跑**（`0ec0084` 加了完整克隆 + bun） |

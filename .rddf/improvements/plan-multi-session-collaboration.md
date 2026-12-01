@@ -1,3 +1,7 @@
+---
+状态: "✅ **已完成并归档**（2026-11-20 归档）"
+优先级: P2
+---
 > **2026-11-25（D5 修订）之后**，plan 会话状态为 `.rddf/state/plan-sessions/` **目录**形态；本文其余处按当时路径记述，其中 **AC7 / AC9 / AC13 为历史验收判据**（不回改）。
 
 # improvement: plan-multi-session-collaboration

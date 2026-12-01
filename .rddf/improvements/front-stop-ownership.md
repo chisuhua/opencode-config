@@ -1,3 +1,7 @@
+---
+状态: "✅ **已完成并归档**（2026-11-11 归档）"
+优先级: P2
+---
 # front-stop-ownership — 槽位释放的授权模型（代号条件化 + 跨实例 tripwire）
 
 > 5 段草稿（Why / What Changes / Acceptance / Capabilities / Impact）。planner 产出。

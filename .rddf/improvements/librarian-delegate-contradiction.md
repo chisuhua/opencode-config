@@ -1,3 +1,7 @@
+---
+状态: "✅ **已完成并归档**（2026-11-23 归档）"
+优先级: P1
+---
 # improvement: librarian-delegate-contradiction
 
 > 5 段草稿（Why / What Changes / Acceptance / Capabilities / Impact）。planner 产出。

@@ -1,3 +1,7 @@
+---
+状态: "✅ **已完成并归档**（2026-11-24 归档）"
+优先级: P1
+---
 # improvement: rollback-manifest-find-narrowing
 
 > 5 段草稿（Why / What Changes / Acceptance / Capabilities / Impact）。planner 产出。

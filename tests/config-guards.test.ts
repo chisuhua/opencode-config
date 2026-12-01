@@ -4984,37 +4984,40 @@ describe("治理面清单配置化（ADR-governance-paths-ownership V1–V7）",
 //   ② front-matter 行数 + 散文状态行必须仍落在 AC20 的 15 行关闭判定窗口内
 //      （否则该文件日后被关闭时 AC20 判它「未关闭」而扫正文旧 token ⇒ A6 绿、AC20 红）。
 //
+// ⚠ **祖父名单已清空（2026-12-01）**：A6 落地时冻结的 22 份存量已**全部**补上
+//   `状态:`（终态标记的日期取自各自归档目录名 ⇒ 不臆造）+ `优先级:`，按本守卫设计的
+//   合规路径（补字段 ⇒ 才能移出名单）逐条移出 ⇒ 名单现为空。
+//   **空名单不是「放弃约束」**：约束由 `newOffenders` 对**全集**承担（每份 .md 都必须
+//   带这两个字段）。⚠ **但「名单只减不增」不是机械不变量** —— `stale` / `absent` 只在
+//   名单**非空**时有判别力 ⇒ **加名 + 该文件不补字段 ⇒ 豁免面静默重开，无机械断言挡着**
+//   ⇒ 详见 `GRANDFATHERED` 注释。
+//   ⚠ 「已批准·待实施」/「已立项」这类**非终态**旧值不算终态 ⇒ 只能按归档事实改写。
+//
 // 变红演练（手工，一次性）：在 `.rddf/improvements/` 新建一份不含 `状态:` 的 .md
 // ⇒ ① 红并指名该文件；删掉即复绿。
 // ─────────────────────────────────────────────────────────────────────────────
 describe("A6：改进池 front-matter 增量守卫", () => {
   const IMPROVEMENTS_DIR = path.join(import.meta.dir, "..", ".rddf", "improvements")
 
-  /** 祖父名单 = A2（2026-11-25）落地后 `grep -L '^状态:'` 的实测清单。只减不增。 */
-  const GRANDFATHERED: readonly string[] = [
-    "adr-d5-async-completion-wording",
-    "backend-handoff-role-class",
-    "canonical-root-normalization",
-    "commit-gate-d9-three-place-registration",
-    "commit-gate-force-push-heredoc",
-    "config-guards-ac10-timeout-flake",
-    "cross-repo-workspace-check",
-    "delegated-verifier-evidence-gap",
-    "front-async-resume-guard",
-    "front-cancel-release",
-    "front-knowledge-capability",
-    "front-multi-backend",
-    "front-stop-confirmation",
-    "front-stop-ownership",
-    "governance-paths-config-migration",
-    "librarian-delegate-contradiction",
-    "plan-multi-session-collaboration",
-    "real-repo-git-budget-guard",
-    "resume-precheck-guidance",
-    "role-exemptions-guard-archive-resilience",
-    "rollback-manifest-find-narrowing",
-    "subagent-contract-critic-enforce",
-  ]
+  /**
+   * 祖父名单 = A2（2026-11-25）落地后 `grep -L '^状态:'` 的实测清单。只减不增。
+   *
+   * ⚠ **2026-12-01：22 份存量全部补齐 `状态:` / `优先级:` ⇒ 名单清空。**
+   *   当前（名单为空）真正承担约束的是 `newOffenders` —— 它的覆盖集 = **全集**。
+   *
+   * ⚠ **「名单只减不增」不是机械不变量**：下面两条断言只在**名单非空**时才有判别力 ——
+   *   `stale`（名单内 **且**已补 `状态:` ⇒ 红）、`absent`（名单内 **且**文件不存在 ⇒ 红）。
+   *   ⇒ **把某个名字加回名单、且该文件不补 `状态:` ⇒ 两条断言都不红**，`newOffenders`
+   *   又因 `frozen.has(f)` 跳过它 ⇒ **字段豁免面被静默重开**。这条路径**没有机械断言挡着**，
+   *   只能靠「改本文件须走 oracle → critic 治理面审查 + diff 可见性」兜住。
+   *   ⇒ **不得把「只减不增」当作已机判的事实引用**（2026-12-01 oracle 审查订正）。
+   *   **后续更彻底的做法 = 直接删掉整块 grandfather 机制**（`newOffenders` 直接对
+   *   `allFiles()` 全量校验 ⇒ 两条死断言与「加名重开豁免」这条无断言路径一并消失，
+   *   **不需要新增任何断言**）；次选 = 新增 `expect(GRANDFATHERED).toEqual([])`
+   *   （把「只减不增」钉成机械判据）。两者**都属新增断言 / 判据形态变更** ⇒ 须**另立
+   *   治理面变更**，本批**未做**（本批只改名单数据 + 注释，断言表达式一字未动）。
+   */
+  const GRANDFATHERED: readonly string[] = []
 
   const allFiles = (): string[] =>
     readdirSync(IMPROVEMENTS_DIR)

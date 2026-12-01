@@ -1,3 +1,7 @@
+---
+状态: "✅ **已完成并归档**（2026-11-11 归档）"
+优先级: P2
+---
 # front-cancel-release — `cancel` 的释放判据：与 `suspend` 同源 + 显式 `force` 出口
 
 > 5 段草稿（Why / What Changes / Acceptance / Capabilities / Impact）。planner 产出。

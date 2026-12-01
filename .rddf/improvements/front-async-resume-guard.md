@@ -1,3 +1,7 @@
+---
+状态: "✅ **已完成并归档**（2026-11-10 归档）"
+优先级: P2
+---
 # improvement: front-async-resume-guard
 
 **实施状态**：已立项 → `openspec/changes/archive/2026-11-10-front-async-resume-guard/`（2026-11-10，planner 起草 proposal，**AC1–AC14**）。

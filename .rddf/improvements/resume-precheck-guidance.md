@@ -1,3 +1,7 @@
+---
+状态: "✅ **已完成并归档**（2026-11-13 归档）"
+优先级: P2
+---
 # resume-precheck-guidance — 交回后的收尾三问（plan / front 侧，写进 prompt 不落代码）
 
 > 5 段草稿（Why / What Changes / Acceptance / Capabilities / Impact）。planner 产出。

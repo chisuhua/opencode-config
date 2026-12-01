@@ -1,3 +1,7 @@
+---
+状态: "✅ **已完成并归档**（2026-11-14 归档）"
+优先级: P2
+---
 # adr-d5-async-completion-wording — ADR D5「完成通知」措辞与工具契约不一致
 
 > 5 段草稿（Why / What Changes / Acceptance / Capabilities / Impact）。planner 产出。

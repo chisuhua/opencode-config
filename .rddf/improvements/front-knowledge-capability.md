@@ -1,3 +1,7 @@
+---
+状态: "✅ **已完成并归档**（2026-11-10 归档）"
+优先级: P2
+---
 # improvement: front-knowledge-capability
 
 ## Why

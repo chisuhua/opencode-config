@@ -1,3 +1,7 @@
+---
+状态: "✅ **已完成并归档**（2026-11-19 归档） · 复评段移交 subagent-contract-critic-reeval"
+优先级: P2
+---
 # subagent-contract-critic-enforce — subagent 输入契约的灰度观察与推广决策
 
 > 5 段草稿（Why / What Changes / Acceptance / Capabilities / Impact）。planner 产出。

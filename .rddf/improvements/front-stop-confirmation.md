@@ -1,3 +1,7 @@
+---
+状态: "✅ **已完成并归档**（2026-11-10 归档）"
+优先级: P2
+---
 # improvement: front-stop-confirmation
 
 **实施状态**：已立项 → `openspec/changes/archive/2026-11-10-front-stop-confirmation/`（2026-11-10，planner 起草 proposal，**AC1–AC18**；AC1–AC9 沿用 ADR Verification S1–S11）。
