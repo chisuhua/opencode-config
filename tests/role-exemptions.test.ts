@@ -1,10 +1,10 @@
 /**
- * 免宣称六项 —— **AC23**（ADR-role-aware-permissions D5；门控 V13）
+ * 免宣称八项 —— **AC23**（ADR-role-aware-permissions D5；门控 V13）
  *
  * ⚠ **本文件头即「测试注释」那一处登记**（AC23 要求 AC + 测试注释 + 主题文档**三处**）。
  *   删掉本文件里的任一项 ⇒ 下面的守卫判红（判别力自证见末尾的突变用例）。
  *
- * **六项（D5①–D5⑥）—— 门控「防事故，不防绕过」**：
+ * **八项（D5①–D5⑧）—— 门控「防事故，不防绕过」**：
  *   - **D5①** `shell` 写盘（`sed -i` / `tee` / `>` / `cp`）**不在**门控内。
  *   - **D5②** shell 层 **pattern 盲区**（`git -c … commit` / `GIT_AUTHOR_NAME=x git commit`）—— 已由
  *     `docs/adr/ADR-commit-verification-gate.md` D5 **部分闭合**（限顶层命令串的 `git commit` 子命令识别）；
@@ -17,6 +17,17 @@
  *     ⚠ **2026-11-23 订正**：原文含「未 `service restart`」—— 本机自源码构建版起，插件源码变更
  *     **热加载**（上游 `supervisor` 订阅 + 100ms 防抖）⇒ 不再需要重启；改坏的后果是「上一次成功
  *     加载的版本继续跑」（旧判定），门控**不缺席**。见 `ADR-role-aware-permissions` D5⑥。
+ *   - **D5⑦** **Code Mode 的 `Bun.file` / `Bun.write` 与 `path` 全局不在门控内**（门控面只有 `edit` / `write`）
+ *     ⇒ Code Mode 里写盘**绕过**写门与租约围栏。⚠ 2026-11-30 实测：被拦下的 `edit` 改走 Code Mode 的
+ *     Bun 文件 API 完成写盘 ⇒ **一次被拦的动作最终以不受门控的方式落地**。
+ *   - **D5⑧** **`patch` 工具不在门控内** —— 入参**只有** `patchText`（上游
+ *     `packages/core/src/tool/plugin/patch.ts`）⇒ 门控**拿不到路径** ⇒ 同样绕过本 ADR 的写门与租约围栏。
+ *     ⚠ 这是**本 ADR 的范围选择**（从 `patchText` 自解析路径与宿主格式耦合、不可靠），**不是能力上限**；
+ *     宿主侧另有 `permission: "edit"` 与逐 hunk 路径解析 —— 受保护的是**宿主的 permission 层**，不是本 ADR 的门控。
+ *
+ * ⚠ **AC 面是「并集」**：①–⑥ 在**已归档** change `role-aware-permissions` 的 proposal.md 里（归档 proposal
+ *   **不可回改**）⇒ ⑦⑧ 只能登在**新 change** 的 proposal.md 里（`## 免宣称八项（AC23 的登记面）`）
+ *   ⇒ 守卫按「多标题 + 文本并集」收集两面（D9 十七项的同款做法）。
  */
 import { describe, expect, test } from "bun:test"
 import {
@@ -36,12 +47,18 @@ const ROOT = path.resolve(import.meta.dir, "..")
 const SELF = path.join(import.meta.dir, "role-exemptions.test.ts")
 const MAD = path.join(ROOT, "docs", "MULTI-AGENT-DESIGN.md")
 
-/** 六项的稳定标识（**三处都用同一标识** ⇒ 机械可查）。 */
-const SIX = ["D5①", "D5②", "D5③", "D5④", "D5⑤", "D5⑥"] as const
+/** 八项的稳定标识（**三处都用同一标识** ⇒ 机械可查）。 */
+const EIGHT = ["D5①", "D5②", "D5③", "D5④", "D5⑤", "D5⑥", "D5⑦", "D5⑧"] as const
 
 /** AC23 的 AC 面：change 名 + 小节**行首标题**（`role-aware-permissions/proposal.md`）。 */
 const AC_NAME = "role-aware-permissions"
 const AC_HEADING = "## 免宣称六项（AC23 的登记面）"
+/**
+ * **新增项（⑦⑧）面**的行首标题 —— 归档 proposal 不可回改 ⇒ 新项只能登在**新 change** 里。
+ * ⚠ 该面**只允许写新增两项**：若它写出前六项的标识符，并集（文本拼接）会「顶满」缺项检查
+ *   ⇒ 六项面缺失也判绿（假绿）⇒ 由 `AC8` 用例守卫。
+ */
+const EXTRA_HEADING = "## 免宣称八项（AC23 的登记面）"
 /** 缺载体时指引读者去这儿（决策真源）。 */
 const ADR_REF = "docs/adr/ADR-role-aware-permissions.md"
 /** 归档目录名：本仓归档一律 `YYYY-MM-DD-<change>`（18/18 历史归档均为此形态）。
@@ -127,7 +144,30 @@ function acFaceFailures(face: AcFace, root: string): string[] {
 
 /** 某文本里缺了哪些项（缺项列表为空 ⇒ 三处齐全）。 */
 export function missingItems(text: string): string[] {
-  return SIX.filter((id) => !text.includes(id))
+  return EIGHT.filter((id) => !text.includes(id))
+}
+
+/**
+ * 收集**新增项面**（`## 免宣称八项（AC23 的登记面）`）的所有载体 —— 活跃 + 归档**全扫**
+ * （与 D9 十七项的 `collectAcFaceFiles` 同款：归档面不可回改 ⇒ 新项另立 change 承载）。
+ */
+function resolveExtraFaces(root: string): Array<{ path: string; text: string }> {
+  const out: Array<{ path: string; text: string }> = []
+  const walk = (d: string): void => {
+    if (!existsSync(d)) return
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name)
+      if (e.isDirectory()) {
+        walk(p)
+        continue
+      }
+      if (e.name !== "proposal.md") continue
+      const text = readFileSync(p, "utf8")
+      if (text.split("\n").some((l) => l.trim() === EXTRA_HEADING)) out.push({ path: p, text })
+    }
+  }
+  walk(path.join(root, "openspec", "changes"))
+  return out
 }
 
 interface Place {
@@ -138,16 +178,39 @@ interface Place {
   problem: string | null
 }
 
-/** AC 面（按解析结果构造）。 */
+/** AC 面（按解析结果构造）：**六项面 ∪ 新增项面**（归档面不可回改 ⇒ 新项另立 change）。 */
 function acPlaceFor(root: string): Place {
   const face = resolveAcFace(root)
   const failures = acFaceFailures(face, root)
   const resolved = face.kind === "active" || face.kind === "archived" ? face : null
+  const extras = resolveExtraFaces(root)
+  if (extras.length === 0) {
+    failures.push(
+      `缺新增项面（行首标题「${EXTRA_HEADING}」）：在 ${root} 下找不到任何 openspec/changes/**/proposal.md 含该标题 ⇒ 见 ${ADR_REF} D5⑦/D5⑧。` +
+        `⚠ 该载体是**永久登记面**（change 归档后仍生效）⇒ 归档时**只可移动、不得删除**、也不得改其行首标题`,
+    )
+  }
+  // ⚠ **防假绿（收窄）**：并集是文本拼接 ⇒ 新增项面若写出前六项的标识符，且**六项面本身缺项**，
+  //   缺项会被「顶满」⇒ 判绿。⇒ 只在**六项面确实缺项**时才报（否则是假红：
+  //   未来某个 change 只是**引用** D5① 讨论一下，不该让全局判红）。
+  const sixText = resolved ? resolved.text : ""
+  const sixMissing = EIGHT.slice(0, 6).filter((id) => !sixText.includes(id))
+  if (sixMissing.length > 0) {
+    for (const f of extras) {
+      const masked = sixMissing.filter((id) => f.text.includes(id))
+      if (masked.length > 0) {
+        failures.push(
+          `新增项面顶满缺项：${rel(root, f.path)} 写出了六项面缺失的标识符（${masked.join(", ")}）⇒ 并集掩盖了缺项 ⇒ 守卫判绿（假绿）⇒ 新增项面只许登记本次引入的 ⑦⑧`,
+        )
+      }
+    }
+  }
   const relPath = resolved ? rel(root, resolved.path) : "(未解析到)"
+  const extraRel = extras.map((f) => rel(root, f.path)).join(" + ")
   return {
-    label: `AC（proposal.md：${relPath}）`,
+    label: `AC（proposal.md：${relPath}${extraRel ? " + " + extraRel : ""}）`,
     relPath,
-    text: resolved ? resolved.text : null,
+    text: resolved ? [resolved.text, ...extras.map((f) => f.text)].join("\n") : null,
     problem: failures.length > 0 ? failures.join("；") : null,
   }
 }
@@ -186,13 +249,18 @@ function makeFixture(files: Record<string, string>): string {
 
 const ACTIVE_REL = `openspec/changes/${AC_NAME}/proposal.md`
 const ARCHIVE_REL = `openspec/changes/archive/2026-01-01-${AC_NAME}/proposal.md`
+/** **新增项面**载体路径（fixture 用；真实载体 = 本次 change 的 proposal.md）。 */
+const EXTRA_REL = "openspec/changes/role-gate-contract-diagnosis/proposal.md"
 
-/** 六项齐全的 AC 面小节（正文够长，满足「标识符后有说明」）。 */
-const FULL_AC_BODY = `${AC_HEADING}\n\n${SIX.map((id) => `- **${id}** 说明：本条只做标识，正文见 ADR 的 D5。`).join("\n")}\n`
+/** 八项齐全的 AC 面小节（正文够长，满足「标识符后有说明」）。 */
+const FULL_AC_BODY = `${AC_HEADING}\n\n${EIGHT.map((id) => `- **${id}** 说明：本条只做标识，正文见 ADR 的 D5。`).join("\n")}\n`
 
-describe("AC23 免宣称六项在三处各自命中", () => {
+/** **新增项面**小节：⚠ **只含 ⑦⑧**（写出前六项会顶满并集 ⇒ 六项面缺失也判绿）。 */
+const EXTRA_AC_BODY = `${EXTRA_HEADING}\n\n${["D5⑦", "D5⑧"].map((id) => `- **${id}** 说明：本条只做标识，正文见 ADR 的 D5。`).join("\n")}\n`
+
+describe("AC23 免宣称八项在三处各自命中", () => {
   for (const [idx, name] of PLACE_NAMES.entries()) {
-    test(`AC1 ${name}：六项齐全`, () => {
+    test(`AC1 ${name}：八项齐全`, () => {
       const place = placesFor(ROOT)[idx]!
       expect(place.problem).toBeNull()
       const missing = missingItems(place.text ?? "")
@@ -200,11 +268,11 @@ describe("AC23 免宣称六项在三处各自命中", () => {
     })
   }
 
-  test("AC1 六项**逐项**都有正文（不只是标识符）", () => {
+  test("AC1 八项**逐项**都有正文（不只是标识符）", () => {
     for (const place of placesFor(ROOT)) {
       expect(place.problem).toBeNull()
       const text = place.text ?? ""
-      for (const id of SIX) {
+      for (const id of EIGHT) {
         const at = text.indexOf(id)
         expect(at, `${place.label} 缺 ${id}`).toBeGreaterThan(-1)
         // 标识符后面必须有实质说明（避免「只写个编号」凑数）
@@ -367,13 +435,80 @@ describe("AC5 文案三态分开", () => {
 
   test("(c) 有标题但六项不全：缺项文案的 label 含相对路径", () => {
     const partial = FULL_AC_BODY.replace(/^- \*\*D5⑥\*\*.*$/m, "")
-    const root = makeFixture({ [ACTIVE_REL]: partial })
+    // ⚠ 新增项面**在场**（否则 problem 会是「缺新增项面」而非缺项 ⇒ 测的就不是缺项）
+    const root = makeFixture({ [ACTIVE_REL]: partial, [EXTRA_REL]: EXTRA_AC_BODY })
     try {
       const place = acPlaceFor(root)
       expect(place.problem).toBeNull()
       expect(place.relPath).toBe(ACTIVE_REL)
       expect(place.label).toContain(ACTIVE_REL)
       expect(missingItems(place.text ?? ""), `${place.label} 缺免宣称项`).toEqual(["D5⑥"])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
+
+describe("AC9 派生断言：ADR D5 的枚举条数 == 守卫的 EIGHT（防「八项」与 ADR 悄悄漂移）", () => {
+  test("ADR 的 D5 段必须恰好列出 EIGHT.length 条", () => {
+    const adr = readFileSync(path.join(ROOT, "docs", "adr", "ADR-role-aware-permissions.md"), "utf8")
+    const start = adr.indexOf("### D5 ")
+    expect(start, "ADR 里找不到 D5 段").toBeGreaterThan(-1)
+    const rest = adr.slice(start)
+    const end = rest.indexOf("\n### ", 1)
+    const section = end === -1 ? rest : rest.slice(0, end)
+    const items = section.split("\n").filter((l) => /^\d+\.\s/.test(l.trim()))
+    expect(
+      items.length,
+      `ADR D5 枚举 ${items.length} 条，守卫期望 ${EIGHT.length} 条 ⇒ ADR 增删免宣称项时必须同批更新守卫（EIGHT）与三处登记`,
+    ).toBe(EIGHT.length)
+  })
+})
+
+describe("AC7/AC8 新增项面（⑦⑧）：缺失 ⇒ 红；顶满缺项 ⇒ 红（防假绿）", () => {
+  test("AC7 缺新增项面 ⇒ 判红（文案点名期望标题）", () => {
+    const root = makeFixture({ [ACTIVE_REL]: FULL_AC_BODY })
+    try {
+      const place = acPlaceFor(root)
+      expect(place.problem).toContain("缺新增项面")
+      expect(place.problem).toContain(EXTRA_HEADING)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("AC8 新增项面顶满六项面的缺项 ⇒ 判红（否则并集掩盖缺项 ⇒ 守卫判绿）", () => {
+    // 六项面缺 D5③，而新增项面写了 D5③ ⇒ 并集把它顶满 ⇒ 必须由本检查抓住
+    const partial = FULL_AC_BODY.replace(/^- \*\*D5③\*\*.*$/m, "")
+    const leaky = `${EXTRA_HEADING}\n\n${["D5③", "D5⑦", "D5⑧"].map((id) => `- **${id}** 说明：本条只做标识。`).join("\n")}\n`
+    const root = makeFixture({ [ACTIVE_REL]: partial, [EXTRA_REL]: leaky })
+    try {
+      const place = acPlaceFor(root)
+      expect(place.problem).toContain("新增项面顶满缺项")
+      expect(place.problem).toContain("D5③")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("AC8② 假红收窄：六项面**齐全**时，新增项面只是**引用**前六项 ⇒ 不判红", () => {
+    const leaky = `${EXTRA_HEADING}\n\n${EIGHT.map((id) => `- **${id}** 说明：本条只是引用（讨论用）。`).join("\n")}\n`
+    const root = makeFixture({ [ACTIVE_REL]: FULL_AC_BODY, [EXTRA_REL]: leaky })
+    try {
+      const place = acPlaceFor(root)
+      expect(place.problem).toBeNull()
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("AC8② 新增项面只登 ⑦⑧ 时：六项面缺 D5③ ⇒ 仍报缺（并集没有顶满）", () => {
+    const partial = FULL_AC_BODY.replace(/^- \*\*D5③\*\*.*$/m, "")
+    const root = makeFixture({ [ACTIVE_REL]: partial, [EXTRA_REL]: EXTRA_AC_BODY })
+    try {
+      const place = acPlaceFor(root)
+      expect(place.problem).toBeNull()
+      expect(missingItems(place.text ?? "")).toEqual(["D5③"])
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

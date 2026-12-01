@@ -507,7 +507,7 @@ builder 实施中发现**计划层 / 决策层**问题时必须**停下并路由
 `resume_session` 的访问控制 = **pair 登记表 + `canonical_root` 一致**。不硬校验 `front_session_id`
 （每次新对话都是新 front session，硬校验会让"隔天回来继续"失效），改为返回软信号 `resumed_by_other_front`。
 
-#### 2.8.7 免宣称六项（**防事故，不防绕过**）
+#### 2.8.7 免宣称八项（**防事故，不防绕过**）
 
 > 判据真源：`docs/adr/ADR-role-aware-permissions.md` D5；登记要求 = AC23（AC + 测试注释 + 本主题文档**三处**）。
 
@@ -517,6 +517,10 @@ builder 实施中发现**计划层 / 决策层**问题时必须**停下并路由
 - **D5④** **saved approval**（宿主「Allow always」）会覆盖配置，层 1 看不见（`§3.4`）。
 - **D5⑤** **非 build agent 主会话**不参与（`plan` / `front` 等）⇒ 它们与 build 主会话并发时**不受**本 ADR 保护。
 - **D5⑥** **执行点缺席**（插件未激活 / `--standalone` / 插件文件不在 `plugins/`）⇒ 门控不生效；租约仍剩 `role-switch.sh` 与**派发临界区**两个执行点。⚠ **2026-11-23 订正**：原文写「改插件后未 `service restart`」—— 本机 2026-11-11 起改为**从源码构建**后，插件源码变更会被**热加载**（上游 `packages/core/src/plugin/supervisor.ts` 订阅源码/模块变更并重新激活，100ms 防抖）⇒ 改插件**不再需要重启**；改坏的后果变成「**上一次成功加载的版本继续在跑**」⇒ 门控**不缺席**，但跑的是**旧判定**（依据：`docs/adr/ADR-role-aware-permissions.md` D5⑥）。
+- **D5⑦** **Code Mode 的文件写盘不在门控内** —— 宿主 `execute` 工具内的 `Bun.file` / `Bun.write` **及用于构造任意路径的 `path` 全局**（`path` 本身不写盘，但可用于拼出任意目标）**绕过**写门与租约围栏（门控面只有 `edit` / `write`）⇒ **Code Mode 里写盘不受本 ADR 保护**。⚠ 2026-11-30 实测：被门控拦下的 `edit` 改走 Code Mode 的 Bun 文件 API 完成写盘 ⇒ **一次被拦的动作最终以不受门控的方式落地**。
+- **D5⑧** **`patch` 工具不在门控内** —— 入参**只有** `patchText`（上游 `packages/core/src/tool/plugin/patch.ts`）⇒ 门控**拿不到路径** ⇒ 同样绕过本 ADR 的写门与租约围栏。⚠ 这是**本 ADR 的范围选择**（从 `patchText` 自解析路径与宿主格式耦合、不可靠），**不是能力上限**；宿主侧另有 `permission: "edit"` 与逐 hunk 路径解析 —— 受保护的是**宿主的 permission 层**，不是本 ADR 的门控。
+
+> ⚠ **本节列举非穷尽**：凡**不经 `edit` / `write`** 的写盘路径一律不在门控内（Code Mode 内任何文件 API 同理）；「八项」是**已登记**的八项，不是全部绕过面清单。
 
 > ⚠ **commit-gate 的十八项免宣称不在本节**（判据真源不同）⇒ 见 **§2.8.8**；两节勿混读。
 

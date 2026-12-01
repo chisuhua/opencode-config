@@ -10,6 +10,17 @@
 
 ---
 
+> **v2.94 role-gate 契约类拒绝可行动诊断 + D5 八项（2026-12-01）**：
+> **问题**：宿主 `edit`/`write` 的 input schema 是 `additionalProperties: false`，核心插件 `tool-input-repair`（上游 `packages/core/src/plugin/tool-input-repair.ts`）挂在**同一个** `execute.before`、注册早于本仓用户插件 ⇒ 会 `delete` 掉**未声明的键** ⇒ 路径别名键（`file_path`/`filePath`/`file`）**在到达门控前已消失** ⇒ `extractWriteTarget` 取不到路径 ⇒ 门控 fail-closed 拒绝**合法**写盘，且报错文案把原因归为「工具契约变更？」⇒ **合法写盘被误拒 + 排查方向被引向错误的地方**。现场记录：三仓 6 会话，2026-11-24 → 11-30（`~/.local/share/opencode/opencode.db` 的 `session_part`）。
+> **修法**：**判定逐项不变**（fail-closed 边界不动，AC-A1「判定矩阵不变式」守卫），只把拒绝分支改成**可行动诊断** —— 新增 `lib/role-policy.ts::diagnoseWriteTarget`（**只报形状不报值**：input 类型 / 顶层键 / 写意图键 / path 键三态；键名消毒 + 截断 + 路径键优先；诊断自身不抛），拒绝文案改为 `role-gate[contract]:` 前缀 + 判读两路（① 调用方未给路径 ② 上游删了别名键）+ **事后取证指引**（tool part 的 `state.input` 保留 repair 前的原始键）+ 下一步（用 `path` 提供目标路径）。
+> **同批（治理面）**：`ADR-role-aware-permissions` D5 免宣称「六项」→「**八项**」（**D5⑦** Code Mode 的 `Bun.file`/`Bun.write` 与 `path` 全局不在门控内 · **D5⑧** `patch` 入参只有 `patchText` ⇒ 门控拿不到路径）+ V13 三处登记（AC 面 = 新 change `openspec/changes/role-gate-contract-diagnosis/`；测试注释 = `tests/role-exemptions.test.ts` 文件头；主题文档 = `MULTI-AGENT-DESIGN.md` §2.8.7）。⚠ **登记 ≠ 处理**：两项是**已实测存在的绕过面**，本 ADR **选择不做**路径门控（见 D5⑧ 范围说明）。
+> **同批（跨仓 · 只登记）**：`docs/upstream-role-gate-alias-evidence.md`（上游证据快照 + **人工复核清单**，行号只对上游 `9cd59d91e3` 成立）+ `scripts/check-upstream-anchors.sh` 新增 `--require-src`（缺上游源码 ⇒ **rc=3**，缺仓不算一致；默认口径仍 SKIP=0 不破 CI；机判用例 `tests/check-upstream-anchors.test.ts`）。
+> **守卫改造**：`tests/role-exemptions.test.ts` 的 AC 面解析由「恰好 1 个候选」改为「**六项面（归档 proposal）∪ 新增项面（新 change）**」的文本并集（归档 proposal 不可回改 ⇒ 新项只能另立 change 登记，D9 十七项同款做法）；并加**防假绿**检查（新增项面顶满了六项面的缺项 ⇒ 红）—— 已按 oracle 意见**收窄**为「仅当六项面确实缺项时才报」以消除假红面。
+> **回滚**：`.rddf/rollback/governance-paths-config.json` 内嵌 `plugins/role-gate.ts` 的 `find` 锚点**含 import 行** ⇒ 机制改动后必然失配 ⇒ 已同步 + 按 ADR D5 撤 `last_drill` 退 `proving` → 演练 → 回填 `active`（两段式）。
+> **已知缺口（认账）**：① 本批的诊断代码**无独立回滚载体**（`role-aware-permissions` 机制为 `exempt`）⇒ 回滚 `governance-paths-config` 后会留下「诊断在、旧门控文字被还原」的拼接态；② `role_gate_contract` 类拒绝**不落账**（拒绝发生在任何 `appendLedger` 之前）⇒ 事后只能翻 `session_part`；③ 「AC 面并集」把「归档不可回改」的一次性约束变成永久守卫复杂度 ⇒ 替代方案（免宣称项清单改为**机读真源**）登记为待办。
+> **审查**：oracle（治理面，**BLOCK** ⇒ 3 处治理文字 + 3 处代码 + 若干中等项，**全部处置**）+ critic（见 `.rddf/reviews/role-gate-contract-diagnosis-review.md`）。
+
+
 ---
 
 ---

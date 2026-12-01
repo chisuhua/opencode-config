@@ -365,6 +365,14 @@ export function writeGovernancePathsConfig(governanceRoot: string, config: Gover
  *   取不到就提前 `return` ⇒ 门控**静默 fail-open**（真写盘成功、无任何错误）。
  * ⇒ 这里**同时接受** `path` / `filePath` / `file_path`（宿主改名前后的两种形状），
  *   取不到返回 `null` ⇒ 调用方必须 **fail-closed**（拒绝），不得放行。
+ *
+ * ⚠ **键集有先天上限，不能靠"多收几个键"修掉误拒**（2026-11-30 定位）：
+ *   宿主的 `edit` / `write` input schema 是 **`additionalProperties: false`**，而核心插件
+ *   `tool-input-repair` 挂在**同一个** `execute.before`、注册早于本仓用户插件，会**删掉未声明的键**
+ *   （`packages/core/src/plugin/tool-input-repair.ts` 的 `repairObject`）⇒ 轮到本门控时，
+ *   形如 `file_path` / `filePath` / `file` 的别名键**已经不在了**（现场数据：3 仓 6 会话）。
+ *   ⇒ 键词表是**开集**，扩充候选键无法命中；解析失败时的正确动作是
+ *   **仍然 fail-closed + 给出可行动诊断**（见 `diagnoseWriteTarget`）。
  */
 export function extractWriteTarget(input: unknown): string | null {
   if (!input || typeof input !== "object") return null
@@ -374,6 +382,102 @@ export function extractWriteTarget(input: unknown): string | null {
     if (typeof v === "string" && v.length > 0) return v
   }
   return null
+}
+
+/** 写意图键（按工具）：`edit` 有 `oldString`/`newString`，`write` 有 `content`。 */
+const WRITE_INTENT_KEYS: Record<string, readonly string[]> = {
+  edit: ["oldString", "newString"],
+  write: ["content"],
+}
+
+/** 诊断时上报的顶层键**数量**上限（键名由模型控制 ⇒ 无界 ⇒ 必须截断）。 */
+const DIAG_MAX_KEYS = 12
+/** 单个键名的**长度**上限（超长即截断，避免日志注入与信息淹没）。 */
+const DIAG_MAX_KEY_LEN = 40
+/**
+ * 键名里要剥除的字符：
+ * - `\p{Cc}` = C0/C1 控制字符（含换行 / 回车 / 制表 / DEL）；
+ * - `\p{Cf}` = 格式字符（含 **bidi 覆盖符** U+202E / U+2066-2069 ⇒ 可做 RTL 伪装）；
+ * - `U+2028` / `U+2029` = 行/段分隔符（多数查看器渲染为换行 ⇒ 可伪造新行）。
+ */
+const DIAG_CONTROL_CHARS = /[\p{Cc}\p{Cf}\u2028\u2029]/gu
+/** 反引号（会破坏内联代码排版 ⇒ 键名里的反引号换成单引号）。 */
+const DIAG_BACKTICK = /`/g
+
+/**
+ * 键名消毒：剥控制字符 + 换反引号 + 截断。**只处理键名，绝不输出值**（值是文件内容）。
+ */
+function sanitizeDiagKey(key: string): string {
+  const cleaned = key.replace(DIAG_CONTROL_CHARS, "").replace(DIAG_BACKTICK, "'")
+  return cleaned.length > DIAG_MAX_KEY_LEN ? `${cleaned.slice(0, DIAG_MAX_KEY_LEN)}…` : cleaned
+}
+
+/** 路径键的**字面量**候选（`extractWriteTarget` 的键集）—— 诊断里优先展示。 */
+const PATH_KEY_LITERALS = ["path", "filePath", "file_path"] as const
+
+export interface WriteTargetDiagnosis {
+  /** `typeof input`（`null` 单独记为 `"null"`；非对象即此值）。 */
+  kind: string
+  /**
+   * 顶层键名（**已消毒**、**已截断**；只含键名，不含值）。
+   * ⚠ **顺序 = 路径键 ∪ 意图键优先，其余按字典序补**，最后是溢出指示
+   *   （先排序后截断会把 `path` 挤掉，而它恰恰是最该看见的那个）。
+   */
+  keys: string[]
+  /**
+   * 命中的写意图键（按**原始**键名判定 ⇒ `old\nString` 这类「消毒后才像」的名字**不算**；
+   * 判定在原始键上做、显示用消毒后的名字）。
+   */
+  intentKeys: string[]
+  /** `path` 键的状态（区分「缺失」与「存在但不可用」）。 */
+  pathKey: { present: boolean; valueKind: string; nonEmpty: boolean }
+}
+
+/**
+ * 解析失败时的**可行动诊断**（`extractWriteTarget` 返回 `null` 后调用）。
+ *
+ * ⚠ **只报形状**（类型名 + 键名），**绝不输出值** —— 写类调用的值是文件内容，
+ *   进日志即泄内容（ledger 的 400 字符截断也挡不住）。
+ * ⚠ **诊断自身不得抛错**：input 可能是 `null` / 数组 / `Date` / class 实例 /
+ *   `Proxy`（`ownKeys` 抛 **或** `get` 抛）⇒ 全部降级处理（键不可枚举时 `keys` 为空）。
+ */
+export function diagnoseWriteTarget(input: unknown, tool?: "edit" | "write"): WriteTargetDiagnosis {
+  const kind = input === null ? "null" : typeof input
+  if (!input || typeof input !== "object") {
+    return { kind, keys: [], intentKeys: [], pathKey: { present: false, valueKind: "none", nonEmpty: false } }
+  }
+  let rawKeys: string[] = []
+  try {
+    rawKeys = Object.keys(input as Record<string, unknown>)
+  } catch {
+    rawKeys = []
+  }
+  const intentPool = WRITE_INTENT_KEYS[tool ?? ""] ?? ["oldString", "newString", "content"]
+  // ⚠ 意图判定在**原始**键名上做（消毒后的名字可能「像」意图键 ⇒ 假阳性）。
+  const intentRaw = rawKeys.filter((k) => intentPool.includes(k))
+  const pathRaw = rawKeys.filter((k) => (PATH_KEY_LITERALS as readonly string[]).includes(k))
+  const priority = [...new Set([...pathRaw, ...intentRaw])]
+  const rest = rawKeys.filter((k) => !priority.includes(k)).sort()
+  const ordered = [...priority, ...rest]
+  // ⚠ 键数**无界**（键名由模型控制）⇒ 截断；溢出量写进末位条目（不另开字段）。
+  const shown =
+    ordered.length > DIAG_MAX_KEYS
+      ? [...ordered.slice(0, DIAG_MAX_KEYS), `…(+${ordered.length - DIAG_MAX_KEYS})`]
+      : ordered
+  const keys = shown.map(sanitizeDiagKey)
+  const intentKeys = intentRaw.map(sanitizeDiagKey)
+  let rawPath: unknown
+  try {
+    rawPath = (input as Record<string, unknown>).path
+  } catch {
+    rawPath = undefined
+  }
+  const pathKey = {
+    present: rawPath !== undefined,
+    valueKind: rawPath === undefined ? "none" : rawPath === null ? "null" : typeof rawPath,
+    nonEmpty: typeof rawPath === "string" && rawPath.length > 0,
+  }
+  return { kind, keys, intentKeys, pathKey }
 }
 
 export interface WriteCheckInput {

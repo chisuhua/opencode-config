@@ -194,7 +194,7 @@ scripts/build_critic_prompt.sh main           # 与 main 对比
 
 > 本段只约束 build agent。其它 agent（explore / librarian / oracle / metis / general / critic / context-builder）**完全忽略**本段——它们的输出必须严格遵守各自 prompt 里的「固定小节」格式，不加开场白。
 >
-> **约束性质**：**混合** —— ① 角色**写集**在**工具层**生效：`edit`/`write` 走插件门控（`lib/role-policy.ts` 定写集 + `lib/role-lease.ts` 校验租约 ⇒ 同一 worktree 同角色至多一个活跃 session；**无租约 ⇒ 只能读 + 报告**）；② 其余面（六项：`shell` 写盘、shell pattern 盲区、状态文件被改写、saved approval、**非 build agent 主会话**、**插件缺席**）**仍是软约束** ⇒ **防事故，不防绕过**（六项免宣称见 `docs/MULTI-AGENT-DESIGN.md` §2.8.7 与 `docs/adr/ADR-role-aware-permissions.md` D5）。不要因为读到了角色就假定**全部**危险动作都会被工具层拦住。
+> **约束性质**：**混合** —— ① 角色**写集**在**工具层**生效：`edit`/`write` 走插件门控（`lib/role-policy.ts` 定写集 + `lib/role-lease.ts` 校验租约 ⇒ 同一 worktree 同角色至多一个活跃 session；**无租约 ⇒ 只能读 + 报告**）；② 其余面（八项：`shell` 写盘、shell pattern 盲区、状态文件被改写、saved approval、**非 build agent 主会话**、**插件缺席**、**Code Mode 的 Bun 文件 API**、**`patch` 工具**）**仍是软约束** ⇒ **防事故，不防绕过**（八项免宣称见 `docs/MULTI-AGENT-DESIGN.md` §2.8.7 与 `docs/adr/ADR-role-aware-permissions.md` D5）。不要因为读到了角色就假定**全部**危险动作都会被工具层拦住。
 >
 > **与 `review_profile` 无关**：critic 的审稿档位按**产物路径**判定（口径见 §档位选择 的路径映射表），不要用当前角色去推档位。
 

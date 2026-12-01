@@ -1,5 +1,5 @@
 ---
-状态: 已批准·待实施
+状态: 已实施（2026-12-01）
 优先级: P1
 revision_count: 1
 last_feedback_id: null
@@ -21,6 +21,13 @@ metis_review: 1 轮（2026-11-30，结论见下方「metis 结论与逐条处置
 > 两者属**同一 patch series** ⇒ 共用一轮 oracle → critic。
 > **批准**：2026-12-01（用户明示批准）。批准范围 = 本文件 §What Changes 的 **A 组 / C 组 / D 组**；
 > **不批准**任何「扩充路径键词表」与「解析不到就放行」类改法（Non-goal 已写死）。
+> **实施结果**：2026-12-01 已实施 —— 载体 = change `openspec/changes/role-gate-contract-diagnosis/`（AC 面 = D5⑦/D5⑧）；
+> 审稿记录 = `.rddf/reviews/role-gate-contract-diagnosis-review.md`（oracle 1 轮 **BLOCK** ⇒ 全闭合；critic 1 轮
+> **APPROVE_WITH_CONDITIONS**，0 BLOCKER；2 条 SHOULD_FIX + 3 条 NITS **全部处置**）。
+> 门：`bun test tests/` **1487 pass / 1 skip / 0 fail**；`scripts/check-upstream-anchors.sh` **31/31、rc=0**。
+> ⚠ **两条 AC 的原文在实施期被证明写错，已就地修正并记录理由**（见 §Acceptance 的 A4 / A9 两条）。
+> ⚠ **4 项缺口已登记不实现**（诊断代码无独立回滚载体 / `role_gate_contract` 拒绝不落账 / AC 面并集的永久成本与
+> 「机读真源」替代路线 / 收窄 `execute` 以缩小 D5⑦）⇒ 见审稿记录 §3。
 > **执行路径**：`plugins/**` / `lib/**` = **机制面**（被 `GOVERNANCE_FORBIDDEN_ROOTS` 排除在治理面之外）⇒ **实施归 builder**，**无豁免 ⇒ 必须 oracle → critic**；`docs/adr/**` / `docs/**` / `prompts/**` = **治理面** ⇒ 归 architect（本轮实测：architect 对 `lib/role-policy.ts` 的 edit 被门控拒绝）。
 > **根因状态**：✅ **已确证**（2026-11-30，现场数据 + 宿主源码）。上一版并列的 H1/H2/H3 与「恒 fail-closed」「扩充候选键集」**全部作废**，理由见 §Why「被推翻的旧假设」。
 
@@ -121,30 +128,30 @@ metis 1 轮（2026-11-30）。逐条处置如下（**未采纳项须写明理由
 
 ### A 组 · 诊断改进（机制面）
 
-- [ ] **A1 判定矩阵不变式（最关键的闸）**：对 `path` / `file_path` / `filePath` / `file` / `filepath` / `{}` / `null` / 数组 / stringified / `path`+别名 / `path:""` / `path:123` 逐项，**allow/deny 与改动前逐项相同**（B1 = 纯诊断，判据不许动）。
-- [ ] **A2 文案字面判据**：拒绝文案**必须包含** `role-gate[contract]:`、键列表、指向 `path` 的固定措辞；**不得包含**字面量「工具契约变更」。
-- [ ] **A3 不泄值 + 键名消毒**：断言文案**不含** `oldString`/`newString`/`content` 的任何内容片段；键名含换行/控制字符/超长时被截断且不注入。
-- [ ] **A4 判定性覆盖**：`{file_path}` 与 `{filePath}` 各一例（**判别性用例**）；`{file}`/`{}`/stringified **单独分组**并注明**不具判别力**（与 repair 无关），⛔ 不得用作「不是 fail-open」的证据。
-- [ ] **A5 诊断自身不抛**：`input` 为 `null`/`undefined`/数组/`Date`/class 实例/`Proxy` 时，诊断层不得抛错（否则会替换掉 `contract` 文案，变成新的不可读错误）。
-- [ ] **A6 无副作用**：`read`/`patch`/`shell` 不产生 `contract` 类错误；`{path}` 调用不触发诊断；**ledger deny 行数不变**（B1 不改变留痕）。
-- [ ] **A7 既有用例不受影响**：已 grep 确认 `tests/role-gate-plugin.test.ts` **无一处**断言该错误文案 ⇒ 改文案不破既有断言（实施者不必改一堆用例）。
-- [ ] **A8 `write` 对称覆盖**：至少一条 `write` 证据（现场或 hook 级），否则「`edit`/`write` 同病」仍是推断。
-- [ ] **A9 契约守卫有判别力**（原「B 组」并入 A 组 —— 守卫同属机制面）：构造一个会被 repair 删掉的键形状 ⇒ 守卫必须**红**（原设计「宿主声明键 ⊆ 候选键集」恒绿、零判别力）。
+- [x] **A1 判定矩阵不变式（最关键的闸）**：对 `path` / `file_path` / `filePath` / `file` / `filepath` / `{}` / `null` / 数组 / stringified / `path`+别名 / `path:""` / `path:123` 逐项，**allow/deny 与改动前逐项相同**（B1 = 纯诊断，判据不许动）。
+- [x] **A2 文案字面判据**：拒绝文案**必须包含** `role-gate[contract]:`、键列表、指向 `path` 的固定措辞；**不得包含**字面量「工具契约变更」。
+- [x] **A3 不泄值 + 键名消毒**：断言文案**不含** `oldString`/`newString`/`content` 的任何内容片段；键名含换行/控制字符/超长时被截断且不注入。
+- [x] **A4 判定性覆盖（实施期修正）**：⚠ **本条原文写错了层级** —— 原写「`{file_path}` 与 `{filePath}` 各一例（判别性用例）」。实施期由 **AC-A1 判定矩阵不变式**逼出：`extractWriteTarget` **收** `file_path`/`filePath` ⇒ 别名键**在被 repair 删掉之前**是 **allow 面**；门控实际看到的是**删键后**的 `{oldString,newString}`（= 与「模型压根没给路径键」**形状不可区分**）⇒ **hook 级不存在别名键的判别性用例**。⇒ 改为：**判别性事实落在单元级**（`extractWriteTarget({file_path})` **接受** ⇒ 问题不在我们的键词表，在上游删键）；hook 级矩阵按**到达门控时**的形状（= repair 之后）枚举，并**单独分组**标注 `file`/`filepath`/`{}`/stringified **不具判别力**（门控先天不收）。
+- [x] **A5 诊断自身不抛**：`input` 为 `null`/`undefined`/数组/`Date`/class 实例/`Proxy` 时，诊断层不得抛错（否则会替换掉 `contract` 文案，变成新的不可读错误）。
+- [x] **A6 无副作用**：`read`/`patch`/`shell` 不产生 `contract` 类错误；`{path}` 调用不触发诊断；**ledger deny 行数不变**（B1 不改变留痕）。
+- [x] **A7 既有用例不受影响**：已 grep 确认 `tests/role-gate-plugin.test.ts` **无一处**断言该错误文案 ⇒ 改文案不破既有断言（实施者不必改一堆用例）。
+- [x] **A8 `write` 对称覆盖**：至少一条 `write` 证据（现场或 hook 级），否则「`edit`/`write` 同病」仍是推断。
+- [x] **A9 契约守卫有判别力（实施期修正）**：⚠ **本条原文形态不可实现** —— 用 grep 钉上游「删键**行为**」极易误报/恒绿（oracle 同一判断）⇒ 改为**三件可机判/可复核**的载体：① **AC9 派生断言**（ADR D5 段枚举条数 == 守卫 `EIGHT.length` ⇒ ADR 增删免宣称项而守卫未同步 ⇒ 必红）；② **上游证据快照 + 人工复核清单**（`docs/upstream-role-gate-alias-evidence.md`，按**行为**判定、钉上游 `9cd59d91e3`）；③ **缺仓可机判**（`--require-src` ⇒ rc=3，用例 `tests/check-upstream-anchors.test.ts`）。（原「构造一个会被 repair 删掉的键形状 ⇒ 守卫必须红」**无法在本仓实现** —— 上游源码不在本仓 ⇒ 改用上述载体，理由记在审稿报告。）
 
 ### D 组 · 跨仓（B2）
 
-- [ ] **D1 行为快照 + 变更条件**：`{file_path}` 的 `edit` **当前被拒**这一用例，标为「行为快照」；**B2 归一落地后允许翻绿**（不得写成永久硬要求）。
-- [ ] **D2 SKIP 可机判**：缺仓 ⇒ `--require-src` 退 3，**不算一致**；⛔ 不得靠 rc=0 混过。
+- [x] **D1 行为快照 + 变更条件**：`{file_path}` 的 `edit` **当前被拒**这一用例，标为「行为快照」；**B2 归一落地后允许翻绿**（不得写成永久硬要求）。
+- [x] **D2 SKIP 可机判**：缺仓 ⇒ `--require-src` 退 3，**不算一致**；⛔ 不得靠 rc=0 混过。
 
 ### C 组 · 文档与登记（治理面）
 
-- [ ] **C1** D5 两项 + **V13 三处登记**（ADR / 测试注释 / `docs/MULTI-AGENT-DESIGN.md`）。
-- [ ] **C2 rollback 锚点同步**：`.rddf/rollback/governance-paths-config.json` 内嵌 `plugins/role-gate.ts` 的 find 锚点须与改后源码逐字匹配，并按 `proving → active` 更新（已核实该文件含 3 条 `plugins/role-gate.ts` 锚点）。
-- [ ] **C3 孪生提案收尾**：`/workspace/main/rdd-workflow/.rddf/improvements/fix-role-gate-edit-target-parse-fail-closed.md` 头部标 `superseded by`（指向本文件）或删除。
+- [x] **C1** D5 两项 + **V13 三处登记**（ADR / 测试注释 / `docs/MULTI-AGENT-DESIGN.md`）。
+- [x] **C2 rollback 锚点同步**：`.rddf/rollback/governance-paths-config.json` 内嵌 `plugins/role-gate.ts` 的 find 锚点须与改后源码逐字匹配，并按 `proving → active` 更新（已核实该文件含 3 条 `plugins/role-gate.ts` 锚点）。
+- [x] **C3 孪生提案收尾**：`/workspace/main/rdd-workflow/.rddf/improvements/fix-role-gate-edit-target-parse-fail-closed.md` 头部标 `superseded by`（指向本文件）或删除。
 
 ### 门
 
-- [ ] `bun test tests/` 与 `bash scripts/check-upstream-anchors.sh` 全绿；机制面（`plugins/**`/`lib/**`）改动走 **oracle → critic**。
+- [x] `bun test tests/` 与 `bash scripts/check-upstream-anchors.sh` 全绿；机制面（`plugins/**`/`lib/**`）改动走 **oracle → critic**。
 
 ## 边界用例清单（实施者不得自行发挥）
 

@@ -12,7 +12,7 @@
 | 关联 change | **已实施 + 已验收 + 已归档**（2026-11-19）：`openspec/changes/archive/2026-11-19-role-aware-permissions/`（**已立项 2026-11-17**；与身份 ADR 同一 change 同批落地；验收 = `.rddf/reviews/role-aware-permissions-verify.md` 第 2 轮终 **24/24 PASS**） |
 | AC 映射 | 本文 **V1–V14 ↔ AC11–AC24**（change 的验收标准表） |
 | 审稿报告 | `.rddf/reviews/role-aware-permissions-consultation.md`（oracle **2 轮** + critic **1 轮**；逐条闭合见 §8.3/§8.4） |
-| 修订 | **2026-11-17（签批后）**：D6 陈旧根口径 → 两文件均恒 `stateRoot`；D5「五项」→**六项**（含顺序修正）与 V13 同步；风险表「五项」→六项；D5⑥ 改为「租约仍剩 `role-switch.sh` + 派发临界区」。**事实性修正，不改决策** |；**2026-11-18**：`:43` 的执行点由「权限层 ask」改为「工具层验证门」（`docs/adr/ADR-commit-verification-gate.md`）；**2026-11-22**：D6「判活与接管」补三条事实性说明（全部执行点无宿主探针 ⇒ 以 TTL 为唯一判据；探针不可用时「探活失败」= TTL 判死；被接管旧持有者的恢复路径）+ `RDDF_ROLE_LEASE_TTL` 单位（毫秒）。**事实性补充，不改决策**（触发：写路径判活缺陷修复的审稿 finding；详见 `.rddf/reviews/role-aware-permissions-lease-liveness-revision.md`）；**2026-11-23**：D2 补「治理面检测 = 调用路径 ∪ realpath」双命中口径（与实现 `d70a811` 同步，并指向 `ADR-governance-paths-ownership`）；D5⑥ 订正「改插件后未 `service restart`」（热加载后不成立 ⇒ 改为「加载失败 ⇒ 旧版本继续在跑」）；D5 补「治理面写门留痕」补充段。**事实性补充 + 口径订正，不改决策**（触发：`.rddf/reviews/build-model-route-switch-ab.md` §7.2 的只读调查） |
+| 修订 | **2026-11-17（签批后）**：D6 陈旧根口径 → 两文件均恒 `stateRoot`；D5「五项」→**六项**（含顺序修正）与 V13 同步；风险表「五项」→六项；D5⑥ 改为「租约仍剩 `role-switch.sh` + 派发临界区」。**事实性修正，不改决策** |；**2026-11-18**：`:43` 的执行点由「权限层 ask」改为「工具层验证门」（`docs/adr/ADR-commit-verification-gate.md`）；**2026-11-22**：D6「判活与接管」补三条事实性说明（全部执行点无宿主探针 ⇒ 以 TTL 为唯一判据；探针不可用时「探活失败」= TTL 判死；被接管旧持有者的恢复路径）+ `RDDF_ROLE_LEASE_TTL` 单位（毫秒）。**事实性补充，不改决策**（触发：写路径判活缺陷修复的审稿 finding；详见 `.rddf/reviews/role-aware-permissions-lease-liveness-revision.md`）；**2026-11-23**：D2 补「治理面检测 = 调用路径 ∪ realpath」双命中口径（与实现 `d70a811` 同步，并指向 `ADR-governance-paths-ownership`）；D5⑥ 订正「改插件后未 `service restart`」（热加载后不成立 ⇒ 改为「加载失败 ⇒ 旧版本继续在跑」）；D5 补「治理面写门留痕」补充段。**事实性补充 + 口径订正，不改决策**（触发：`.rddf/reviews/build-model-route-switch-ab.md` §7.2 的只读调查） |；**2026-12-01**：D5「六项」→**八项** —— 追加 **D5⑦**（Code Mode 的 `Bun.file`/`Bun.write` 与 `path` 全局不在门控内）与 **D5⑧**（`patch` 工具入参只有 `patchText` ⇒ 门控拿不到路径 ⇒ 不在门控内）；V13 与风险表「六项」→「八项」同步。⚠ **性质 = 宣称面收窄（新增两项免宣称），门控语义不变**（门控面仍是 `edit`/`write`，fail-closed 不动）—— **不是**「不改决策」：新增免宣称项 = 把两个绕过面**写进宣称边界**，属决策层事实。触发：improvement `role-gate-edit-tool-contract-drift`（2026-11-30 根因确证：宿主 `tool-input-repair` 按 `additionalProperties:false` 删除未声明的路径别名键 ⇒ 门控 fail-closed 且报错误归因；本次同批把「可诊断化」与「绕过面登记」落地）。载体 = change `openspec/changes/role-gate-contract-diagnosis/`（AC 面）+ 审稿记录 `.rddf/reviews/role-gate-contract-diagnosis-review.md`（oracle + critic）。**登记 ≠ 处理**：D5⑦/D5⑧ 是**已实测存在的绕过面**，本 ADR **选择不做**路径门控（见 D5⑧ 的范围说明）⇒ 「收窄宣称」不等于「问题已解决」 |
 
 ## 背景与问题
 
@@ -41,7 +41,9 @@
 | 禁创建 `openspec/changes/**` | ✅ **仅 edit/write 工具路径** | ⚠ 经 `shell` 创建（`openspec new` / `mkdir`+重定向）不在门控内 |
 | 禁调写类 `subagent` | ✅ | `subagent` 是独立 action，按 agent 名判 |
 | 禁 `git commit`（实施类） | ✅ | 已由**工具层验证门**覆盖（`docs/adr/ADR-commit-verification-gate.md` D2③：暂存内容须落在角色写集内）；原「权限层 ask 覆盖」已于 2026-11-18 退役 |
-| 禁「会改仓库状态的 `shell`」 | ❌ **不在** | 已登记盲区（`sed -i` / `tee` / `>`） |
+| 禁「会改仓库状态的 `shell`」 | ❌ **不在** | 已登记盲区（`sed -i` / `tee` / `>`）⇒ **D5①** |
+| 禁「Code Mode（`execute`）里的文件写盘」 | ❌ **不在** | 宿主 `execute` 内的 `Bun.file`/`Bun.write` 与 `path` 全局不经 `edit`/`write` ⇒ **D5⑦** |
+| 禁「`patch` 工具的写盘」 | ❌ **不在** | 入参只有 `patchText` ⇒ 门控拿不到路径 ⇒ **D5⑧**（宿主侧另有 `permission: "edit"`） |
 
 写集判定以**归一绝对路径**为根（相对 cwd 先归一；symlink 走 realpath）。**治理面检测另取「调用路径 ∪ realpath」双命中**（任一命中即算治理面）—— 2026-11-22（`d70a811`）起（`opencode.jsonc` 是符号链接 ⇒ 只按 realpath 会让 architect 改不了自己的配置 ⇒ 归属反转）；**清单归属见 `ADR-governance-paths-ownership`**。
 
@@ -65,7 +67,7 @@
   窗口内自动切换按机械可验条件放行（目标 ∈ `window.roles`、`used < max`、`used += 1`、`updated_by: "auto"`）。
 - ⚠ **必须显式排除 `question` 回答**（选项文案是模型写的）、tool content、程序化注入、compaction 摘要。
 
-### D5 宣称边界：**防事故，不防绕过** —— 六项免宣称
+### D5 宣称边界：**防事故，不防绕过** —— 八项免宣称
 
 须写进 change 的 AC / 测试注释 / 主题文档三处：
 
@@ -78,6 +80,22 @@
 6. ⭐ **执行点缺席**：插件未激活 / `--standalone` / 插件文件不在 `plugins/` ⇒ **D2 的门控不生效**；⚠ **2026-11-23 订正**：原文此处写「改插件后未 `service restart`」—— 本机 2026-11-11 起改为**从源码构建**后，插件源码变更会被**热加载**（上游 `packages/core/src/plugin/supervisor.ts` 订阅源码/模块变更并重新激活，100ms 防抖）⇒ **改插件不再需要重启**；改坏了的后果变成「**上一次成功加载的版本继续在跑**」（上游保留最后一次成功的 generation）⇒ 门控**不缺席**，但跑的是**旧判定**。**同款旧说法已同批订正（2026-11-23）**：`docs/MULTI-AGENT-DESIGN.md` §5.4「生效时机」行与 `docs/model-fallback-usage.md`「改完必须重启」段已改为源码构建版口径；回滚清单 `.rddf/rollback/model-fallback.json` 的 edit #6 锚点同批同步，清单变更按 D5 走 `proving → active`（drill 基于含本订正的提交，回填证据见该清单的 `last_drill`；根因见 `.rddf/reviews/build-model-route-switch-ab.md` §7.2 / `docs/CHANGELOG.md` v2.65）。
    D6 的租约**仍剩两个执行点**：`role-switch.sh` 与**派发临界区**（后者属 `delegate` 路径，
    **不随门控插件消失**）；**开局 / 每次写类调用的校验随插件消失** ⇒ 「至多一个活跃 session」在插件缺席时**部分**不可保证。
+7. ⭐ **Code Mode 的文件写盘不在门控内**：宿主 `execute` 工具内的 `Bun.file` / `Bun.write`
+   **及用于构造任意路径的 `path` 全局**（`path` 本身是路径构造模块、不写盘，但可用于拼出任意目标）
+   **绕过**写门与租约围栏 —— 门控面只有 `edit` / `write`（`plugins/role-gate.ts` 的 `WRITE_TOOLS`）
+   ⇒ **Code Mode 里写盘完全不受本 ADR 保护**。
+   ⚠ 登记依据：2026-11-30 实测 —— 一次被门控拦下的 `edit` 调用改走 Code Mode 的 `Bun.file`/`Bun.write` 完成写盘
+   ⇒ **一次被拦的动作，最终以完全不受门控的方式落地**。
+8. ⭐ **`patch` 工具不在门控内**：它的入参**只有** `patchText`（上游 `packages/core/src/tool/plugin/patch.ts`）
+   ⇒ 门控**拿不到路径** ⇒ 同样**绕过**本 ADR 的写门与租约围栏。
+   ⚠ **本 ADR 选择不做**（**范围选择**，不是能力上限）：要从 `patchText` 里取路径就得自解析补丁格式
+   —— 与宿主格式耦合、不可靠（上游自己的解析是逐 hunk 的）。
+   ⚠ **但宿主侧并非无保护**：`patch` 自带 `permission: "edit"`，且宿主**自己**逐 hunk 解析并 resolve 路径
+   ⇒ 受保护的是**宿主的 permission 层**，**不是**本 ADR 的写门/租约。
+   ⇒ 若要把它纳入本 ADR 的门控面，需另立提案（让宿主把解析出的路径交给门控）。
+
+**补充（总句）—— 本节列举**非穷尽**：凡**不经 `edit` / `write` 两个工具**的写盘路径，一律不在本 ADR 的门控内
+（Code Mode 内的任何文件 API 同理）。上表的「八项」是**当前已登记**的八项，**不是**全部可能的绕过面清单。
 
 **补充（2026-11-23）—— 治理面写门留痕**：治理面写入现在会落一行 `ledger.jsonl`（`role_gate_write`：allow/deny + 角色 + 路径）⇒ 门控的**放行与拒绝**都可事后取证。但留痕是**审计面**、不是**阻断面** —— 写不进时只告警、**不影响判定**（失败开放），且 `shell` 写盘**不留痕**（同第 1 项）。
 
@@ -157,7 +175,7 @@
 
 | 风险 | 缓解 |
 |---|---|
-| 宣称硬保证而可绕过 | D5 六项 + 三处登记 |
+| 宣称硬保证而可绕过 | D5 八项 + 三处登记 |
 | 插件与 spawn 规则漂移 | `lib/role-policy.ts` 单源 + V6 |
 | 门控误伤（architect 写治理面 / `arch_paths` 为空） | 写集显式含治理面（V4）+ `arch_paths` 三态口径 |
 | 接管制造双写 | `claim_gen` 围栏（V11） |
@@ -178,5 +196,5 @@
       与另一个 `general` 会话**同样冲突**（前提：全局 `~/.rddf/state/role.json` 不存在或其 `current_role` 亦为 `general`）；证明租约键走身份链、不依赖分区存在
 - [ ] **V11** **判活与接管围栏**：宿主探活失败 + TTL 超时 ⇒ 接管成功且告警；**旧持有者下一次租约写必须失败**（`claim_gen` 不匹配）
 - [ ] **V12** **锁协议**：并发 `acquire` 只有一方成功；`mkdir` 不带 `-p`；陈旧回收 30 s；硬超时 10 s
-- [ ] **V13** **免宣称六项**在 AC + 测试注释 + 主题文档三处登记
+- [ ] **V13** **免宣称八项**在 AC + 测试注释 + 主题文档三处登记
 - [ ] **V14** 回归：`bun test tests/` 全绿、anchors 无 FAIL；立场句（`:196` 软约束→混合、`:706` 破例→切角色）同批落地

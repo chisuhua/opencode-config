@@ -7,14 +7,18 @@
 # 真正的前提。本脚本只校验语义（grep 模式），故意**不校验行号**。
 #
 # 用法:
-#   scripts/check-upstream-anchors.sh [--src DIR] [--quiet]
+#   scripts/check-upstream-anchors.sh [--src DIR] [--quiet] [--require-src]
 #
 #   --src DIR   上游源码根（默认 $OPENCODE_SRC，再回退 /workspace/main/opencode）
 #   --quiet     只输出 FAIL / SKIP
+#   --require-src  **缺上游源码 ⇒ 退 3（ENV）而不是 0（SKIP）** ⇒ 「缺仓不算一致」
+#               （默认口径保持 SKIP=0：CI 环境通常没有上游源码，强制退 3 会让门禁恒红；
+#                需要「缺仓即失败」的判定面（如本地复核、跨仓登记）显式加本参数。）
 #
 # 退出码:
-#   0 = 全部锚点命中；或源码不存在（SKIP —— 非本仓可控）
+#   0 = 全部锚点命中；或源码不存在（SKIP —— 非本仓可控，**除非**加了 --require-src）
 #   2 = 发现漂移（至少一个锚点不成立）⇒ 需要重新核对 ADR 的技术前提
+#   3 = 环境不满足（仅 --require-src）：上游源码缺失 ⇒ **不算一致**
 #
 # 约定：锚点只写「语义断言 + 文件 + grep 模式」，不写行号。
 set -uo pipefail
@@ -25,10 +29,12 @@ set -uo pipefail
 #    （旧的 `/workspace/project/opencode` 是另一个开发 checkout，与运行版本早已分叉。）
 SRC="${OPENCODE_SRC:-/workspace/main/opencode}"
 QUIET=0
+REQUIRE_SRC=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --src) SRC="${2:-}"; shift 2 ;;
     --quiet) QUIET=1; shift ;;
+    --require-src) REQUIRE_SRC=1; shift ;;
     -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
     *) echo "未知参数: $1" >&2; exit 1 ;;
   esac
@@ -37,6 +43,10 @@ done
 say() { [ "$QUIET" -eq 1 ] || echo "$@"; }
 
 if [ ! -d "$SRC/packages" ]; then
+  if [ "$REQUIRE_SRC" -eq 1 ]; then
+    echo "ENV: 未找到上游源码（$SRC）⇒ --require-src ⇒ **缺仓不算一致**（退出码 3）" >&2
+    exit 3
+  fi
   say "SKIP: 未找到上游源码（$SRC）；设置 OPENCODE_SRC 或传 --src 后重跑"
   exit 0
 fi

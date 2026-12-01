@@ -1,0 +1,7 @@
+# 本 change 不产生 openspec 的 spec delta（本仓不使用 openspec 的 spec registry）。
+#
+# 判据真源：improvement `.rddf/improvements/role-gate-edit-tool-contract-drift.md`（已批准·待实施）的
+#   §Acceptance（A1–A9 / C1–C3 / D1–D2）。本文件**不复制**判据正文，只登记 V13 要求的 AC 面。
+schema: spec-driven
+created: 2026-12-01
+skip_specs: true

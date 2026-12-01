@@ -56,8 +56,8 @@
     },
     {
       "path": "plugins/role-gate.ts",
-      "find": "import { checkLeaseForWrite } from \"../lib/role-lease.ts\"\nimport { defaultGovernanceRoot, evaluateWrite, extractWriteTarget } from \"../lib/role-policy.ts\"\n\nconst WRITE_TOOLS = new Set([\"edit\", \"write\"])\n\n/**\n * 治理面清单**降级告警**的去重记忆（同一告警只报一次）。\n *\n * ⚠ 清单**每次判定都重读**（不缓存 ⇒ 配置改完下一次写调用即生效）⇒ 不去重会每次写调用刷一行。\n * ⚠ 这是**告警去重**，不是清单缓存 —— 生效清单永远是当次读到的结果。\n */\nlet lastGovernanceWarning = \"\"\n\n/** 该会话是否在 `pair.json` 里登记过（派发面登记的权威标记；文件缺失/损坏 ⇒ false）。 */\nfunction isRegisteredBackend(stateRoot: string, sessionID: string): boolean {\n  try {\n    const raw = readFileSync(path.join(stateRoot, \".rddf\", \"state\", \"pair.json\"), \"utf8\")\n    const doc = JSON.parse(raw) as { pairs?: Record<string, unknown> }",
-      "replace": "import { checkLeaseForWrite } from \"../lib/role-lease.ts\"\nimport { defaultGovernanceRoot, evaluateWrite, extractWriteTarget } from \"../lib/role-policy.ts\"\n\nconst WRITE_TOOLS = new Set([\"edit\", \"write\"])\n\n/** 该会话是否在 `pair.json` 里登记过（派发面登记的权威标记；文件缺失/损坏 ⇒ false）。 */\nfunction isRegisteredBackend(stateRoot: string, sessionID: string): boolean {\n  try {\n    const raw = readFileSync(path.join(stateRoot, \".rddf\", \"state\", \"pair.json\"), \"utf8\")\n    const doc = JSON.parse(raw) as { pairs?: Record<string, unknown> }"
+      "find": "import { checkLeaseForWrite } from \"../lib/role-lease.ts\"\nimport { defaultGovernanceRoot, diagnoseWriteTarget, evaluateWrite, extractWriteTarget } from \"../lib/role-policy.ts\"\n\nconst WRITE_TOOLS = new Set([\"edit\", \"write\"])\n\n/**\n * 治理面清单**降级告警**的去重记忆（同一告警只报一次）。\n *\n * ⚠ 清单**每次判定都重读**（不缓存 ⇒ 配置改完下一次写调用即生效）⇒ 不去重会每次写调用刷一行。\n * ⚠ 这是**告警去重**，不是清单缓存 —— 生效清单永远是当次读到的结果。\n */\nlet lastGovernanceWarning = \"\"\n\n/** 该会话是否在 `pair.json` 里登记过（派发面登记的权威标记；文件缺失/损坏 ⇒ false）。 */\nfunction isRegisteredBackend(stateRoot: string, sessionID: string): boolean {\n  try {\n    const raw = readFileSync(path.join(stateRoot, \".rddf\", \"state\", \"pair.json\"), \"utf8\")\n    const doc = JSON.parse(raw) as { pairs?: Record<string, unknown> }",
+      "replace": "import { checkLeaseForWrite } from \"../lib/role-lease.ts\"\nimport { defaultGovernanceRoot, diagnoseWriteTarget, evaluateWrite, extractWriteTarget } from \"../lib/role-policy.ts\"\n\nconst WRITE_TOOLS = new Set([\"edit\", \"write\"])\n\n/** 该会话是否在 `pair.json` 里登记过（派发面登记的权威标记；文件缺失/损坏 ⇒ false）。 */\nfunction isRegisteredBackend(stateRoot: string, sessionID: string): boolean {\n  try {\n    const raw = readFileSync(path.join(stateRoot, \".rddf\", \"state\", \"pair.json\"), \"utf8\")\n    const doc = JSON.parse(raw) as { pairs?: Record<string, unknown> }"
     },
     {
       "path": "plugins/role-gate.ts",
@@ -173,11 +173,5 @@
         "tests/"
       ]
     ]
-  },
-  "last_drill": {
-    "sha": "13ddfd1c96030cb19601627546ece7e88ba99b81",
-    "at": "2026-11-24",
-    "result": "pass",
-    "content_hash": "fea8b4aef9972e67389765af7bf990dfd133e606d88eeefdedd444a27b20ef81"
   }
 }

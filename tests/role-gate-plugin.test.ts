@@ -244,3 +244,128 @@ describe("治理面写门留痕：拒绝与放行都落一行 ledger", () => {
     expect(rows[0].reason).toContain("租约")
   })
 })
+
+/**
+ * 契约类拒绝的**可行动诊断**（`role-gate[contract]:`）——
+ * 对应 improvement `role-gate-edit-tool-contract-drift`（A 组）。
+ *
+ * ⚠ 本组用例的核心是 **AC-A1 判定矩阵不变式**：门控的 allow/deny **逐项**与「改动前快照」一致
+ *   ⇒ 证明这次改动**只改诊断、不改判定**（放宽判定 = 破坏 fail-closed 边界）。
+ *
+ * ⚠⚠ **矩阵里的 input 一律是「到达门控时」的形状（= 宿主 `tool-input-repair` 之后）**：
+ *   宿主 schema 是 `additionalProperties: false` ⇒ repair 会**删掉未声明的键**
+ *   ⇒ 模型送 `file_path` 时，门控实际看到的是 **`{oldString, newString}`（无路径键）**。
+ *   ⚠ 因此**「别名键」不是 hook 级的判别性用例**（删键后与「模型压根没给路径键」形状相同）；
+ *   判别性的事实是**单元级**的：`extractWriteTarget({file_path})` **接受**该键
+ *   （见 `tests/role-policy.test.ts`）⇒ 问题不在我们的键词表，在**上游删键**。
+ *   ⚠ `{file}` / `{filepath}` / `{}` / 字符串化 属「门控先天不收」，**不具判别力**，单独成组。
+ */
+describe("契约类拒绝：判定矩阵不变式 + 文案可行动", () => {
+  /** 事件构造：可指定整个 `input`（矩阵用例需要非 `path` 键）。 */
+  const event = (input: unknown, tool = "edit"): any => ({ tool, input, sessionID: SID })
+
+  test("AC-A1 判定矩阵不变式：allow/deny 逐项与改动前快照一致", async () => {
+    const fx = makeFixture({ role: "builder" })
+    const { hook } = await loadHook(fx)
+    const inRepo = path.join(fx.repo, "src", "foo.ts")
+
+    // —— 允许面：键词表内的路径键（`path` / `filePath` / `file_path`）——
+    //    ⚠ 别名键能被接受**恰恰是根因的一半**：宿主 repair 会先把它删掉。
+    for (const key of ["path", "filePath", "file_path"]) {
+      await expect(hook(event({ [key]: inRepo, oldString: "a", newString: "b" }))).resolves.toBeUndefined()
+    }
+    await expect(hook(event({ path: inRepo, file_path: inRepo, oldString: "a", newString: "b" }))).resolves.toBeUndefined()
+    await expect(hook(event({ path: inRepo, content: "x" }, "write"))).resolves.toBeUndefined()
+
+    // —— 拒绝面：**到达门控时无路径键**（= repair 删掉别名键后的真实形状）——
+    await expect(hook(event({ oldString: "a", newString: "b" }))).rejects.toThrow(/role-gate\[contract\]/)
+    await expect(hook(event({ oldString: "a", newString: "b", content: "c" }))).rejects.toThrow(/role-gate\[contract\]/)
+
+    // —— 拒绝面：路径键存在但不可用 ——
+    await expect(hook(event({ path: "", oldString: "a", newString: "b" }))).rejects.toThrow(/role-gate\[contract\]/)
+    await expect(hook(event({ path: 123, oldString: "a", newString: "b" }))).rejects.toThrow(/role-gate\[contract\]/)
+
+    // —— 拒绝面（不具判别性：门控先天不收）——
+    await expect(hook(event({ file: "/x/y.md", oldString: "a", newString: "b" }))).rejects.toThrow(/role-gate\[contract\]/)
+    await expect(hook(event({ filepath: "/x/y.md", oldString: "a", newString: "b" }))).rejects.toThrow(/role-gate\[contract\]/)
+    await expect(hook(event({}))).rejects.toThrow(/role-gate\[contract\]/)
+    await expect(hook(event(JSON.stringify({ path: inRepo, oldString: "a", newString: "b" })))).rejects.toThrow(
+      /role-gate\[contract\]/,
+    )
+    await expect(hook(event(null))).rejects.toThrow(/role-gate\[contract\]/)
+    await expect(hook(event([]))).rejects.toThrow(/role-gate\[contract\]/)
+  })
+
+  test("AC-A2 文案可行动：含 contract 前缀 / 键列表 / 指向 path 的下一步，且不再归因「工具契约变更」", async () => {
+    const fx = makeFixture({ role: "builder" })
+    const { hook } = await loadHook(fx)
+    let message = ""
+    try {
+      // 到达门控时的真实形状（repair 已删掉别名键 ⇒ 只剩写意图键）
+      await hook(event({ oldString: "a", newString: "b" }))
+    } catch (e: any) {
+      message = String(e?.message ?? e)
+    }
+    expect(message).toContain("role-gate[contract]:")
+    expect(message).toContain("newString")
+    expect(message).toContain("path")
+    expect(message).toContain("顶层键")
+    expect(message).toContain("下一步")
+    expect(message).not.toContain("工具契约变更")
+    expect(message).toContain("fail-closed")
+  })
+
+  test("AC-A3 不泄值：只出现键名，不出现 oldString/newString/content 的内容", async () => {
+    const fx = makeFixture({ role: "builder" })
+    const { hook } = await loadHook(fx)
+    const secret = "SECRET-BODY-9f3c"
+    let message = ""
+    try {
+      await hook(event({ oldString: secret, newString: secret, content: secret }))
+    } catch (e: any) {
+      message = String(e?.message ?? e)
+    }
+    expect(message).not.toContain(secret)
+    expect(message).toContain("oldString")
+  })
+
+  test("AC-A3 键名消毒：控制字符被剥除、超长键名被截断（键名也由模型控制）", async () => {
+    const fx = makeFixture({ role: "builder" })
+    const { hook } = await loadHook(fx)
+    let message = ""
+    try {
+      await hook(event({ ["evil\nkey"]: 1, ["x".repeat(80)]: 2, oldString: "a" }))
+    } catch (e: any) {
+      message = String(e?.message ?? e)
+    }
+    expect(message).not.toContain("evil\nkey")
+    expect(message).toContain("evilkey")
+    expect(message.length).toBeLessThan(2000)
+  })
+
+  test("AC-A5 诊断自身不抛：null / 数组 / Proxy(ownKeys 抛) ⇒ 仍是 contract 错误", async () => {
+    const fx = makeFixture({ role: "builder" })
+    const { hook } = await loadHook(fx)
+    const hostile = new Proxy(
+      {},
+      {
+        ownKeys() {
+          throw new Error("ownKeys boom")
+        },
+      },
+    )
+    await expect(hook(event(null))).rejects.toThrow(/role-gate\[contract\]/)
+    await expect(hook(event([]))).rejects.toThrow(/role-gate\[contract\]/)
+    await expect(hook(event(hostile))).rejects.toThrow(/role-gate\[contract\]/)
+  })
+
+  test("AC-A6 无副作用：contract 分支不留痕（ledger 行数不变）且非写类工具不触发 contract 错误", async () => {
+    const fx = makeFixture({ role: "builder" })
+    const { hook } = await loadHook(fx)
+    await expect(hook(event({ oldString: "a", newString: "b" }))).rejects.toThrow(/role-gate\[contract\]/)
+    expect(ledgerRows(fx).length).toBe(0)
+    // 门控面只含 edit / write ⇒ read / shell 不产生 contract 错误
+    await expect(hook(event({ oldString: "a" }, "read"))).resolves.toBeUndefined()
+    await expect(hook(event({ oldString: "a" }, "shell"))).resolves.toBeUndefined()
+  })
+})

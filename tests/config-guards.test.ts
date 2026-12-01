@@ -1585,6 +1585,8 @@ describe("subagent 输入契约：规则真源 ↔ prompt / description 一致",
         "backend-handoff-role-class.md", "front-delegate-architecture.md",
         "front-delegate-testing.md", "front-delegate-usage.md", "dual-session-delegation.md",
         "model-fallback-usage.md", "review-automation-backlog.md", "rdd-workflow-product-issues.md",
+        // 2026-12-01（role-gate-edit-tool-contract-drift D 组）：上游「路径别名键被删」证据快照 + 人工复核清单
+        "upstream-role-gate-alias-evidence.md",
       ],
       lib: [
         "delegate-core.ts", "delegate-async.ts", "model-fallback-core.ts", "subagent-contract-core.ts",

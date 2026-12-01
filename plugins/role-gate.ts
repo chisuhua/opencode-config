@@ -18,7 +18,7 @@ import { Plugin } from "@opencode/plugin"
 import { appendLedger, canonicalRoot, redactAndTruncate } from "../lib/delegate-core.ts"
 import { readSessionPartition, resolveRole } from "../lib/role-identity.ts"
 import { checkLeaseForWrite } from "../lib/role-lease.ts"
-import { defaultGovernanceRoot, evaluateWrite, extractWriteTarget } from "../lib/role-policy.ts"
+import { defaultGovernanceRoot, diagnoseWriteTarget, evaluateWrite, extractWriteTarget } from "../lib/role-policy.ts"
 
 const WRITE_TOOLS = new Set(["edit", "write"])
 
@@ -48,13 +48,34 @@ export default Plugin.define({
       const tool = event?.tool
       if (typeof tool !== "string" || !WRITE_TOOLS.has(tool)) return
 
-      const input = event?.input ?? {}
-      // ⚠ 宿主字段名是 `path`（层 2 e2e 实测）；取不到 ⇒ **fail-closed**
-      //   （旧实现 `if (!filePath) return` = 静默放行 ⇒ 门控形同不存在）
+      const rawInput = event?.input
+      const input = rawInput ?? {}
+      // ⚠ 宿主字段名是 `path`（层 2 e2e 实测）—— ⚠️ 该实测**只对 `path` 形态成立**：
+      //   宿主的 `edit`/`write` input schema 是 `additionalProperties: false`，而核心插件
+      //   `tool-input-repair` 挂在**同一个** `execute.before`、注册更早，会**删掉未声明的键**
+      //   ⇒ 形如 `file_path` / `filePath` / `file` 的别名键**在到达本门控前已消失**
+      //   （现场数据 2026-11-30：3 仓 6 会话）。⇒ 取不到 ⇒ **fail-closed**（不得静默放行），
+      //   且**不得**把原因归为「工具契约变更」（真因见下）。
       const filePath = extractWriteTarget(input)
       if (!filePath) {
+        // ⚠ **只报形状，不报值**（值是文件内容）⇒ 键名也要消毒（键名由模型控制）。
+        //   ⚠ 诊断用**原始** input（不取归一后的 `{}`）⇒ `kind` 忠实反映真实形态
+        //   （`null` / `undefined` 不会被 `?? {}` 抹成 `object`）。
+        const d = diagnoseWriteTarget(rawInput, tool === "edit" ? "edit" : "write")
+        const intent = d.intentKeys.length > 0 ? `有写意图键 [${d.intentKeys.map((k) => `\`${k}\``).join(", ")}] 但无路径键` : "无路径键、也无写意图键"
+        const pathState = d.pathKey.present
+          ? `存在（值类型 ${d.pathKey.valueKind}，非空=${d.pathKey.nonEmpty}）`
+          : "不存在"
         throw new Error(
-          `role-gate: 无法从 ${tool} 的参数解析目标路径（工具契约变更？）⇒ 拒绝写类调用（fail-closed）`,
+          `role-gate[contract]: 无法从 ${tool} 的参数解析目标路径 ⇒ 拒绝写类调用（fail-closed）\n` +
+            `  · input 类型 = ${d.kind}；顶层键 = [${d.keys.map((k) => `\`${k}\``).join(", ")}]；写意图 = ${intent}\n` +
+            `  · path 键 = ${pathState}\n` +
+            `  · 判读（两种成因，本形状**不足以**区分，但调用方知道）：\n` +
+            `      ① 若你确实提供了路径 ⇒ 几乎必然是「宿主 tool-input-repair 按 additionalProperties=false ` +
+            `删除了未声明的路径别名键」（edit/write 只声明 path）；\n` +
+            `      ② 若你并未提供路径 ⇒ 本调用本就缺 schema 必填的 path，宿主也会拒，与门控无关；\n` +
+            `      事后取证：该 tool part 的 state.input 保留了 repair 之前的原始键。\n` +
+            `  · 下一步：用 path 提供目标路径后重试`,
         )
       }
 

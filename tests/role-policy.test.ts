@@ -18,7 +18,9 @@ import { switchRole } from "../lib/role-lease.ts"
 import {
   ROLE_WRITE_POLICY,
   decideWrite,
+  diagnoseWriteTarget,
   evaluateWrite,
+  extractWriteTarget,
   resolveArchPaths,
   shouldGateSession,
 } from "../lib/role-policy.ts"
@@ -506,5 +508,131 @@ describe("治理面命中信息：decideWrite 把「是否治理面」暴露给�
     } finally {
       rmSync(link, { force: true })
     }
+  })
+})
+
+/**
+ * `diagnoseWriteTarget` —— 解析失败时的**形状诊断**（improvement `role-gate-edit-tool-contract-drift` A 组）。
+ *
+ * ⚠ **只报形状、不报值**：写类调用的值是文件内容 ⇒ 诊断里出现值即泄内容。
+ * ⚠ 键名**同样不可信**（由模型控制）⇒ 必须消毒（剥控制字符 + 截断）。
+ * ⚠ 诊断**自身不得抛错**：input 可能是 `null` / 数组 / `Date` / class 实例 / `Proxy`。
+ */
+describe("diagnoseWriteTarget —— 形状诊断（只报形状，不报值）", () => {
+  test("别名键形状：pathKey.present=false（键被上游删掉后门控看不到 path）", () => {
+    const d = diagnoseWriteTarget({ file_path: "/a/b.md", oldString: "x", newString: "y" }, "edit")
+    expect(d.kind).toBe("object")
+    // ⚠ 顺序 = **路径键优先**（`file_path` 属路径键字面量）→ 再意图键 → 其余按序；意图键按**原始**顺序
+    expect(d.keys).toEqual(["file_path", "oldString", "newString"])
+    expect(d.intentKeys).toEqual(["oldString", "newString"])
+    expect(d.pathKey).toEqual({ present: false, valueKind: "none", nonEmpty: false })
+  })
+
+  test("写意图键按工具判定：write 只认 content，edit 只认 oldString/newString", () => {
+    expect(diagnoseWriteTarget({ content: "c" }, "write").intentKeys).toEqual(["content"])
+    expect(diagnoseWriteTarget({ content: "c" }, "edit").intentKeys).toEqual([])
+    expect(diagnoseWriteTarget({ oldString: "o", newString: "n" }, "edit").intentKeys).toEqual(["oldString", "newString"])
+    // 未知工具 ⇒ 退回全集
+    expect(diagnoseWriteTarget({ content: "c" }).intentKeys).toEqual(["content"])
+  })
+
+  test("区分「path 缺失」与「path 存在但不可用」：两类诊断不能混淆", () => {
+    expect(diagnoseWriteTarget({ oldString: "o" }, "edit").pathKey.present).toBe(false)
+    expect(diagnoseWriteTarget({ path: "" }, "edit").pathKey).toEqual({
+      present: true,
+      valueKind: "string",
+      nonEmpty: false,
+    })
+    expect(diagnoseWriteTarget({ path: 123 }, "edit").pathKey).toEqual({
+      present: true,
+      valueKind: "number",
+      nonEmpty: false,
+    })
+    expect(diagnoseWriteTarget({ path: null }, "edit").pathKey).toEqual({
+      present: true,
+      valueKind: "null",
+      nonEmpty: false,
+    })
+  })
+
+  test("非对象输入：kind 如实记录，键列表为空", () => {
+    expect(diagnoseWriteTarget(null, "edit").kind).toBe("null")
+    expect(diagnoseWriteTarget(undefined, "edit").kind).toBe("undefined")
+    expect(diagnoseWriteTarget("{}", "edit").kind).toBe("string")
+    expect(diagnoseWriteTarget([], "edit").kind).toBe("object")
+    expect(diagnoseWriteTarget([], "edit").keys).toEqual([])
+  })
+
+  test("诊断自身不抛：Proxy(ownKeys 抛) ⇒ 降级为空键列表", () => {
+    const hostile = new Proxy(
+      {},
+      {
+        ownKeys() {
+          throw new Error("ownKeys boom")
+        },
+      },
+    )
+    const d = diagnoseWriteTarget(hostile, "edit")
+    expect(d.kind).toBe("object")
+    expect(d.keys).toEqual([])
+  })
+
+  test("键名消毒：控制字符被剥除、超长键名被截断、键名不 trim", () => {
+    const d = diagnoseWriteTarget({ ["evil\nkey"]: 1, ["x".repeat(80)]: 2, [" pad "]: 3 }, "edit")
+    expect(d.keys).toContain("evilkey")
+    expect(d.keys).not.toContain("evil\nkey")
+    expect(d.keys.some((k) => k.startsWith("x".repeat(40)))).toBe(true)
+    expect(d.keys.some((k) => k.endsWith("…"))).toBe(true)
+    expect(d.keys).toContain(" pad ") // 键名**不** trim（trim 会掩盖真实的键拼写问题）
+  })
+
+  test("AC-A5 诊断自身不抛：`get` trap 抛的 Proxy ⇒ pathKey 降级为「不存在」而非抛错", () => {
+    const hostile = new Proxy(
+      {},
+      {
+        get(_t, prop) {
+          if (prop === "path") throw new Error("get boom")
+          return undefined
+        },
+      },
+    )
+    const d = diagnoseWriteTarget(hostile, "edit")
+    expect(d.kind).toBe("object")
+    expect(d.pathKey.present).toBe(false)
+    expect(d.pathKey.valueKind).toBe("none")
+  })
+
+  test("意图判定在**原始**键名上做：消毒后才「像」意图键的名字不算（防自造假阳性）", () => {
+    const d = diagnoseWriteTarget({ ["old\nString"]: 1, ["x".repeat(3)]: 2 }, "edit")
+    expect(d.intentKeys).toEqual([])
+    expect(d.keys.join("")).toContain("oldString") // 显示层已消毒
+  })
+
+  test("路径键优先展示（先排序后截断会把 path 挤掉）", () => {
+    const input: Record<string, unknown> = {}
+    for (let i = 0; i < 30; i++) input[`zz${i}`] = 1
+    input["file_path"] = "/x/y.md"
+    const d = diagnoseWriteTarget(input, "edit")
+    expect(d.keys[0]).toBe("file_path")
+  })
+
+  test("键数量有上限（键名由模型控制 ⇒ 无界）", () => {
+    const input: Record<string, unknown> = {}
+    for (let i = 0; i < 40; i++) input[`k${i}`] = 1
+    const d = diagnoseWriteTarget(input, "edit")
+    expect(d.keys.length).toBeLessThanOrEqual(13) // 12 + 1 条溢出指示
+    expect(d.keys[d.keys.length - 1]).toContain("+28")
+  })
+
+  test("根因判别性（单元级）：我们的键词表**接受** `file_path`/`filePath` ⇒ 问题不在键词表，在上游删键", () => {
+    // ⚠ 这是「别名键被宿主 repair 删掉」这一根因的**判别性事实**：
+    //   若键词表不认 `file_path`，门控就会恒 fail-closed（与本次改动无关）；
+    //   事实是我们**认**它 ⇒ 它消失只能是**上游删掉了**（additionalProperties:false + repair 删未声明键）。
+    expect(extractWriteTarget({ file_path: "/a/b.md" })).toBe("/a/b.md")
+    expect(extractWriteTarget({ filePath: "/a/b.md" })).toBe("/a/b.md")
+    expect(extractWriteTarget({ path: "/a/b.md" })).toBe("/a/b.md")
+    // 对照：键词表**不**收的（先天不收 ⇒ 与 repair 无关的独立面）
+    expect(extractWriteTarget({ file: "/a/b.md" })).toBeNull()
+    expect(extractWriteTarget({ filepath: "/a/b.md" })).toBeNull()
   })
 })
