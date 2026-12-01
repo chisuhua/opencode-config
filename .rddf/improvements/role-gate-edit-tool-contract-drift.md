@@ -1,5 +1,5 @@
 ---
-状态: 待审查
+状态: 已批准·待实施
 优先级: P1
 revision_count: 1
 last_feedback_id: null
@@ -10,12 +10,19 @@ metis_review: 1 轮（2026-11-30，结论见下方「metis 结论与逐条处置
 
 # role-gate-edit-tool-contract-drift —— `file_path`/`filePath` 别名键在到达门控前已被上游裁剪 ⇒ 报错文案误归因；其余键形态属门控先天不收（**不是**同一缺陷）
 
-> **实施状态**：📌 **未启动**（本文件是**改进提案**，不是实现）。
-> **5 段草稿**（Why / What Changes / Acceptance / Capabilities / Impact）。**planner 产出**（本仓 `~/.config/opencode`）。
-> **决策真源**：`docs/adr/ADR-role-aware-permissions.md` **D2**（门控面）/ **D5**（免宣称清单）/ **V13**（三处登记）。
-> **根因状态**：✅ **已确证**（2026-11-30）。上一版（`revision_count: 0`）并列的 H1/H2/H3 与「恒 fail-closed」「扩充候选键集」**全部作废**，理由见 §Why「被推翻的旧假设」。
+> **决策依据**：`docs/adr/ADR-role-aware-permissions.md` **D2**（门控面 = `edit`/`write` 按路径判）与
+> **D5**（免宣称清单）。**本 change 不新增门控语义** —— fail-closed **不动**，只把「合法写盘被误拒且
+> 报错误归因」修成**可诊断**；**D5 追加两项免宣称登记**属**既有清单的补记**（Code Mode `Bun.*` /
+> `patch`），按 ADR 行走 architect + oracle → critic。
+> 5 段草稿（Why / What Changes / Acceptance / Capabilities / Impact）—— planner 产出（2026-11-30）。
+> **metis**：1 轮（2026-11-30），26 条 finding 的逐条处置见文件内「metis 结论与逐条处置」段（含 1 条部分采纳）。
+> **归属**：机制面（`lib/role-policy.ts` + `plugins/role-gate.ts` + `tests/**`）⇒ **builder**；
+> 治理面（ADR D5 补记 + `docs/MULTI-AGENT-DESIGN.md` + `prompts/**`）⇒ **architect**；
+> 两者属**同一 patch series** ⇒ 共用一轮 oracle → critic。
+> **批准**：2026-12-01（用户明示批准）。批准范围 = 本文件 §What Changes 的 **A 组 / C 组 / D 组**；
+> **不批准**任何「扩充路径键词表」与「解析不到就放行」类改法（Non-goal 已写死）。
 > **执行路径**：`plugins/**` / `lib/**` = **机制面**（被 `GOVERNANCE_FORBIDDEN_ROOTS` 排除在治理面之外）⇒ **实施归 builder**，**无豁免 ⇒ 必须 oracle → critic**；`docs/adr/**` / `docs/**` / `prompts/**` = **治理面** ⇒ 归 architect（本轮实测：architect 对 `lib/role-policy.ts` 的 edit 被门控拒绝）。
-> **⛔ 本提案不含实施**：只登记根因、修法边界与判据。
+> **根因状态**：✅ **已确证**（2026-11-30，现场数据 + 宿主源码）。上一版并列的 H1/H2/H3 与「恒 fail-closed」「扩充候选键集」**全部作废**，理由见 §Why「被推翻的旧假设」。
 
 ## metis 结论与逐条处置
 
