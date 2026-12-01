@@ -57,7 +57,24 @@ critic 对三问 focus 的结论：D5 八项与 D2 自洽（不改变门控面�
 | F4 | 收窄 `execute` 可实质缩小 D5⑦ 绕过面 | 登记为候选提案（属产品决策） |
 | F5 | MAD §2.8.8 引言「十六项」与 D9 表实际 18 项漂移 | **范围外**（commit-gate 机制）⇒ 记录不修 |
 
-## 4. 机械载体
+## 4. 运行时 e2e 的 A/B 判定（`test_role_gate_runtime.bats` ⇒ fail，**非本批回归**）
+
+本批改了 `plugins/role-gate.ts` ⇒ e2e-runtime 的触发表命中 `test_role_gate_runtime.bats` ⇒ 实跑**失败**。
+⇒ 做了 **base A/B**（把机制文件还原到 base `e2eb59f3` 跑同一用例，再还原）：
+
+| 版本 | RG-7（AC17）真后端不受门控 | RG-8（AC17）plan 主会话不参与门控 |
+|---|---|---|
+| **base**（`e2eb59f3` 机制文件） | ❌ **失败**（同一断言：`git status --porcelain -- src` 无新增） | — |
+| **本批**（HEAD） | ❌ 失败（**同一断言**） | ✅ 通过 |
+
+⇒ **既存失败，非本批引入**：① 失败断言是「`src/` 下没有新增文件」，**不是**门控错误 ——
+`rg7.json` 里 **零** `role-gate` 命中 ⇒ 该用例的 `! grep -q 'role-gate'` 断言**通过** ⇒ 后端写没落地的原因在
+**门控之外**（模型行为 / 宿主写工具层）；② 本批**逐字未改抛错条件**（`extractWriteTarget` 返回 null 才抛），
+且新文案仍以 `role-gate[contract]:` 开头 ⇒ 断言的命中与否前后**必然一致**；③ 触发它的是**本批改了 `plugins/role-gate.ts`**
+⇒ 该用例**首次被本地触发器跑到**（CI 里 runtime 用例全部 skip ⇒ 这类失败对 CI 不可见）。
+⇒ **处置**：登记为 F6（跨仓；建议在 e2e 仓把 RG-7 进 `tests/KNOWN_FAILURES.txt` 或修用例本身），**本批不改 e2e 仓**。
+
+## 5. 机械载体
 
 - 判定矩阵不变式：`tests/role-gate-plugin.test.ts`（AC-A1）
 - 诊断单测：`tests/role-policy.test.ts`（形状 / 消毒 / 不抛 / 键数上限 / 原始键意图判定 / 路径键优先 / 判别性事实）

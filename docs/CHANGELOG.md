@@ -17,7 +17,7 @@
 > **同批（跨仓 · 只登记）**：`docs/upstream-role-gate-alias-evidence.md`（上游证据快照 + **人工复核清单**，行号只对上游 `9cd59d91e3` 成立）+ `scripts/check-upstream-anchors.sh` 新增 `--require-src`（缺上游源码 ⇒ **rc=3**，缺仓不算一致；默认口径仍 SKIP=0 不破 CI；机判用例 `tests/check-upstream-anchors.test.ts`）。
 > **守卫改造**：`tests/role-exemptions.test.ts` 的 AC 面解析由「恰好 1 个候选」改为「**六项面（归档 proposal）∪ 新增项面（新 change）**」的文本并集（归档 proposal 不可回改 ⇒ 新项只能另立 change 登记，D9 十七项同款做法）；并加**防假绿**检查（新增项面顶满了六项面的缺项 ⇒ 红）—— 已按 oracle 意见**收窄**为「仅当六项面确实缺项时才报」以消除假红面。
 > **回滚**：`.rddf/rollback/governance-paths-config.json` 内嵌 `plugins/role-gate.ts` 的 `find` 锚点**含 import 行** ⇒ 机制改动后必然失配 ⇒ 已同步 + 按 ADR D5 撤 `last_drill` 退 `proving` → 演练 → 回填 `active`（两段式）。
-> **已知缺口（认账）**：① 本批的诊断代码**无独立回滚载体**（`role-aware-permissions` 机制为 `exempt`）⇒ 回滚 `governance-paths-config` 后会留下「诊断在、旧门控文字被还原」的拼接态；② `role_gate_contract` 类拒绝**不落账**（拒绝发生在任何 `appendLedger` 之前）⇒ 事后只能翻 `session_part`；③ 「AC 面并集」把「归档不可回改」的一次性约束变成永久守卫复杂度 ⇒ 替代方案（免宣称项清单改为**机读真源**）登记为待办。
+> **已知缺口（认账）**：① 本批的诊断代码**无独立回滚载体**（`role-aware-permissions` 机制为 `exempt`）⇒ 回滚 `governance-paths-config` 后会留下「诊断在、旧门控文字被还原」的拼接态；② `role_gate_contract` 类拒绝**不落账**（拒绝发生在任何 `appendLedger` 之前）⇒ 事后只能翻 `session_part`；③ 「AC 面并集」把「归档不可回改」的一次性约束变成永久守卫复杂度 ⇒ 替代方案（免宣称项清单改为**机读真源**）登记为待办；④ 运行时 e2e `test_role_gate_runtime.bats` 的 **RG-7 失败为既存失败**（base A/B 实证：base `e2eb59f3` 同样失败、同一断言；且失败**不涉及**门控 ⇒ `rg7.json` 零 `role-gate` 命中）—— 本批改 `plugins/role-gate.ts` 只是**首次触发**了它（CI 里 runtime 用例全 skip ⇒ 此类失败对 CI 不可见）⇒ 跨仓登记，不在本批修。
 > **审查**：oracle（治理面，**BLOCK** ⇒ 3 处治理文字 + 3 处代码 + 若干中等项，**全部处置**）+ critic（见 `.rddf/reviews/role-gate-contract-diagnosis-review.md`）。
 
 
