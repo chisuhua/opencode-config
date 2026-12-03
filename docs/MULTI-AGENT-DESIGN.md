@@ -69,7 +69,7 @@
 
 | Agent | Mode | 角色 | Model | Temperature | Context |
 |---|---|---|---|---|---|
-| **build** | primary | 严谨代码工程师 | `alibaba-cn/qwen3.8-flash` | 0.1 | 1,000,000 |
+| **build** | primary | 严谨代码工程师 | `alibaba-token-plan-cn/qwen3.8-flash` | 0.1 | 1,000,000 |
 | **plan** | primary | 设计者+只读规划 | `minimax-cn/MiniMax-M3.1-Flash` | —（未设） | 1,000,000 |
 | **explore** | subagent | 本地代码搜索 | `commandcode/stealth/glyph-cluster:free` | 0.1 | 256,000† |
 | **librarian** | subagent | 外部文档/依赖调研 | `commandcode/stealth/glyph-cluster:free` | 0.1 | 256,000† |
@@ -105,6 +105,14 @@
 > Context 列按 §5.1 口径重算（配置声明优先：`opencode-go/deepseek-v4.1-flash` = 524,288；其余取 models.dev 值）。
 > 同批同步 §5.1 provider 池表 / §5.2 模型选择表 / §5.3 关键决策 / §5.4 生效链与
 > `docs/SUBAGENT-ORCHESTRATION.md` / `docs/model-fallback-usage.md`；判据 = `tests/config-guards.test.ts` 的「agent 模型清单」用例。
+>
+> **v2.97 订正（2026-12-04）**：**build 换到 token-plan 通道 + 降级链候选迁到 `opencode` 主 provider + 死 ID 修正 + 轻量链加官方免费档**——
+> ① **build**：顶层默认与 agent 模型 `alibaba-cn/qwen3.8-flash` → **`alibaba-token-plan-cn/qwen3.8-flash`**（同族同型号，换 token-plan 通道）；
+> ② **降级链 provider 迁移**：`opencode-go/*` → `opencode/*`（主 provider 单价更低：`deepseek-v4.1-flash` 0.12/0.48 vs Go 0.15/0.6；**降级链内** Go 侧只留 oracle / critic 的 `minimax-m4` —— catalog 里唯一的 M4，Go 套餐下 cost=0；⚠ 生效配置的 general / plan-worker 链头与 `plan-models.json` 仍在 Go 侧）；
+> ③ **死 ID 修正 4 类 9 处**（判据 = `opencode models` 全量 378 条 + 手册规定的实跑探针）：（a）`commandcode/recursive/flint-v1.0:free`（链首，实跑 `provider.no-route`）⇒ **删除**（同槽位已有 `opencode/flint-40b-free`）；（b）`opencode/minimax-m3.1-flash`（主 provider 无此 id）⇒ **改名为** `opencode/minimax-m3`；（c）`minimax-cn/MiniMax-M4` + `commandcode/minimax/minimax-m4`（皆不存在）⇒ **合并为** `opencode-go/minimax-m4`；
+> ④ **explore / librarian / title / context-builder 的链首 3 个候选** = opencode 官方免费档 `deepseek-v4.1-flash-free` / `hy4-flash-free` / `flint-40b-free`（实跑：cost=0、工具调用正常、explore 三段式合规）；
+> ⑤ **免费档配额是滚动窗口**（16:49 仍 cost=0，16:53 即 `provider.free-limit/429`）⇒ 免费候选 429 按 `rate-limited` 原地等 2 轮退避（≈1.5s）再换链；3 个免费候选连排最坏 ≈4.5s 才落到付费候选。免费档的 426 版本门禁已由 `scripts/opencode-update.sh` 上报真实版本号修复。**⚠ 兜底口径**：**未列举的状态码一律 `client-error` ⇒ 不降级**（含 426 / 410 等）⇒ 免费档若返回 426 / 410，**会话会卡在该候选**（需人工 `/model` 切走）——与 §5.4「降级条件」行同源（`lib/model-fallback-core.ts` 的兜底分支）。
+> 同批同步 §5.1 provider 池表 / §5.2 模型选择表 / §5.4 生效链 / `docs/SUBAGENT-ORCHESTRATION.md` / `docs/model-fallback-usage.md` / `docs/CHANGELOG.md`；判据 = `tests/config-guards.test.ts` 的「agent 模型清单」用例。
 >
 > **v2.63 订正（2026-11-23）**：**metis** 由 `opencode-go/deepseek-v4.1-flash` 切到 **`kimi-code/kimi-for-coding`**（与 oracle / critic 同款，未声明 `variant`）⇒ Context 取配置的 provider 级 `limit.context = 1,048,576`（**不带 `†`**：该值已在配置声明）。同批同步 §5.1 provider 池表 / §5.2 模型选择表 / §5.3 关键决策句与 `docs/SUBAGENT-ORCHESTRATION.md`；判据 = `tests/config-guards.test.ts` 的「agent 模型清单」用例。
 >
@@ -957,10 +965,10 @@ shell 层另加 `cat/head/tail *.env` 拦截（只读 agent `deny`，build `ask`
 | Provider | Models 数 | 当前 agent 用途 |
 |---|---|---|
 | `commandcode`（models.dev 内建）| — | explore / librarian / context-builder / title（`stealth/glyph-cluster:free`）；`deepseek/deepseek-v4.1-flash` 因**额度耗尽**（429）已移出 agent 与降级链 |
-| `minimax-cn`（厂商直连，anthropic 协议）| 2 | plan / front（`MiniMax-M3.1-Flash`）；`MiniMax-M3` 在池内但无 agent 使用 |
-| `minimax-cn-openai`（厂商直连，OpenAI 兼容协议）| 1 | **当前无 agent 声明**（v2.60 起用于 build 的 A/B；**v2.96 起 build 改用 `alibaba-cn/qwen3.8-flash`**）|
-| `opencode-go` | 1 | general / plan-worker（`deepseek-v4.1-flash`）；也是 `model-fallback.json` 降级链候选（§5.4）|
-| `opencode`（内建免费）| — | 当前无 agent 声明（v2.12 起 explore / librarian / context-builder / title 先后切走）|
+| `minimax-cn`（厂商直连，anthropic 协议）| 2 | plan / front（`MiniMax-M3.1-Flash`）；`MiniMax-M3` 在池内但无 agent 使用（**v2.97 起为 metis 降级链首候选**）|
+| `minimax-cn-openai`（厂商直连，OpenAI 兼容协议）| 1 | **当前无 agent 声明**（v2.60 起用于 build 的 A/B；**v2.96 起 build 改用 `alibaba-cn/qwen3.8-flash`，v2.97 再切到 `alibaba-token-plan-cn/qwen3.8-flash`**）|
+| `opencode-go` | 1 | general / plan-worker（`deepseek-v4.1-flash`）；也是 `model-fallback.json` 降级链候选（§5.4；**v2.97 起含 `minimax-m4`** = oracle / critic 的首候选）|
+| `opencode`（内建：免费档 + 主 provider）| — | 无 agent 声明（链头不是它）；**v2.97 起是降级链主力候选**：免费档 `deepseek-v4.1-flash-free` / `hy4-flash-free` / `flint-40b-free`，付费 `deepseek-v4.1-flash` / `minimax-m3` / `glm-5.3-flash` |
 | `kimi-code`（厂商直连）| 2 | oracle / critic / metis（`kimi-for-coding`）；`k3-256k` 在池内但无 agent 使用 |
 | `openstarry`（中转网关）| 7 | 无 agent 声明；**不在**降级链（实测该 provider 403「订阅额度不足」，见 §5.4）。池内另有 `glm-5.3-flash` / `deepseek-v4.1-flash-1017` / `kimi-k2.7-code` / `kimi-k2.6` / `qwen3.7-plus` / `MiniMax-M2.7-highspeed` |
 
@@ -998,7 +1006,7 @@ shell 层另加 `cat/head/tail *.env` 拦截（只读 agent `deny`，build `ask`
 
 | Agent | 选用 model | rationale |
 |---|---|---|
-| build | `alibaba-cn/qwen3.8-flash` | 主对话模型；1M 上下文吃得下长会话；也是降级链的链头（§5.4）。**v2.96 换线**：`alibaba-cn/qwen3.7-flash` 实测**工具调用参数丢键**（384 次调用 65 次丢键 / 28 次全丢 ⇒ 空参数 ⇒ 门控 fail-closed 拒绝），改同族 `qwen3.8-flash`（1,647 次调用 0 次丢键）|
+| build | `alibaba-token-plan-cn/qwen3.8-flash` | 主对话模型；1M 上下文吃得下长会话；也是降级链的链头（§5.4）。**v2.96 换线**：`alibaba-cn/qwen3.7-flash` 实测**工具调用参数丢键**（384 次调用 65 次丢键 / 28 次全丢 ⇒ 空参数 ⇒ 门控 fail-closed 拒绝），改同族 `qwen3.8-flash`（1,647 次调用 0 次丢键）；**v2.97 换通道**：同型号从 `alibaba-cn` 切到 `alibaba-token-plan-cn`（token-plan）|
 | plan | `minimax-cn/MiniMax-M3.1-Flash` | 与 build 同款：规划要读大量代码与文档，1M 上下文优先于成本 |
 | explore | `commandcode/stealth/glyph-cluster:free` | 速度优先、本地搜索 token 少（免费档；**v2.96 换 ID**：`deepseek/glyph-cluster-free` 在本账号**不存在** ⇒ `Model unavailable`）|
 | librarian | `commandcode/stealth/glyph-cluster:free` | 纯外部检索，轻量档足够（**v2.96 换 ID**，见 explore 行）|
@@ -1018,7 +1026,7 @@ shell 层另加 `cat/head/tail *.env` 拦截（只读 agent `deny`，build `ask`
 ### 5.3 关键决策
 
 - **不引入 Anthropic / OpenAI provider**——本地网络限制 + 成本考虑
-- **主对话链路（plan / front）用 `minimax-cn/MiniMax-M3.1-Flash`**——1M 上下文；这些 agent 的共同特征是「要读很多」，上下文比单价更决定可用性。**build 自 v2.96 改用 `alibaba-cn/qwen3.8-flash`**：`qwen3.7-flash` 实测**工具调用参数丢键**（含全丢 ⇒ 空参数 ⇒ 门控 fail-closed 拒绝）；历史轨迹：v2.60 build 走 `minimax-cn-openai`（OpenAI 兼容线路，治 anthropic 线路的 `tool.input-json` 截断，7 天基线 1.07%）⇒ A/B 判据见 CHANGELOG v2.60
+- **主对话链路（plan / front）用 `minimax-cn/MiniMax-M3.1-Flash`**——1M 上下文；这些 agent 的共同特征是「要读很多」，上下文比单价更决定可用性。**build 自 v2.97 改用 `alibaba-token-plan-cn/qwen3.8-flash`**（v2.96 起为同型号 `alibaba-cn/qwen3.8-flash`）：`qwen3.7-flash` 实测**工具调用参数丢键**（含全丢 ⇒ 空参数 ⇒ 门控 fail-closed 拒绝）；历史轨迹：v2.60 build 走 `minimax-cn-openai`（OpenAI 兼容线路，治 anthropic 线路的 `tool.input-json` 截断，7 天基线 1.07%）⇒ A/B 判据见 CHANGELOG v2.60
 - **重活链路（oracle / critic）用 `kimi-code/kimi-for-coding`**——架构分析 / 全仓扫描要吃下大量文件，1M 上下文
 - **杂活链路（general）用 `opencode-go/deepseek-v4.1-flash`**——多面手 fallback（524,288 上下文）；**metis 自 2026-11-23 起迁入重活链路**（`kimi-code/kimi-for-coding`，见 §2.1 / §5.2）；**v2.96 换线**：原 `commandcode/deepseek/deepseek-v4.1-flash` 本账号额度耗尽（429）
 - **轻量链路（explore / librarian / context-builder / title）用 `commandcode/stealth/glyph-cluster:free`**——检索与机械组装不需要长上下文（256,000）；历史调整：v2.12 内建免费档 → `opencode-go` → `commandcode/deepseek/deepseek-v4.1-flash`（内建免费档在 provider 侧报 HTTP 426），**v2.96 再改为 `stealth/glyph-cluster:free`**（`deepseek/glyph-cluster-free` 这个 ID 在本账号不存在 ⇒ `Model unavailable`）
@@ -1033,10 +1041,10 @@ OpenCode v2.2.5 **没有**原生的模型链配置：`agent.model` 是单值，s
 |---|---|
 | 入口 | `plugins/model-fallback.ts`（接线）+ `lib/model-fallback-core.ts`（纯逻辑）+ `tests/model-fallback-core.test.ts` |
 | 接线点 | `ctx.session.hook("retry", …)`：拿到 `{ agent, model, error, attempt, decision }`，必要时 `ctx.session.switchModel(...)` 后置 `decision = { retry: true }` |
-| 内置默认链 | `commandcode/deepseek/deepseek-v4.1-flash` → `minimax-cn/MiniMax-M3.1-Flash` → `openstarry/deepseek-v4.1-flash` → `opencode-go/deepseek-v4.1-flash`（**仅在没有配置文件时生效**；内置默认只覆盖 build 一个 agent）|
-| 当前生效链 | **链头 = agent 自己的默认模型**，其后接 `model-fallback.json` 的候选（去重）。**v2.96 起候选表按实跑探针重写**（不可用项已剔除；判据见 `docs/model-fallback-usage.md`）；build 的链 = `alibaba-cn/qwen3.8-flash`（链头）→ `opencode-go/deepseek-v4.1-flash` → `minimax-cn/MiniMax-M3.1-Flash` → `kimi-code/kimi-for-coding` → `opencode-go/minimax-m3.1-flash`；**`front` / `general` / `plan-worker` 亦有链**（v2.96 新增；`title` / `context-builder` 的链同期补齐）。**⚠ 死链不受降级保护**。**`openstarry` 被有意剔除** —— 实测该 provider 返回 403「订阅额度不足」，放进链里只是白等一次降级 |
+| 内置默认链 | `opencode-go/deepseek-v4.1-flash` → `minimax-cn/MiniMax-M3.1-Flash` → `kimi-code/kimi-for-coding` → `opencode-go/minimax-m3.1-flash`（**仅在没有配置文件时生效**；内置默认只覆盖 build 一个 agent）|
+| 当前生效链 | **链头 = agent 自己的默认模型**，其后接 `model-fallback.json` 的候选（去重）。**v2.96 起候选表按实跑探针重写**（不可用项已剔除；判据见 `docs/model-fallback-usage.md`）；build 的链 = `alibaba-token-plan-cn/qwen3.8-flash`（链头）→ `opencode/deepseek-v4.1-flash` → `minimax-cn/MiniMax-M3.1-Flash` → `kimi-code/kimi-for-coding` → `opencode/minimax-m3`；**`front` / `general` / `plan-worker` 亦有链**（v2.96 新增；`title` / `context-builder` 的链同期补齐）。**⚠ 死链不受降级保护**。**`openstarry` 被有意剔除** —— 实测该 provider 返回 403「订阅额度不足」，放进链里只是白等一次降级 |
 | 链推进 | 链尾失败且链首已恢复（冷却到期）时可**绕回链首**；换链预算 `chain.length * 2`，超限即放弃 |
-| 降级条件 | 401/403/404（模型级）立刻换；订阅额度不足（硬失败）立刻换；5xx / 网络类先原地退避 2 次再换；429 优先按 `retryAfterMs` 原地等待；**内容策略 / 上下文超限（`context length` / `token limit`）/ 400 / 413 / 422 一律不降级**（应走 compaction 或直接报错）——判定顺序上「内容策略 / 上下文超限」**先于**状态码短路，避免 400 + `forbidden` 被误判成模型不可用而拿弱模型去重试被拒的内容 |
+| 降级条件 | 401/403/404（模型级）立刻换；订阅额度不足（硬失败）立刻换；5xx / 网络类先原地退避 2 次再换；429 优先按 `retryAfterMs` 原地等待；**内容策略 / 上下文超限（`context length` / `token limit`）/ 400 / 413 / 422 一律不降级**（应走 compaction 或直接报错）；**其余状态码一律不降级**——判定顺序上「内容策略 / 上下文超限」**先于**状态码短路，避免 400 + `forbidden` 被误判成模型不可用而拿弱模型去重试被拒的内容 |
 | 冷却 | 失败模型进入冷却（默认 5 分钟），链推进时跳过。**进程级**：provider 挂了就是挂了，冷却表跨 session 共享（内核保持纯函数，冷却条目由 plan 带出、宿主落盘） |
 | 可见性 | 切换会触发 `session.model.selected`，TUI 模型指示器立即变化；同时写 `~/.local/share/opencode/model-fallback.log`。默认**不**发 synthetic 消息（实测会被当作新输入，额外触发一轮模型调用并重置降级状态）；需要会话内通知时把配置文件里的 `notify` 设为 `"synthetic"` |
 | 链耗尽 | `decision = { retry: false }`，原始错误交回用户；不循环重试 |
@@ -1146,7 +1154,7 @@ OpenCode v2.2.5 **没有**原生的模型链配置：`agent.model` 是单值，s
 {
   "$schema": "https://opencode.ai/config.json",   // 强制 schema
   "snapshot": false,                              // 关闭文件系统快照
-  "model": "alibaba-cn/qwen3.8-flash",              // 全局默认 model（v2.96 起；= build 的链头）
+  "model": "alibaba-token-plan-cn/qwen3.8-flash",  // 全局默认 model（v2.97 起；= build 的链头）
   "default_agent": "build",                       // 默认主 agent
   "experimental": {                                // v2：实验特性统一入口
     "subagent_depth": 2                           // 允许 subagent 嵌套 2 层（默认 1）

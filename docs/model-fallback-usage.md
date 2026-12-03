@@ -34,7 +34,7 @@ build agent ──请求模型 X──▶ X 挂了（401 / 403 / 5xx / 429 …�
 ```jsonc
 {
   "agent": {
-    "build": { "model": "alibaba-cn/qwen3.8-flash" }   // ← build 的默认模型 = 降级链的链头（v2.96 起）
+    "build": { "model": "alibaba-token-plan-cn/qwen3.8-flash" }   // ← build 的默认模型 = 降级链的链头（v2.97 起）
   }
 }
 ```
@@ -49,10 +49,10 @@ build agent ──请求模型 X──▶ X 挂了（401 / 403 / 5xx / 429 …�
 {
   "chains": {
     "build": [
-      { "providerID": "opencode-go", "id": "deepseek-v4.1-flash" },
+      { "providerID": "opencode", "id": "deepseek-v4.1-flash" },
       { "providerID": "minimax-cn",  "id": "MiniMax-M3.1-Flash" },
       { "providerID": "kimi-code",    "id": "kimi-for-coding" },
-      { "providerID": "opencode-go", "id": "minimax-m3.1-flash" }
+      { "providerID": "opencode", "id": "minimax-m3" }
     ]
   }
 }
@@ -61,11 +61,11 @@ build agent ──请求模型 X──▶ X 挂了（401 / 403 / 5xx / 429 …�
 顺序即优先级，**从链首往后**逐个试。上例里 build 的链是（**示例值**；你当前的实际链以 `model-fallback.json` 为准）：
 
 ```
-alibaba-cn/qwen3.8-flash（链头 = build 的默认模型）
-  → opencode-go/deepseek-v4.1-flash
+alibaba-token-plan-cn/qwen3.8-flash（链头 = build 的默认模型）
+  → opencode/deepseek-v4.1-flash
   → minimax-cn/MiniMax-M3.1-Flash
   → kimi-code/kimi-for-coding
-  → opencode-go/minimax-m3.1-flash
+  → opencode/minimax-m3
 ```
 
 —— 链头是**自动补在第一位的**，候选里重复写了它也不会出现两次。`providerID` / `id` 就是模型 id 本身（用 `opencode models` 查全量），不是配置里的 `providers` 段写法。
