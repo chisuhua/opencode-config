@@ -76,10 +76,13 @@ export const DEFAULT_POLICY: FallbackPolicy = {
  */
 export const DEFAULT_FALLBACKS: Record<string, ModelRef[]> = {
   build: [
-    { providerID: "commandcode", id: "deepseek/deepseek-v4.1-flash" },
-    { providerID: "minimax-cn", id: "MiniMax-M3.1-Flash" },
-    { providerID: "openstarry", id: "deepseek-v4.1-flash" },
+    // ⚠ **2026-12-03 换线**：原首选 `commandcode/deepseek/deepseek-v4.1-flash` 在本账号**额度耗尽**
+    //   （429「insufficient credits」）⇒ 配置文件缺失时这条内置链会**复活死候选**（降级只会被 429 打断）。
+    //   下列候选均经**实跑探针**确认可用（`opencode run --model <provider/model> --agent general`）。
     { providerID: "opencode-go", id: "deepseek-v4.1-flash" },
+    { providerID: "minimax-cn", id: "MiniMax-M3.1-Flash" },
+    { providerID: "kimi-code", id: "kimi-for-coding" },
+    { providerID: "opencode-go", id: "minimax-m3.1-flash" },
   ],
 }
 

@@ -34,7 +34,7 @@ build agent ──请求模型 X──▶ X 挂了（401 / 403 / 5xx / 429 …�
 ```jsonc
 {
   "agent": {
-    "build": { "model": "minimax-cn-openai/MiniMax-M3.1-Flash" }   // ← build 的默认模型 = 降级链的链头（v2.60 起走 OpenAI 兼容线路）
+    "build": { "model": "alibaba-cn/qwen3.8-flash" }   // ← build 的默认模型 = 降级链的链头（v2.96 起）
   }
 }
 ```
@@ -49,24 +49,34 @@ build agent ──请求模型 X──▶ X 挂了（401 / 403 / 5xx / 429 …�
 {
   "chains": {
     "build": [
-      { "providerID": "commandcode", "id": "deepseek/deepseek-v4.1-flash" },
+      { "providerID": "opencode-go", "id": "deepseek-v4.1-flash" },
       { "providerID": "minimax-cn",  "id": "MiniMax-M3.1-Flash" },
-      { "providerID": "opencode-go", "id": "deepseek-v4.1-flash" }
+      { "providerID": "kimi-code",    "id": "kimi-for-coding" },
+      { "providerID": "opencode-go", "id": "minimax-m3.1-flash" }
     ]
   }
 }
 ```
 
-顺序即优先级，**从链首往后**逐个试。上例里 build 实际生效的链是：
+顺序即优先级，**从链首往后**逐个试。上例里 build 的链是（**示例值**；你当前的实际链以 `model-fallback.json` 为准）：
 
 ```
-minimax-cn-openai/MiniMax-M3.1-Flash（链头 = build 的默认模型；v2.60 起走 OpenAI 兼容线路）
-  → commandcode/deepseek/deepseek-v4.1-flash
-  → minimax-cn/MiniMax-M3.1-Flash
+alibaba-cn/qwen3.8-flash（链头 = build 的默认模型）
   → opencode-go/deepseek-v4.1-flash
+  → minimax-cn/MiniMax-M3.1-Flash
+  → kimi-code/kimi-for-coding
+  → opencode-go/minimax-m3.1-flash
 ```
 
 —— 链头是**自动补在第一位的**，候选里重复写了它也不会出现两次。`providerID` / `id` 就是模型 id 本身（用 `opencode models` 查全量），不是配置里的 `providers` 段写法。
+
+> ⚠ **候选必须是「实跑可用」的模型，不能只看 `opencode models` 的清单**（2026-12-03 现场教训）：
+> ① `opencode models` 列的是 **catalog**，不含「本账号能不能用」——`opencode-go` 的 `deepseek-v4.1-flash-free` /
+>    `big-pickle` / `flint-40b-free` 在清单里，但本账号返回 **400「不在 OpenCode Go 套餐」**；
+>    `opencode-go/qwen3.8-flash` / `gemini-4-argon` 等返回 **404**；`commandcode/deepseek/*` 返回 **429 额度耗尽**。
+> ② **死链不受降级保护**：模型 ID 不存在时报 `Model unavailable`，发生在**模型解析阶段、早于 retry 钩子**
+>    ⇒ 插件**接不到** ⇒ 直接硬失败（实测让 4 个 agent 整体哑火）⇒ 死链比没有链更糟。
+> ③ 逐个实跑确认（`opencode run --model <provider/model> --agent general "Reply with exactly: OK"`）后再写进链。
 
 ### 改完要不要重启：按版本区分
 
@@ -169,7 +179,7 @@ opencode service restart
 | 日志里连 `loaded;` 都没有 | 插件没加载：改了配置没重启 / 插件文件不在 `plugins/` 目录 | `opencode plugin list` 里有没有 `model-fallback`；有就 `opencode service restart` |
 | 有 `loaded;` 但没有换链记录 | 错误属**不降级类**（内容策略 / 上下文超限 / 400 / 413 / 422 / 认不出来的错误） | 看报错原文，对照 §3 的表 |
 | 有 `loaded;` 但没有换链记录 | 链上没有第二个候选（链长 1） | 对照配置文件里 `chains.<agent>` 的候选数 |
-| 报的是 `Model unavailable: provider/model` | 失败发生在**模型解析阶段**，早于 retry 钩子，插件接不到 | 重新 `opencode service restart` 让 catalog 重新加载；这不是降级能覆盖的场景 |
+| 报的是 `Model unavailable: provider/model` | 失败发生在**模型解析阶段**，早于 retry 钩子，插件接不到 ⇒ **死链 = 硬失败，降级接不住** | 这个 **ID 在本账号不存在**（catalog 里有 ≠ 能用）⇒ 改用实测可用的模型：`opencode run --model <provider/model> --agent general "Reply with exactly: OK"` 先跑一次 |
 | 反复切来切去 | 该 provider 真的在抖（5xx 反复），或多个 provider 同时在限流 | 看日志里每次的错误类型；把不稳的候选从 `chains` 里去掉 |
 | 切了之后没切回来 | 降级是会话级粘滞的 | `/model` 手动切回，或重开会话 |
 

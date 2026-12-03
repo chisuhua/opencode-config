@@ -343,6 +343,28 @@ describe("契约类拒绝：判定矩阵不变式 + 文案可行动", () => {
     expect(message.length).toBeLessThan(2000)
   })
 
+  // AC-A4（2026-12-03 现场事故补的判别力）：空参数载荷（input = {}）——
+  // Provider 发出的工具调用没有参数载荷（宿主把空串归一为 {}）⇒ 工具带着空参数被执行。
+  // 旧文案把这种形状归因成「宿主 repair 删了别名键」+「state.input 保留了 repair 之前的原始键」
+  // ⇒ 两句都被现场数据证伪（state.input 实测就是 {}）⇒ 排查方被引向「工具契约 / 上游 bug」的错误方向。
+  test("AC-A4 空参数载荷（input = {}）：诊断点明参数载荷没到达工具，不误归因", async () => {
+    const fx = makeFixture({ role: "builder" })
+    const { hook } = await loadHook(fx)
+    let message = ""
+    try {
+      await hook(event({}, "write"))
+    } catch (e: any) {
+      message = String(e?.message ?? e)
+    }
+    expect(message).toContain("role-gate[contract]:")
+    expect(message).toContain("顶层键为空")
+    expect(message).toContain("参数载荷")
+    expect(message).toContain("与本门控无关")
+    expect(message).toContain("fail-closed")
+    expect(message).not.toContain("保留了 repair 之前的原始键")
+    expect(message).not.toContain("几乎必然是")
+  })
+
   test("AC-A5 诊断自身不抛：null / 数组 / Proxy(ownKeys 抛) ⇒ 仍是 contract 错误", async () => {
     const fx = makeFixture({ role: "builder" })
     const { hook } = await loadHook(fx)

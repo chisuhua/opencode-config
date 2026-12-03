@@ -731,13 +731,28 @@ export function checkCommitForm(tokens: Token[], subIndex: number): string | und
 }
 
 /**
+ * 「取不到 shell 命令」的拒绝文案（**可行动诊断**）。
+ *
+ * ⚠ **为什么要有诊断**：2026-12-03 现场事故里，Provider 发出的工具调用**没有参数载荷**
+ *   （宿主把空串归一为 `{}`）⇒ shell 的 `input` 里没有 `command` 键 ⇒ 门控 fail-closed 拒绝。
+ *   原文案只有一句「取不到 shell 命令」，排查方会误以为「命令写错了 / 门禁坏了」，
+ *   而真因在**门控之前**（模型没发参数）⇒ 文案必须点明「与本门控无关」与「换模型/重试」。
+ */
+export const SHELL_COMMAND_MISSING_MESSAGE =
+  "commit-gate: 取不到 shell 命令（input 无 `command` 键）⇒ 拒绝（fail-closed）\n" +
+  "  · 判读：① Provider 发出的工具调用**没有参数载荷**（宿主把空串归一为 `{}`）；\n" +
+  "        ② 或宿主 tool-input-repair 删掉了未声明的键。\n" +
+  "  · ⚠ 两者都发生在**到达本门控之前** ⇒ 与本门控无关（同一轮里其它调用可能正常）⇒ 换模型或重试。\n" +
+  "  · 下一步：重试一次；若反复出现同一形状 ⇒ 换模型：该模型可能发出无参数的工具调用"
+
+/**
  * 判定一条 shell 命令是不是一次 **commit 调用**（ADR D5）。
  *
  * ⚠ **fail-closed**：解析不出子命令（但确实出现了 `git` 命令词）⇒ `block`（拒绝），不静默放行。
  */
 export function detectCommitInvocation(command: string): CommitInvocation {
   if (typeof command !== "string" || command.trim() === "") {
-    return { isCommit: false, block: "commit-gate: 取不到 shell 命令 ⇒ 拒绝写类调用（fail-closed）" }
+    return { isCommit: false, block: SHELL_COMMAND_MISSING_MESSAGE }
   }
   // ⚠ heredoc 正文是**数据** ⇒ 识别前先剥离（否则正文会被当成位置 pathspec / 命令字面量）
   const cmd = stripHeredocs(command)

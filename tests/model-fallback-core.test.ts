@@ -235,9 +235,11 @@ describe("planRetry — 纯函数", () => {
 })
 
 describe("DEFAULT_FALLBACKS", () => {
-  test("build 后备首选是 commandcode/deepseek，且无重复模型", () => {
+  test("build 后备首选是 opencode-go/deepseek-v4.1-flash，且无重复模型", () => {
     const build = DEFAULT_FALLBACKS.build
-    expect(formatModel(build[0])).toBe("commandcode/deepseek/deepseek-v4.1-flash")
+    // ⚠ 2026-12-03 换线：原首选 `commandcode/deepseek/deepseek-v4.1-flash` 在本账号**额度耗尽**（429）
+    //   ⇒ 内置链（配置文件缺失时生效）不得复活死候选 ⇒ 首选改为实测可用的 opencode-go。
+    expect(formatModel(build[0])).toBe("opencode-go/deepseek-v4.1-flash")
     const keys = build.map(modelKey)
     expect(new Set(keys).size).toBe(keys.length)
   })
@@ -258,18 +260,19 @@ describe("buildChain", () => {
   test("agent 自身配置的模型永远在链首", () => {
     const chain = buildChain(head, DEFAULT_FALLBACKS.build)
     expect(formatModel(chain[0])).toBe("minimax-cn/MiniMax-M3.1-Flash")
-    expect(formatModel(chain[1])).toBe("commandcode/deepseek/deepseek-v4.1-flash")
+    // ⚠ 2026-12-03：内置默认链首候选已换（`commandcode/deepseek/deepseek-v4.1-flash` 本账号 429 额度耗尽）
+    expect(formatModel(chain[1])).toBe("opencode-go/deepseek-v4.1-flash")
   })
 
   test("链头已在候选里时不重复", () => {
     const chain = buildChain(DEFAULT_FALLBACKS.build[0], DEFAULT_FALLBACKS.build)
     expect(chain.length).toBe(DEFAULT_FALLBACKS.build.length)
-    expect(formatModel(chain[0])).toBe("commandcode/deepseek/deepseek-v4.1-flash")
+    expect(formatModel(chain[0])).toBe("opencode-go/deepseek-v4.1-flash")
   })
 
   test("没有 agent 模型时以候选开头", () => {
     const chain = buildChain(undefined, DEFAULT_FALLBACKS.build)
-    expect(formatModel(chain[0])).toBe("commandcode/deepseek/deepseek-v4.1-flash")
+    expect(formatModel(chain[0])).toBe("opencode-go/deepseek-v4.1-flash")
   })
 
   test("非法模型被丢弃", () => {

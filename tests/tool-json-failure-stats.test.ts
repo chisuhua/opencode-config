@@ -1,8 +1,10 @@
 /**
  * tool-json-failure-stats —— 只读统计脚本的层 1 冒烟测试。
  *
- * 用一个**临时构造的会话库**（只建脚本用到的那张表）跑 CLI，断言：
- *   - `--json` 的计数口径（calls / input-json / byModel / byAgent）
+ * 用一个**临时构造的会话库**跑 CLI，断言：
+ *   - `--json` 的计数口径（calls / input-json / empty-args / byModel / byAgent）
+ *   - **双布局**：宿主 2026-11-25 起把 tool part 写进 `session_part`（**主源**），
+ *     之前内嵌在 `session_message.data.content`（**兼容源**）⇒ 迁移窗口两者并存时**只计一次**。
  *   - 参数校验（`--days` 非正整数 ⇒ exit 2）
  *
  * ⚠ 不读真实会话库（`~/.local/share/opencode/opencode.db` 是用户数据）。
@@ -17,7 +19,19 @@ const SCRIPT = path.join(import.meta.dir, "..", "scripts", "tool-json-failure-st
 
 type Row = { at: number; agent: string; provider: string; model: string; parts: unknown[] }
 
-function makeDb(rows: Row[]): { dir: string; file: string } {
+/**
+ * 建临时库。
+ * @param legacyOnly 只写**旧内嵌布局**（不写 `session_part`）⇒ 验兼容路径确实读得到。
+ * @param embed 是否把 part **内嵌**进 `session_message.data.content`（默认 true；
+ *   样本 > 500 个 part 时自动关闭内嵌以省写入耗时 —— judge 大样本用例走这条路，
+ *   两种布局并存时的**去重**由独立小样本用例覆盖）。
+ * @param splitIds 让两种布局的 call id **取不同值**（内嵌 = `emb_…` / `session_part` = `call_…`）
+ *   ⇒ 用来钉死「去重按 call id，而不是按消息 / 序号」——若脚本改成按别的东西去重，这条会红。
+ */
+function makeDb(
+  rows: Row[],
+  opts?: { legacyOnly?: boolean; embed?: boolean; splitIds?: boolean },
+): { dir: string; file: string } {
   const dir = mkdtempSync(path.join(tmpdir(), "tjfs-"))
   const file = path.join(dir, "opencode.db")
   const db = new Database(file, { create: true })
@@ -26,24 +40,58 @@ function makeDb(rows: Row[]): { dir: string; file: string } {
        id text PRIMARY KEY, session_id text NOT NULL, type text NOT NULL, seq integer NOT NULL,
        time_created integer NOT NULL, time_updated integer NOT NULL, data text NOT NULL)`,
   )
-  rows.forEach((r, i) => {
-    db.run(
-      "INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES (?,?,?,?,?,?,?)",
-      [
-        `msg_${i}`,
-        "ses_test",
-        "assistant",
-        i,
-        r.at,
-        r.at,
-        JSON.stringify({
-          agent: r.agent,
-          model: { providerID: r.provider, id: r.model },
-          content: r.parts,
-        }),
-      ],
-    )
+  db.run(
+    `CREATE TABLE session_part (
+       message_id text NOT NULL, session_id text NOT NULL, ordinal integer NOT NULL, type text NOT NULL,
+       call_id text, time_created integer NOT NULL, time_updated integer NOT NULL, data text NOT NULL)`,
+  )
+  // ⚠ 脚本的取数走 `INDEXED BY session_part_session_message_idx` ⇒ fixture 必须带**同名同列序**索引
+  db.run(
+    `CREATE INDEX session_part_session_message_idx ON session_part (session_id, message_id, ordinal)`,
+  )
+  const embed = opts?.embed !== false && rows.reduce((n, r) => n + r.parts.length, 0) <= 500
+  // ⚠ 大样本（judge 用例 5,000+ part）⇒ 单事务写入，否则逐行 insert 会超时
+  const write = db.transaction(() => {
+    rows.forEach((r, i) => {
+      const msgId = `msg_${i}`
+      const sid = "ses_test"
+      // ⚠ 两种布局默认带**同一个 call id** ⇒ 脚本按 `session_id:call_id` 去重 ⇒ 只计一次
+      //   （真实数据里两者确实相等：宿主把 tool part 的 `id` 字段写成 `call_…`）；
+      //   `splitIds` 让**内嵌**侧用 `emb_…`、`session_part` 侧用 `call_…` ⇒ 钉死「去重按 call id 本身」
+      const parts = r.parts.map((p, ord) => ({
+        ...(p as object),
+        id: opts?.splitIds ? `emb_${i}_${ord}` : `call_${i}_${ord}`,
+      }))
+      const partRows = r.parts.map((p, ord) => ({
+        ...(p as object),
+        id: `call_${i}_${ord}`,
+      }))
+      db.run(
+        "INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES (?,?,?,?,?,?,?)",
+        [
+          msgId,
+          sid,
+          "assistant",
+          i,
+          r.at,
+          r.at,
+          JSON.stringify({
+            agent: r.agent,
+            model: { providerID: r.provider, id: r.model },
+            content: embed ? parts : [],
+          }),
+        ],
+      )
+      if (opts?.legacyOnly) return
+      partRows.forEach((p, ord) => {
+        db.run(
+          "INSERT INTO session_part (message_id, session_id, ordinal, type, call_id, time_created, time_updated, data) VALUES (?,?,?,?,?,?,?,?)",
+          [msgId, sid, ord, "tool", (p as { id: string }).id, r.at, r.at, JSON.stringify(p)],
+        )
+      })
+    })
   })
+  write()
   db.close()
   return { dir, file }
 }
@@ -53,6 +101,12 @@ const badTool = (name: string) => ({
   type: "tool",
   name,
   state: { status: "error", error: { type: "tool.input-json", message: "The tool input could not be parsed as JSON" } },
+})
+/** **空参数载荷**（2026-12-03 现场形态）：`state.input` 是空对象 ⇒ 工具带着空参数被执行。 */
+const emptyArgsTool = (name: string) => ({
+  type: "tool",
+  name,
+  state: { status: "error", input: {}, error: { type: "unknown", message: "commit-gate: 取不到 shell 命令 ⇒ 拒绝（fail-closed）" } },
 })
 
 function run(args: string[]): { code: number; stdout: string; stderr: string } {
@@ -271,6 +325,104 @@ describe("tool-json-failure-stats：--judge 判据", () => {
       const out = JSON.parse(r.stdout)
       expect(Object.keys(out.byModel)).toEqual([OK_MODEL])
       expect(out.total.calls).toBe(1)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+// ── 空参数载荷（`state.input` = `{}`）与双布局去重（2026-12-03 现场形态）──────
+describe("tool-json-failure-stats：空参数口径 + 双布局去重", () => {
+  test("empty-args 单独计数（不混入 input-json），按天/按模型/按 agent 都可见", () => {
+    const { dir, file } = makeDb([
+      {
+        at: atNoon(0),
+        agent: "build",
+        provider: "alibaba-cn",
+        model: "qwen3.7-flash",
+        parts: [okTool("shell"), emptyArgsTool("write"), emptyArgsTool("shell")],
+      },
+    ])
+    try {
+      const r = run(["--db", file, "--json"])
+      expect(r.code).toBe(0)
+      const out = JSON.parse(r.stdout)
+      expect(out.total.calls).toBe(3)
+      expect(out.total.empty).toBe(2)
+      expect(out.total.json).toBe(0)
+      expect(out.byModel["alibaba-cn/qwen3.7-flash"].empty).toBe(2)
+      expect(out.byAgent.build.empty).toBe(2)
+      // 空参数也进失败明细（error 标签 = empty-args）
+      expect(out.failures.map((f: { error: string }) => f.error)).toContain("empty-args")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("两种布局并存 ⇒ 按 call_id 去重，**只计一次**", () => {
+    const { dir, file } = makeDb([
+      { at: atNoon(0), agent: "build", provider: "minimax-cn", model: "MiniMax-M3.1-Flash", parts: [okTool("shell"), badTool("edit")] },
+    ])
+    try {
+      const r = run(["--db", file, "--json"])
+      expect(r.code).toBe(0)
+      const out = JSON.parse(r.stdout)
+      // 2 个 part（消息内嵌 + session_part 各一份）⇒ 去重后仍为 2
+      expect(out.total.calls).toBe(2)
+      expect(out.total.json).toBe(1)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("去重按 call id 本身：两种布局的 call id 不同 ⇒ **不得**合并（钉死去重键）", () => {
+    // 判别力：若脚本改成按「消息 / 序号 / 工具名」之类去重，本例会红（合并成 1 而不是 2）
+    const { dir, file } = makeDb(
+      [{ at: atNoon(0), agent: "build", provider: "minimax-cn", model: "MiniMax-M3.1-Flash", parts: [okTool("shell")] }],
+      { splitIds: true },
+    )
+    try {
+      const r = run(["--db", file, "--json"])
+      expect(r.code).toBe(0)
+      const out = JSON.parse(r.stdout)
+      expect(out.total.calls).toBe(2)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("只有旧内嵌布局（无 session_part 行）⇒ 兼容路径仍读得到", () => {
+    const { dir, file } = makeDb(
+      [
+        { at: atNoon(0), agent: "build", provider: "minimax-cn", model: "MiniMax-M3.1-Flash", parts: [okTool("shell"), emptyArgsTool("write")] },
+      ],
+      { legacyOnly: true },
+    )
+    try {
+      const r = run(["--db", file, "--json"])
+      expect(r.code).toBe(0)
+      const out = JSON.parse(r.stdout)
+      expect(out.total.calls).toBe(2)
+      expect(out.total.empty).toBe(1)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("合法无参调用（input = {} 且**成功**）⇒ 不计入 empty-args（否则把「工具本来就无参」误报成失败）", () => {
+    // 形如 `list_projects({})` / `worktree_list()`：入参天然为空对象，且调用成功
+    const noArgOk = { type: "tool", name: "list_projects", state: { status: "completed", input: {} } }
+    const { dir, file } = makeDb([
+      { at: atNoon(0), agent: "build", provider: "alibaba-cn", model: "qwen3.8-flash", parts: [noArgOk, emptyArgsTool("shell")] },
+    ])
+    try {
+      const r = run(["--db", file, "--json"])
+      expect(r.code).toBe(0)
+      const out = JSON.parse(r.stdout)
+      expect(out.total.calls).toBe(2)
+      expect(out.total.empty).toBe(1)
+      // 失败明细里只出现那条**被拒**的空参数调用
+      expect(out.failures.filter((f: { error: string }) => f.error === "empty-args").length).toBe(1)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

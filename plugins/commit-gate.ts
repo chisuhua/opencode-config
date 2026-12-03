@@ -23,6 +23,7 @@ import {
   matchKnownFailure,
   shouldMatchBaseline,
   readDeclaration,
+  SHELL_COMMAND_MISSING_MESSAGE,
   type CommitGateDeclaration,
 } from "../lib/commit-gate.ts"
 import { detectForcePush } from "../lib/push-gate.ts"
@@ -127,7 +128,9 @@ export default Plugin.define({
       const command = typeof input.command === "string" ? input.command : ""
       if (!command) {
         // ⚠ fail-closed：取不到命令 ⇒ 判定不可判定（ADR D6）
-        throw new Error("commit-gate: 取不到 shell 命令 ⇒ 拒绝（fail-closed）")
+        //   ⚠ 文案是**可行动诊断**：2026-12-03 现场事故里这一条的成因是「Provider 发出的工具调用
+        //     没有参数载荷」⇒ **与本门控无关** ⇒ 必须点明，否则排查方会误判为门禁故障。
+        throw new Error(SHELL_COMMAND_MISSING_MESSAGE)
       }
       // ① **force push 的工具层兜底**（ADR D4 / D9⑧）：config 的 `deny` 与宿主「Allow always」持久化授权
       //   的优先级未知 ⇒ 曾点过 Always 的用户可能连 force push 也不再被问 ⇒ 工具层直接硬拒。

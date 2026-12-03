@@ -66,16 +66,25 @@ export default Plugin.define({
         const pathState = d.pathKey.present
           ? `存在（值类型 ${d.pathKey.valueKind}，非空=${d.pathKey.nonEmpty}）`
           : "不存在"
+        // ⚠ **两种形状分开判读**（顶层键为空 ≠ 有键但无路径键）：前者说明**参数载荷没到达工具**，
+        //   后者才是「路径键没解析出来」。混成一句话会把排查引向错误方向（2026-12-03 现场事故：
+        //   Provider 发出的工具调用**没有参数载荷**，宿主把空串归一为 `{}` ⇒ 门控看到的顶层键 = []）。
+        const shape =
+          d.keys.length === 0
+            ? "  · 判读（**顶层键为空** ⇒ 参数载荷没到达工具；下列成因**不足以**区分，但调用方知道）：\n" +
+              "      ① Provider 发出的工具调用**没有参数载荷**（宿主把空串归一为 `{}`）⇒ **与本门控无关**：换模型或重试即可（同一轮里其它调用可能正常）；\n" +
+              "      ② 宿主 tool-input-repair 按 additionalProperties=false 删掉了**全部**未声明键（edit/write 只声明 path）。\n"
+            : "  · 判读（**有键但无路径键**；下列成因**不足以**区分，但调用方知道）：\n" +
+              "      ① 宿主 tool-input-repair 按 additionalProperties=false 删除了未声明的路径别名键（edit/write 只声明 path）；\n" +
+              "      ② Provider 发出的参数载荷不完整（只带了部分键）；\n" +
+              "      ③ 本调用本就缺 schema 必填的 path，宿主也会拒，与门控无关。\n"
         throw new Error(
           `role-gate[contract]: 无法从 ${tool} 的参数解析目标路径 ⇒ 拒绝写类调用（fail-closed）\n` +
             `  · input 类型 = ${d.kind}；顶层键 = [${d.keys.map((k) => `\`${k}\``).join(", ")}]；写意图 = ${intent}\n` +
             `  · path 键 = ${pathState}\n` +
-            `  · 判读（两种成因，本形状**不足以**区分，但调用方知道）：\n` +
-            `      ① 若你确实提供了路径 ⇒ 几乎必然是「宿主 tool-input-repair 按 additionalProperties=false ` +
-            `删除了未声明的路径别名键」（edit/write 只声明 path）；\n` +
-            `      ② 若你并未提供路径 ⇒ 本调用本就缺 schema 必填的 path，宿主也会拒，与门控无关；\n` +
-            `      事后取证：该 tool part 的 state.input 保留了 repair 之前的原始键。\n` +
-            `  · 下一步：用 path 提供目标路径后重试`,
+            shape +
+            `      事后取证：该 tool part 的 state.input 只保留**到达门控时**的形状（宿主 tool-input-repair 在本门控之前执行 ⇒ 更早的原始键不可见）。\n` +
+            `  · 下一步：用 path 提供目标路径后重试（反复出现同一形状 ⇒ 换模型：该模型可能发出无参数的工具调用）`,
         )
       }
 
