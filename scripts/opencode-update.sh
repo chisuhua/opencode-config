@@ -9,6 +9,14 @@
 #    `packages/cli/src/services/updater.ts`：local 安装时 `inspect()` 直接 return）
 #   ⇒ 源码构建**不可能**被发布版顶掉。⚠️ 手动 `opencode upgrade` 仍会覆盖。
 #
+# 上报版本（opencode.ai 免费档门禁）：
+#   上游把 preview 构建的版本烤成 `0.0.0-<channel>-<ts>`（packages/script/src/index.ts:39），客户端把该版本
+#   塞进 UA（packages/core/src/app.ts:22 → packages/core/src/session/model-request.ts:328）；opencode.ai 的
+#   **免费档**按 UA 版本做 semver 门禁（< 1.18.0 ⇒ 426 UpgradeRequired）⇒ 源码构建会被挡在所有 `*-free` 模型外。
+#   本脚本因此显式上报**构建目标提交的 package.json::version**（上游发版由 .github/release/tag-release.sh 写入
+#   该字段 ⇒ 就是源码的真实基线版本，不是伪造）。
+#   ⚠️ 只改版本、**不改 channel**：仍是 local ⇒ `OPENCODE_LOCAL` 为真 ⇒ 自带自动更新照旧跳过、库仍是 opencode-local.db。
+#
 # 分支模型（两条分支，职责分离）：
 #   dev          纯上游镜像，只做 fast-forward（默认跟踪 upstream/dev）
 #   local/build  本地构建分支 = dev + 尚未被上游合并的本地改动
@@ -49,6 +57,9 @@ opencode-update.sh —— 从本地源码重建并替换 opencode 二进制，�
   OPENCODE_REMOTE        上游远程（默认 upstream，没有则 origin）
   OPENCODE_UPDATE_STATE  锁文件目录（默认 ~/.local/state/opencode-update）
   OPENCODE_BUN_DIR       bun 安装目录（默认 ~/.local/share/bun-<packageManager 版本>）
+  OPENCODE_VERSION       覆盖上报进 UA 的客户端版本（默认：--lock 时用锁定的官方版本，否则取构建目标的
+                         package.json::version；两者都定不出 ≥ 1.18.0 的版本时退回上游默认的
+                         0.0.0-local-<ts>，免费档会 426）
 EOF
 }
 
@@ -148,6 +159,50 @@ except Exception:
 pm = d.get("packageManager") or ""
 print(pm.split("@")[-1] if "@" in pm else "")
 '
+}
+
+# 构建目标提交的上游版本：上游发版时 .github/release/tag-release.sh 会把 OPENCODE_VERSION 写进所有
+# package.json 的 version 字段 ⇒ 该字段就是这份源码对应的官方版本。
+read_app_version() {
+  git -C "$REPO" show "$1:package.json" 2>/dev/null | python3 -c '
+import json, sys
+try:
+    print(json.load(sys.stdin).get("version") or "")
+except Exception:
+    pass
+'
+}
+
+# opencode.ai 免费档要求的最低客户端版本（UA 里的 version 段）；低于它服务端直接 426 UpgradeRequired。
+FREE_TIER_MIN_VERSION="1.18.0"
+
+# version_ge A B ⇒ A >= B（按版本号自然序，够用即可：比较对象都是 x.y.z）
+version_ge() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -1)" = "$2" ]; }
+
+# 决定构建时上报进 UA 的版本。返回 1 = 定不出来（调用方退回上游默认的 0.0.0-<channel>-<ts>）。
+# 优先级：显式 OPENCODE_VERSION > 锁定模式声明的官方版本 > 构建目标 package.json::version。
+# ⚠️ 锁定时不能只读目标提交的 package.json：release tag 指向的提交才带写入后的版本，而锁定用的是它的
+#    父提交（打 tag 时 dev 的提交）⇒ 该字段的值可能落后一版。
+resolve_report_version() {
+  local commit="$1" derived
+  if [ -n "${OPENCODE_VERSION:-}" ]; then
+    printf '%s' "$OPENCODE_VERSION"
+    return 0
+  fi
+  if [ -n "${LOCK_VER:-}" ]; then
+    if version_ge "$LOCK_VER" "$FREE_TIER_MIN_VERSION"; then
+      printf '%s' "$LOCK_VER"
+      return 0
+    fi
+    return 1
+  fi
+  [ -n "$commit" ] || return 1
+  derived="$(read_app_version "$commit")"
+  case "$derived" in
+    "" | [!0-9]*) return 1 ;;
+  esac
+  version_ge "$derived" "$FREE_TIER_MIN_VERSION" || return 1
+  printf '%s' "$derived"
 }
 
 read_lock_state() {
@@ -414,6 +469,13 @@ else
 fi
 [ -n "$want_bun" ] || fail "读不到目标提交 package.json 的 packageManager"
 
+# 上报进 UA 的版本：--check 还没切换 ref ⇒ 用 PKG_REF；执行时已切到构建目标 ⇒ HEAD 即目标提交
+REPORT_VERSION="$(resolve_report_version "${PKG_REF:-HEAD}" || true)"
+# 显式覆盖可能低于门禁值：不拦（覆盖就是给这类验证用的），但必须说出来，不能让人以为门禁已过
+if [ -n "$REPORT_VERSION" ] && ! version_ge "$REPORT_VERSION" "$FREE_TIER_MIN_VERSION"; then
+  say "⚠️ 上报版本 $REPORT_VERSION 低于免费档要求的 $FREE_TIER_MIN_VERSION ⇒ *-free 仍会 426（按 OPENCODE_VERSION 覆盖值构建）"
+fi
+
 bun_dir="${OPENCODE_BUN_DIR:-$HOME/.local/share/bun-$want_bun}"
 bun_bin=""
 if [ -x "$bun_dir/bin/bun" ]; then
@@ -447,6 +509,11 @@ if [ "$CHECK" -eq 1 ]; then
     bun_desc="bun $want_bun（尚未安装，执行时会自动下载到 $bun_dir）"
   fi
   say "构建工具: $bun_desc"
+  if [ -n "$REPORT_VERSION" ]; then
+    say "上报版本: $REPORT_VERSION（UA: opencode/local/$REPORT_VERSION/opencode）"
+  else
+    say "⚠️ 上报版本: 定不出来 ⇒ 沿用上游默认的 0.0.0-local-<ts>（低于 $FREE_TIER_MIN_VERSION）⇒ opencode.ai 免费档（*-free）会 426"
+  fi
   say "⇒ 将要执行：bun install → build --single（channel=local）→ 安装到 $BIN → 重启服务"
   say "当前已安装版本: $("$BIN" --version 2>/dev/null || echo '未安装')"
   exit 0
@@ -469,8 +536,14 @@ if ! git -C "$REPO" diff --quiet -- bun.lock; then
     say "  ⚠️ bun.lock 被 bun 改写（非 registry）⇒ 已还原（构建分支不提交任何东西）"
   fi
 fi
-say "⇒ 构建（channel=local ⇒ opencode 自带自动更新会跳过它）"
-( cd "$REPO" && OPENCODE_CHANNEL=local "$bun_bin" run --cwd packages/cli build --single >/dev/null )
+if [ -n "$REPORT_VERSION" ]; then
+  say "⇒ 构建（channel=local ⇒ 自带自动更新会跳过它；上报版本 $REPORT_VERSION）"
+  ( cd "$REPO" && OPENCODE_CHANNEL=local OPENCODE_VERSION="$REPORT_VERSION" "$bun_bin" run --cwd packages/cli build --single >/dev/null )
+else
+  say "⇒ 构建（channel=local ⇒ 自带自动更新会跳过它；上报版本 0.0.0-local-<ts>）"
+  say "⚠️ 未上报 ≥ $FREE_TIER_MIN_VERSION 的版本 ⇒ opencode.ai 免费档（*-free）会返回 426 UpgradeRequired"
+  ( cd "$REPO" && OPENCODE_CHANNEL=local "$bun_bin" run --cwd packages/cli build --single >/dev/null )
+fi
 built="$REPO/packages/cli/dist/cli-linux-x64/bin/opencode"
 [ -x "$built" ] || fail "构建产物不存在: $built"
 
