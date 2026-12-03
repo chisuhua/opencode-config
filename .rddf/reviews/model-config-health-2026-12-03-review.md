@@ -65,7 +65,7 @@ critic 的论断：旧内嵌兼容路径取 `part.id`、主源取 `session_part.
 | # | 建议 | 结果 |
 |---|---|---|
 | 1 | 用只读 SQL 确证去重键是否匹配 | ✅ 已执行（§2.1）⇒ 匹配且两种布局不重叠 ⇒ BLOCKER 撤销 |
-| 2 | drill 分两批提交（清单改动 → 基于 HEAD 跑 drill → 回填 `last_drill` + 转回 `active`） | ✅ 按此执行（见 §4） |
+| 2 | drill 分两批提交（清单改动 → 基于 HEAD 跑 drill → 回填 `last_drill` + 转回 `active`） | ✅ 已执行：批一 = 清单改动 + 撤 `last_drill` + 转 `proving`（提交 `4a9f2a9`）；批二 = 基于该基线跑两份清单的 drill（**均 PASS**：隔离副本里 `bun test tests/` exit 0）⇒ 回填 `last_drill{sha:4a9f2a9, at:2026-12-03, result:pass, content_hash}` + 条目转回 `active` |
 | 3 | front 降级可见性实跑（临时指向死模型，验证 retry 钩子切换 + TUI 指示器 + 日志留痕） | ✅ **间接实证**：`explore` / `context-builder` 实跑时**首次撞上游暂时不可用 → 由新链自动降级 → 最终 rc=0**，日志留痕 `build: opencode-go/deepseek-v4.1-flash -> kimi-code/kimi-for-coding`（`~/.local/share/opencode/model-fallback.log`）⇒ 「失败兜底 + 可见性」成立；⚠ 未做「front 指向死模型」的定向注入（需临时改配置再还原，风险高于收益 ⇒ 记为**未做**） |
 | 4 | 复跑监控口径核对 71,769 / 75 / 68 | ✅ 已复跑（§4 证据）⇒ 三数自洽 |
 
@@ -85,6 +85,7 @@ critic 的论断：旧内嵌兼容路径取 `part.id`、主源取 `session_part.
 - **逐模型探针**（21 个模型 × 3 轮）：`opencode-go/deepseek-v4.1-flash-free` / `big-pickle` / `flint-40b-free` = 400「不在套餐」；`opencode-go/qwen3.8-flash` / `minimax-m3` / `gemini-4-argon` / `qwen3.8-max` / `qwen3.7-plus` / `claude-haiku-5-5` = 404；`commandcode/deepseek/*` = 429 额度耗尽；`commandcode/deepseek/glyph-cluster-free` / `flint-v1-0-free` / `opencode-go/mimo-v2.6-flash-free` = `no-route`（ID 不存在）⇒ **一律不得进链**。
 - 监控口径复跑（**空参数口径已加「且该调用被拒」条件后**）：`bun scripts/tool-json-failure-stats.ts --days 12` ⇒ 12 天 **73,293 calls / input-json 18 / empty-args 64**（12-03 单日 29，empty-rate 0.46%）；按模型 `alibaba-cn/qwen3.7-flash` **7.07%**、`minimax-cn-openai/MiniMax-M3.1-Flash` 0.26%、`minimax-cn/MiniMax-M3.1-Flash` 0.07%、其余 ≤0.06%。
 - 两种布局重叠核对：内嵌 tool part 172,801 / `session_part` tool part 58,982 / **重叠 0**（§2.1）。
+- **回滚演练**（隔离副本，基于提交 `4a9f2a9`）：`.rddf/rollback/model-fallback.json` **PASS**、`.rddf/rollback/plan-topics.json` **PASS**（两份的 verify = `bun test tests/`，副本内 exit 0）⇒ `last_drill` 已回填、registry 条目已转回 `active`。
 
 ## 5. 已知残留（认账）
 
