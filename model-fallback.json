@@ -17,43 +17,43 @@
       { "providerID": "opencode", "id": "deepseek-v4.1-flash" }
     ],
     "explore": [
+      { "providerID": "commandcode", "id": "stealth/glyph-cluster:free" },
+      { "providerID": "commandcode", "id": "recursive/flint-v1.1:free" },
+      { "providerID": "commandcode", "id": "reflection/beam-contributor:free" },
       { "providerID": "alibaba-token-plan-cn", "id": "qwen3.8-flash" },
       { "providerID": "minimax-cn", "id": "MiniMax-M3.1-Flash" },
       { "providerID": "opencode", "id": "deepseek-v4.1-flash-free" },
       { "providerID": "opencode", "id": "hy4-flash-free" },
-      { "providerID": "commandcode", "id": "stealth/glyph-cluster:free" },
-      { "providerID": "commandcode", "id": "recursive/flint-v1.1:free" },
-      { "providerID": "commandcode", "id": "reflection/beam-contributor:free" },
       { "providerID": "opencode", "id": "flint-40b-free" }
     ],
     "librarian": [
+      { "providerID": "commandcode", "id": "stealth/glyph-cluster:free" },
+      { "providerID": "commandcode", "id": "recursive/flint-v1.1:free" },
+      { "providerID": "commandcode", "id": "reflection/beam-contributor:free" },
       { "providerID": "alibaba-token-plan-cn", "id": "qwen3.8-flash" },
       { "providerID": "minimax-cn", "id": "MiniMax-M3.1-Flash" },
       { "providerID": "opencode", "id": "deepseek-v4.1-flash-free" },
       { "providerID": "opencode", "id": "hy4-flash-free" },
-      { "providerID": "commandcode", "id": "stealth/glyph-cluster:free" },
-      { "providerID": "commandcode", "id": "recursive/flint-v1.1:free" },
-      { "providerID": "commandcode", "id": "reflection/beam-contributor:free" },
       { "providerID": "opencode", "id": "flint-40b-free" }
     ],
     "title": [
+      { "providerID": "commandcode", "id": "stealth/glyph-cluster:free" },
+      { "providerID": "commandcode", "id": "recursive/flint-v1.1:free" },
+      { "providerID": "commandcode", "id": "reflection/beam-contributor:free" },
       { "providerID": "alibaba-token-plan-cn", "id": "qwen3.8-flash" },
       { "providerID": "minimax-cn", "id": "MiniMax-M3.1-Flash" },
       { "providerID": "opencode", "id": "deepseek-v4.1-flash-free" },
       { "providerID": "opencode", "id": "hy4-flash-free" },
-      { "providerID": "commandcode", "id": "stealth/glyph-cluster:free" },
-      { "providerID": "commandcode", "id": "recursive/flint-v1.1:free" },
-      { "providerID": "commandcode", "id": "reflection/beam-contributor:free" },
       { "providerID": "opencode", "id": "flint-40b-free" }
     ],
     "context-builder": [
+      { "providerID": "commandcode", "id": "stealth/glyph-cluster:free" },
+      { "providerID": "commandcode", "id": "recursive/flint-v1.1:free" },
+      { "providerID": "commandcode", "id": "reflection/beam-contributor:free" },
       { "providerID": "alibaba-token-plan-cn", "id": "qwen3.8-flash" },
       { "providerID": "minimax-cn", "id": "MiniMax-M3.1-Flash" },
       { "providerID": "opencode", "id": "deepseek-v4.1-flash-free" },
       { "providerID": "opencode", "id": "hy4-flash-free" },
-      { "providerID": "commandcode", "id": "stealth/glyph-cluster:free" },
-      { "providerID": "commandcode", "id": "recursive/flint-v1.1:free" },
-      { "providerID": "commandcode", "id": "reflection/beam-contributor:free" },
       { "providerID": "opencode", "id": "flint-40b-free" }
     ],
     "oracle": [
