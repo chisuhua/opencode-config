@@ -29,6 +29,29 @@
 
 判据编号与正文见 improvement 的 §Acceptance（A1–A9 / C1–C3 / D1–D2）；**本节只登记 V13 要求的 AC 面**。
 
+## Acceptance（勾选镜像）
+
+> 判据真源 = improvement `.rddf/improvements/role-gate-edit-tool-contract-drift.md` 的 §Acceptance（**编号与正文均在那里，此处不复制**）。
+> 逐条判定与工具证据 = `.rddf/reviews/role-gate-contract-diagnosis-verify.md`（verifier，2026-12-05，14/14 PASS）。
+
+- [x] **A1** 判定矩阵不变式（allow/deny 逐项与改动前快照一致）
+- [x] **A2** 文案字面判据（`role-gate[contract]:` + 键列表 + 指向 `path` 的下一步；不再归因「工具契约变更」）
+- [x] **A3** 不泄值 + 键名消毒（控制字符 / bidi / 行分隔符；值片段不入文案）
+- [x] **A4** 判定性覆盖（判别性事实落单元级；hook 级按到达门控时的形状枚举）
+- [x] **A5** 诊断自身不抛（null / undefined / 数组 / Date / class 实例 / Proxy）
+- [x] **A6** 无副作用（contract 分支不留痕；read / patch / shell 不触发）
+- [x] **A7** 既有用例不受影响（无既有断言依赖该文案）
+- [x] **A8** `write` 对称覆盖（独立证据，非从 `edit` 推断）
+- [x] **A9** 契约守卫有判别力（AC9 派生断言 + 上游证据快照 + `--require-src` 缺仓机判）
+- [x] **D1** 行为快照 + 变更条件（B2 归一落地后允许翻绿）
+- [x] **D2** SKIP 可机判（缺仓 ⇒ `--require-src` 退 3，不算一致）
+- [x] **C1** D5 两项 + V13 三处登记（AC 面 / 测试注释 / 主题文档）
+- [x] **C2** rollback 锚点同步（`find` 逐字命中 + `proving → active` 两段式）
+- [x] **C3** 孪生提案收尾（产品仓该稿标 `已取代`）
+
+> ⚠ **门（回归）**：`bun test tests/` + `bash scripts/check-upstream-anchors.sh` 全绿 —— anchors **31/31 rc=0** ✓；本 change 相关测试 **91 + 25 + 3 pass / 0 fail** ✓；
+> 全量 `bun test tests/` 存在 **1 条红**（`AC10④` 真实仓 git pickaxe 超时）⇒ **既存 flake、与本 change 无因果关系**（判据对象 = G3 的 `ADR-backend-handoff-role-class.md` + `lib/delegate-core.ts`，本 change 未碰）⇒ **登记为阻塞项**，处置见 verify 报告 §五。
+
 ## 免宣称八项（AC23 的登记面）
 
 > 判据真源：`docs/adr/ADR-role-aware-permissions.md` D5。**三处登记**：本节（AC 面 · 本 change 只登记**本次引入的 ⑧ 两项**）

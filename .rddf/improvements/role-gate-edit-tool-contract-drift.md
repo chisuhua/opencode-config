@@ -21,7 +21,7 @@ metis_review: 1 轮（2026-11-30，结论见下方「metis 结论与逐条处置
 > 两者属**同一 patch series** ⇒ 共用一轮 oracle → critic。
 > **批准**：2026-12-01（用户明示批准）。批准范围 = 本文件 §What Changes 的 **A 组 / C 组 / D 组**；
 > **不批准**任何「扩充路径键词表」与「解析不到就放行」类改法（Non-goal 已写死）。
-> **实施结果**：2026-12-01 已实施 —— 载体 = change `openspec/changes/role-gate-contract-diagnosis/`（AC 面 = D5⑦/D5⑧）；
+> **实施结果**：2026-12-01 已实施 —— 载体 = change `openspec/changes/archive/2026-12-05-role-gate-contract-diagnosis/`（**已归档** 2026-12-05；原路径 `openspec/changes/role-gate-contract-diagnosis/`；AC 面 = D5⑦/D5⑧；验收 = `.rddf/reviews/role-gate-contract-diagnosis-verify.md` 14/14 PASS）；
 > 审稿记录 = `.rddf/reviews/role-gate-contract-diagnosis-review.md`（oracle 1 轮 **BLOCK** ⇒ 全闭合；critic 1 轮
 > **APPROVE_WITH_CONDITIONS**，0 BLOCKER；2 条 SHOULD_FIX + 3 条 NITS **全部处置**）。
 > 门：`bun test tests/` **1487 pass / 1 skip / 0 fail**；`scripts/check-upstream-anchors.sh` **31/31、rc=0**。
