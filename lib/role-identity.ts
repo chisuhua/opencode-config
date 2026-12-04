@@ -42,7 +42,14 @@ export interface ResolveRoleInput {
 export interface ResolvedRole {
   role: Role
   source: RoleSource
-  warning?: "no-session-id"
+  /**
+   * ⚠ **告警种类**（不是只有 `no-session-id`）：`conservative()` 还会返回
+   * `corrupt-role-file` / `invalid-role`（两种**保守降级**：`no-role`）。
+   * ⚠ 此前这里只声明 `"no-session-id"` ⇒ 另两种告警在**类型层**放不进本字段
+   *   （本仓无 tsconfig ⇒ `bun test` 不做类型检查 ⇒ 该不一致一直不可见）。
+   *   ⇒ 改为直接引用 `RoleWarningKind`（唯一真源）。
+   */
+  warning?: RoleWarningKind
 }
 
 const ROLE_REL = path.join(".rddf", "state", "role.json")
@@ -55,7 +62,7 @@ interface RoleFileRead {
 /**
  * 读角色文件：**区分「缺失」与「损坏」**。
  * ⚠ 缺口（critic BLOCKER B5）：损坏**不得**按「不存在」处理 —— 那会静默落到 `general`
- *   （`allow: ["**"]`）⇒ **放权**。治理面 `prompts/build.md:212` 明确要求「JSON 解析失败
+ *   （`allow: ["**"]`）⇒ **放权**。治理面 `prompts/build.md` 的「状态来源 · 异常值」条明确要求「JSON 解析失败
  *   或 `current_role` 不在合法集合内 ⇒ 按 **`no-role`** 处理并提示修复，**不要**静默 fallback」。
  */
 function readRoleFile(file: string): RoleFileRead {

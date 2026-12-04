@@ -11,14 +11,14 @@
 | 关联 change | **已实施 + 已验收 + 已归档**（2026-11-19）：`openspec/changes/archive/2026-11-19-role-aware-permissions/`（**已立项 2026-11-17**；与门控/租约同一 change 同批落地；验收 = `.rddf/reviews/role-aware-permissions-verify.md` 第 2 轮终 **24/24 PASS**） |
 | AC 映射 | 本文 **V1–V10 ↔ AC1–AC10**（change 的验收标准表） |
 | 审稿报告 | `.rddf/reviews/role-aware-permissions-consultation.md`（oracle **2 轮** + critic **1 轮**；逐条闭合见 §8.3/§8.4） |
-| 修订 | **2026-11-17（签批后）**：D4 第 3 步补「sid 缺失 ⇒ 跳过镜像步」+ 后果章同步；D2 锁归属补「`role.json` 读写在同一锁内」。**均为与 D1 对齐的事实性修正，不改决策** |
+| 修订 | **2026-11-17（签批后）**：D4 第 3 步补「sid 缺失 ⇒ 跳过镜像步」+ 后果章同步；D2 锁归属补「`role.json` 读写在同一锁内」。**均为与 D1 对齐的事实性修正，不改决策**<br>**2026-12-04（v2.98）**：D1 的读链在 `prompts/build.md`「状态来源」段**逐条落地** —— 补四步的**落点名**（`partition` / `mirror` / `global` / `default`）与**降级后果**（「新会话默认落 `default` ⇒ `general` ⇒ **门控按 `general` 的写集（`**`，全放行）执行** ⇒ 开场报告必须如实报」+ 登记命令）。**读链与 sid 守卫逐字未动**（D1 的决策未变），只把「落点是什么 / 落空会怎样」显式化 —— 即 **D1 读链在 `prompts/build.md`「状态来源」段的落地（对应 V2 三分支）** |
 
 ## 背景与问题
 
 「本会话以什么角色工作」这一事实目前**有三个互不一致的来源**：
 
-1. **写侧**：`prompts/build.md:593` 的切换写规格**只写顶层** `current_role`。
-2. **读规格**：`prompts/build.md:210` 说「解析 `current_role`」，未提分区。
+1. **写侧**：`prompts/build.md`「### 角色切换」段的切换写规格**只写顶层** `current_role`。
+2. **读规格**：`prompts/build.md`「### 状态来源」段说「解析 `current_role`」，未提分区。
 3. **工具层**：`scripts/role-show.sh:37-48` **分区优先**（`.sessions[$OPENCODE_SESSION_ID].current_role // .current_role`）⇒ **显示 ≠ 实际**。
 
 结构性事实：
@@ -42,7 +42,7 @@
 
 **文件根（钉死）**：身份文件**恒落 `<stateRoot>/.rddf/state/role.json`**（`stateRoot` 按 `ADR-canonical-root-normalization` 判别式；
 与 `lib/delegate-core.ts:1687` 的写入侧**同根**）。
-⚠ 这**取代** `prompts/build.md:202/210/215` 的「双 session pair 已登记 ⇒ stateRoot，否则 cwd」——该合同会让**读根随一次派发翻转**
+⚠ 这**取代** `prompts/build.md`「### 状态来源」段（旧版 202/210/215 行）的「双 session pair 已登记 ⇒ stateRoot，否则 cwd」——该合同会让**读根随一次派发翻转**
 （pair 登记后跳到主仓）⇒ 同一会话的分区忽然不可见 ⇒ 身份跌到 `general`（放大权限）⇒ **租约键随之改变**（用户裁决②失效）。
 同步清单见 V10。
 
@@ -58,7 +58,7 @@
 
 | 写入方 | 写什么 | 锁 | 原子性 | 约束 |
 |---|---|---|---|---|
-| **`scripts/role-switch.sh`**（新：主会话**唯一**写入口，支持 `--by user\|auto` / `--exit` / `--grant-window`） | 本 session 分区（`current_role`/`updated_at`/`updated_by`/`session_id`/`auto_switch_window`/**`auto_answer`**）+ 顶层镜像 + `history` | **由 `lib/role-lease.ts` 自己取**（脚本不持锁）；**`role.json` 的读-改-写也在同一锁内完成**（由该模块回调写入）——否则与 `writeRoleSession` 并发互踩 | `tmp + rename`；**读-改-写保留其它分区** | `prompts/build.md:593` 改为调用它；**禁止模型手写 JSON** |
+| **`scripts/role-switch.sh`**（新：**主会话侧**写入口，支持 `--by user\|auto` / `--exit` / `--grant-window`；机制侧另有 `lib/delegate-core.ts::writeRoleSession` 写**派发后端自己的分区**） | 本 session 分区（`current_role`/`updated_at`/`updated_by`/`session_id`/`auto_switch_window`/**`auto_answer`**）+ 顶层镜像 + `history` | **由 `lib/role-lease.ts` 自己取**（脚本不持锁）；**`role.json` 的读-改-写也在同一锁内完成**（由该模块回调写入）——否则与 `writeRoleSession` 并发互踩 | `tmp + rename`；**读-改-写保留其它分区** | `prompts/build.md:593` 改为调用它；**禁止模型手写 JSON** |
 | `lib/delegate-core.ts` `writeRoleSession` | **仅后端 sid 的分区**，**整对象覆盖**（`current_role:"builder"` + `role_class`） | 调用方已持锁 | `writeJsonAtomic` | **不得写顶层**（去掉 `:1700` 回填）；`agent === "build"` 须**断言**（否则非 build agent 会写入非法角色值） |
 | `scripts/role-init.sh` | 缺失时创建 | **无锁** | 非原子（`cat >`） | 只在缺失时跑；**登记为残留** |
 | `scripts/role-migrate-v2.sh` | 一次性迁移 | 无锁 | jq + mv | 迁移完成后退役 |
@@ -119,9 +119,9 @@
 - [ ] **V7** 同一会话的并发写（分区 + 镜像）在**同一临界区**内完成（无 check-then-act）
 - [ ] **V8** 授权窗口自动切换走 `role-switch.sh --by auto`（`updated_by:"auto"`、`used+1`、`limit` 拒绝）
 - [ ] **V10** **文件根唯一**：身份文件**恒在 `<stateRoot>/.rddf/state/role.json`**；在 linked worktree 里「切角色 → 派发（登记 pair）→
-      再读」三次读到的**是同一个文件**、同一分区可见、解析角色**不变**（防根翻转）；同步清单：`prompts/build.md:202/210/215`
-      + `docs/MULTI-AGENT-DESIGN.md:404-405`
-- [ ] **V9** 回归：`bun test tests/` 全绿 + anchors 无 FAIL。⚠ 改写 `prompts/build.md:593` **必须保留**三步字面锚点
+      再读」三次读到的**是同一个文件**、同一分区可见、解析角色**不变**（防根翻转）；同步清单：`prompts/build.md` 的**「状态来源」段** + `docs/MULTI-AGENT-DESIGN.md` §2.8.2「状态文件」段
+      （⚠ **按段名引用，不按行号** —— 行号随每次插入漂移；2026-12-04 实测旧行号已失效）
+- [ ] **V9** 回归：`bun test tests/` 全绿 + anchors 无 FAIL。⚠ 改写 `prompts/build.md`「### 角色切换」段的**②**步 **必须保留**三步字面锚点
       「校验目标角色合法」/「更新项目级 `role.json`」/「输出新角色的开场报告」（各**全文恰好 1 次**，顺序不变）
       与突变锚点「② 更新项目级 `role.json`」「③ **先输出新角色的开场报告**」——否则 `config-guards.test.ts:391` 判红、
       `:849` 的突变退化为静默 no-op。**推荐改法**：保留原三步字面，在 ② 后追加「（经 `scripts/role-switch.sh`）」

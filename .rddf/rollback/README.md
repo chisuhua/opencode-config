@@ -142,6 +142,20 @@ bun scripts/rollback-registry.ts --json     # 机读
 
 > **清单清单以 `registry.json` 为准**（L2 强制化）：本表只是**人读摘要**，改清单/改机制都先改 registry。
 
+### 无回滚面的新增件（2026-12-04 登记）
+
+`tests/plugins-tracked.test.ts`（插件目录**入库完整性**守卫）、`scripts/probe-models.sh`（模型**实跑探针**）、
+`tests/helpers/real-repo-git.ts::trackedFilesInRepo`（第 3 个真实仓 git helper）——
+它们是**新增件**（不是「可回退到某个过去状态」的机制）⇒ **不进清单**（退役 = 直接删文件）。
+
+⚠ **已知耦合（登记为残留）**：`role-class-write-set.json` 清单回滚会把
+`tests/real-repo-git-budget.test.ts` 的 `REAL_REPO_GUARDS` 还原成**空数组**
+⇒ 上述守卫的**预算登记**随之消失（守卫本身仍会跑，但不再被元守卫校验预算/超时下限）
+⇒ 与文末「清单之间会耦合」同形态。
+
+✅ 无悬空引用的一处：`docs/model-fallback-usage.md` 的探针指向（`scripts/probe-models.sh`）在 `model-fallback` 回滚时**随该文件一并删除**（该文件本身在该清单的 `delete[]` 内）⇒ 回滚后不留「指向已删脚本」的引用。**不处置**：处置它需要把元守卫的断言改成
+「凡用 git 的测试文件都必须在清单里」⇒ 那会让本清单的回滚**当场变红**（清单自身要改自己的回滚面 ⇒ 循环）。
+
 ## 「骨架机制」怎么退役（plan-delegate 的实测结论）
 
 `plan-delegate` 是第一个**触到骨架**的清单 —— 但它能做，靠的是「**有回退基线**」（plan 的五项 delegate 放行是 2026-11-13 才加的），不是「它是能力面」。

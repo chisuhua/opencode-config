@@ -72,15 +72,15 @@
 | **build** | primary | 严谨代码工程师 | `alibaba-token-plan-cn/qwen3.8-flash` | 0.1 | 1,000,000 |
 | **plan** | primary | 设计者+只读规划 | `minimax-cn/MiniMax-M3.1-Flash` | —（未设） | 1,000,000 |
 | **explore** | subagent | 本地代码搜索 | `commandcode/stealth/glyph-cluster:free` | 0.1 | 256,000† |
-| **librarian** | subagent | 外部文档/依赖调研 | `commandcode/stealth/glyph-cluster:free` | 0.1 | 256,000† |
+| **librarian** | subagent | 外部文档/依赖调研 | `commandcode/recursive/flint-v1.1:free` | 0.1 | 262,144† |
 | **oracle** | subagent | 架构咨询 | `kimi-code/kimi-for-coding`（`variant: max`） | —（未设） | 1,048,576 |
 | **metis** | subagent | 计划前差距分析 | `kimi-code/kimi-for-coding` | 0.3 | 1,048,576 |
 | **general** | subagent | 多面手 fallback | `opencode-go/deepseek-v4.1-flash` | 0.2 | 524,288 |
 | **critic** | subagent | 对抗式审稿 | `kimi-code/kimi-for-coding` | 0.1 | 1,048,576 |
-| **context-builder** | subagent | critic prompt 组装器 | `commandcode/stealth/glyph-cluster:free` | 0.1 | 256,000† |
+| **context-builder** | subagent | critic prompt 组装器 | `commandcode/reflection/beam-contributor:free` | 0.1 | 1,048,576† |
 | **plan-worker** | subagent | plan 侧离线协作子会话（只推进自己 node 的 TODO/RESULT） | `opencode-go/deepseek-v4.1-flash` | 0.2 | 524,288 |
 | **front** | primary | 用户交互内核 / 委托出口 | `minimax-cn/MiniMax-M3.1-Flash` | 0.1 | 1,000,000 |
-| **title** | primary（hidden） | 会话标题/摘要生成 | `commandcode/stealth/glyph-cluster:free` | —（未设） | 256,000† |
+| **title** | primary（hidden） | 会话标题/摘要生成 | `commandcode/recursive/flint-v1.1:free` | —（未设） | 262,144† |
 
 > **本表以 `opencode.jsonc.opencode-go`（`opencode.jsonc` 符号链接当前指向）为真源**，改动配置后必须同步本表（§11「修改后必做」）。
 >
@@ -114,6 +114,19 @@
 > ⑤ **免费档配额是滚动窗口**（16:49 仍 cost=0，16:53 即 `provider.free-limit/429`）⇒ 免费候选 429 按 `rate-limited` 原地等 2 轮退避（≈1.5s）再换链；3 个免费候选连排最坏 ≈4.5s 才落到付费候选。免费档的 426 版本门禁已由 `scripts/opencode-update.sh` 上报真实版本号修复。**⚠ 兜底口径**：**未列举的状态码一律 `client-error` ⇒ 不降级**（含 426 / 410 等）⇒ 免费档若返回 426 / 410，**会话会卡在该候选**（需人工 `/model` 切走）——与 §5.4「降级条件」行同源（`lib/model-fallback-core.ts` 的兜底分支）。
 > 同批同步 §5.1 provider 池表 / §5.2 模型选择表 / §5.4 生效链 / `docs/SUBAGENT-ORCHESTRATION.md` / `docs/model-fallback-usage.md` / `docs/CHANGELOG.md`；判据 = `tests/config-guards.test.ts` 的「agent 模型清单」用例。
 >
+> **v2.98 订正（2026-12-04）**：**轻量链路换到订阅通道 + 降级链按「额度稳健度」重排 + 探针形态升级为多轮工具调用**——
+> ① **explore / librarian / context-builder**：`commandcode/stealth/glyph-cluster:free` → **`opencode-go/deepseek-v4.1-flash`**（与 general / plan-worker 同款）。**起因**：12-03 运行时日志里该免费档两次 429（`explore` 14:27 / `librarian` 16:14「Upstream model provider is temporarily unavailable」）⇒ 轻量 agent **每次派生都可能先失败一次**再触发换链；**`title` 有意保留免费档**（标题生成要「不思考模型省 token」，且失败时降级链能接住 —— 12-01 的 3 例无标题真实会话实为 e2e 种子会话 `ses_rgseed*`，**不是**标题失败）。
+> ② **降级链候选按「额度稳健度」四层排序**（**Tier1 订阅制** = `kimi-code` / `opencode-go`（无额度窗观测） → **Tier2 套餐额度窗** = `alibaba-token-plan-cn` / `minimax-cn`（429 观测） → **Tier3 按量付费** = `opencode` 付费档（402 观测，需余额） → **Tier4 免费档** = `opencode/*-free` / `commandcode/*:free`（滚动窗口） ⇒ **免费档只作链尾兜底**）：**12 条链全部**按该序重排（不只是轻量链）。依据 = 12-03 运行时观测：订阅制 **0** 失败 / 套餐额度窗 **429 ×2** / 按量付费 **402 ×6**（insufficient balance）/ 免费档 **429 ×2**。⚠ **链头 = agent 自己的默认模型，不参与本排序**（`title` 的链头是免费档 ⇒ 它的链事实上从 Tier4 起）；机械判据 = `tests/model-fallback-chains.test.ts`（候选列表的 tier 单调不降）。
+> ③ **探针形态升级为多轮工具调用**（新增 `scripts/probe-models.sh`）：旧口径「只回复 OK」是**单轮**探针，**测不出**「第 2 轮才撞额度」的形态 —— 实测 `alibaba-token-plan-cn/qwen3.8-flash` 单轮通过、工具回传后第 2 轮即 `provider.quota/429 Allocated quota exceeded` ⇒ 只看单轮会把「半可用」判成「可用」。新探针强制一次 `glob` 工具调用 ⇒ 走「模型 → 工具 → 模型回传」两轮链路，并统计 `tools` / `bad_args`。**2026-12-04 实跑 13/13 全通**（含 3 个免费档；单轮口径也是 13/13）。
+> ④ **探针会话卫生**：探针只在 `${PROBE_DIR:-/tmp/opencode/probe}/work` 下跑且带 `--archived` ⇒ 不再把 `Greeting` / `OK` / `(untitled)` 这类垃圾会话写进**真实项目**的会话历史（12-03 单日本仓项目下就有 15 个）。
+> 同批同步 §2.3 卡片 / §5.1 provider 池表 / §5.2 模型选择表 / §5.3 关键决策 / §5.4 生效链 / `docs/SUBAGENT-ORCHESTRATION.md` / `docs/model-fallback-usage.md`（探针形态改指 `scripts/probe-models.sh`）/ `docs/CHANGELOG.md`；判据 = `tests/config-guards.test.ts` 的「agent 模型清单」用例 + `tests/model-fallback-chains.test.ts`（候选 tier 单调不降）。
+>
+> **v2.99 订正（2026-12-04）**：**轻量链路回到免费档 + 链序只认 JSON** ——
+> ① explore / librarian / context-builder / title 的默认模型回到 `commandcode` 免费档（explore = `stealth/glyph-cluster:free`；librarian / title = `recursive/flint-v1.1:free`；context-builder = `reflection/beam-contributor:free`）⇒ v2.98 的「轻量链路换到订阅通道」作废（免费档的滚动额度窗 429 由 `model-fallback.json` 的降级链接住）；
+> ② **模型选择链的唯一真源 = `model-fallback.json` 的数组顺序**，文档不再镜像链内容（§5.4 改为指针）——镜像会与配置漂移，且「换模型」会变成「改文档」；
+> ③ 退休 `tests/model-fallback-chains.test.ts` 的 tier / 免费档 / 文档镜像断言，只保留**结构守卫**（链非空 / 候选去重 / 字段齐全）——链顺序是运行观测得出的策略，写进守卫只会把换模型变成改判据。
+> 同批同步 §5.1 provider 池表 / §5.2 模型选择表 / §5.4 生效链 / `docs/SUBAGENT-ORCHESTRATION.md` / `docs/CHANGELOG.md`；判据 = `tests/config-guards.test.ts` 的「agent 模型清单」用例 + `tests/model-fallback-chains.test.ts`（结构不变量）。
+>
 > **v2.63 订正（2026-11-23）**：**metis** 由 `opencode-go/deepseek-v4.1-flash` 切到 **`kimi-code/kimi-for-coding`**（与 oracle / critic 同款，未声明 `variant`）⇒ Context 取配置的 provider 级 `limit.context = 1,048,576`（**不带 `†`**：该值已在配置声明）。同批同步 §5.1 provider 池表 / §5.2 模型选择表 / §5.3 关键决策句与 `docs/SUBAGENT-ORCHESTRATION.md`；判据 = `tests/config-guards.test.ts` 的「agent 模型清单」用例。
 >
 > ⚠️ **中间踩过的坑（已修，记录以免重蹈）**：`opencode-go` 上的那次切换让 explore / librarian / title **每次调用都报** `Variant unavailable for opencode-go/deepseek-v4.1-flash: low` —— 变体由 `Variant.resolve()`（`packages/core/src/variant.ts` 的 `PROTOCOLS`）按 **package** 查协议生成，models.dev 对该模型没有 variants ⇒ 变体表为空。修法见 §5.1 的 v2.12 变更条（显式声明 `variants`）；当前四个 agent 已回到 `commandcode`，该 provider 的 `variants` 声明保留作预防。
@@ -140,7 +153,7 @@
 #### `front` —— 用户交互内核 / 委托出口
 - **职责**：与用户对话、明确意图、给选项；**一切工程行动经 `delegate` 插件工具转交工程 session**
 - **核心 prompt**：`prompts/front.md`（四分类路由 + 委托 brief 契约 + 状态扫描清单 + 降级纪律）
-- **权限**：`read`/`grep`/`glob`/`list` allow；`shell` **只读白名单**（`*: deny` 打头 + 47 条只读 allow + 尾部守卫 deny，含 `"* /*": deny` 禁绝对路径）；`external_directory` 按路径 allow（`/workspace/**` + 治理面目录）；`edit`/`write`/`skill` deny；`subagent` **仅 `explore` / `librarian` / `oracle` / `metis` / `critic` allow**（`"*": deny` **必须是第一条**，v2.5 + ADR D2.1：opencode 的工具可见性判定取该 action **最后一条**匹配规则，`"*": deny` 放末尾会把整个 `subagent` 工具隐藏）；`delegate` / `delegate_dispatch` / `delegate_sessions` / `delegate_suspend` / `delegate_cancel` allow（**唯一登记型通道**——五个 action 同挂 `delegate` 插件、各自独立放行；「唯一」指**门控边界**唯一，**不是工具名**唯一，ADR `docs/adr/ADR-front-multi-backend.md` D1）；**v2.17 起 `plan` 也是放行主体**（同一通道，不新建第二套协议；ADR `docs/adr/ADR-plan-delegate-engineering-session.md`）
+- **权限**：`read`/`grep`/`glob`/`list` allow；`shell` **只读白名单**（`*: deny` 打头 + 48 条只读 allow + 尾部守卫 deny，含 `"* /*": deny` 禁绝对路径）；`external_directory` 按路径 allow（`/workspace/**` + 治理面目录）；`edit`/`write`/`skill` deny；`subagent` **仅 `explore` / `librarian` / `oracle` / `metis` / `critic` allow**（`"*": deny` **必须是第一条**，v2.5 + ADR D2.1：opencode 的工具可见性判定取该 action **最后一条**匹配规则，`"*": deny` 放末尾会把整个 `subagent` 工具隐藏）；`delegate` / `delegate_dispatch` / `delegate_sessions` / `delegate_suspend` / `delegate_cancel` allow（**唯一登记型通道**——五个 action 同挂 `delegate` 插件、各自独立放行；「唯一」指**门控边界**唯一，**不是工具名**唯一，ADR `docs/adr/ADR-front-multi-backend.md` D1）；**v2.17 起 `plan` 也是放行主体**（同一通道，不新建第二套协议；ADR `docs/adr/ADR-plan-delegate-engineering-session.md`）
 - **门控**：五个工具各声明**独立** `options.permission`（`delegate` / `delegate_dispatch` / `delegate_sessions` / `delegate_suspend` / `delegate_cancel`）→ 全局 deny + 仅 front allow ⇒ 其余 agent 调用时答 `NO_TOOL`
 - **典型 workflow**：
   1. 判类（理解性 / 实施性 / 流程性 / 需裁决）
@@ -282,7 +295,7 @@ openspec/changes/*/proposal.md
 #### `context-builder` —— critic prompt 组装器（**搬运工**，v2.18 收窄）⭐v1.3 新增
 - **核心 prompt**：`prompts/context-builder.md`
 - **职责**：把**调用方**给的原始材料组装成 critic 能直接用的 **7 字段 prompt** —— **只搬运，不推断**：`changes_summary` / `review_profile` / `diff_or_paths` / `context` / `expected_format` 由它产出；`focus` 可推断但每条标「推断：」；**`intent` 不可推断**（缺失 ⇒ 首行 `ERROR: missing intent` 且不产出 prompt）
-- **模型**：`commandcode/stealth/glyph-cluster:free`（纯机械组装，不需深度推理；轻量档足够）
+- **模型**：`commandcode/reflection/beam-contributor:free`（纯机械组装，不需深度推理；**v2.99 回到免费档**：v2.98 曾因滚动额度窗 429 迁到订阅通道，现撤销）
 - **权限**：严格只读——`edit / webfetch / websearch / task / question` 全 deny；MCP 只读工具 allow、4 个写工具 deny；bash 只读子集；`.env` deny
 - **关键约束**：
   - **不评审**——只组装，不给结论（评审是 critic 的活）
@@ -305,7 +318,7 @@ openspec/changes/*/proposal.md
 
 #### `title` —— 会话标题/摘要生成 ⭐v1.4 新增
 - **职责**：opencode 内部为会话生成标题/摘要，调用频率高、单次很短
-- **模型**：`commandcode/stealth/glyph-cluster:free` —— 高频短任务，轻量档足够
+- **模型**：`commandcode/recursive/flint-v1.1:free` —— 高频短任务，轻量档足够（**v2.99 换 ID**：`stealth/glyph-cluster:free` → `recursive/flint-v1.1:free`；免费档额度窗用光时由降级链接住 —— 见 §5.4）
 - **配置**：`agent.title`（`mode: primary` + `hidden: true`，与 opencode 内建的 Title agent 同形）
 - **为什么不设 `small_model`**：v2 已 deprecated；等价的原生写法是定义 `title` agent
 - **思考变体的取舍**：`capabilities.reasoning.supported` 只影响 opencode 是否生成 reasoning 变体与是否展示思考内容（客户端降噪），**不是**省 token 的手段
@@ -892,7 +905,7 @@ OpenCode v2 的 `permission` 可以是单个 action，也可以是「工具 → 
 | `.env` 读取（shell） | deny | ask | deny | deny | deny | deny | deny | deny | deny | deny |
 | doom_loop | (默认) | (默认) | (默认) | deny | deny | (默认) | (默认) | (默认) | (默认) | (默认) |
 
-‡ front 的 shell 是**只读白名单**：`*: deny` 打头 + 47 条只读 allow + 尾部守卫 deny（重定向 / `--output` / `-fprint` / `sort -o` / `.env` 族 + **首参形态** `curl -o*` / `sort -o*` / `git --output*` 等，ADR D3.1 通则）；另加 `"* /*": deny` 禁止绝对路径（`external_directory` 不约束 shell，见 ADR D4.1）。规则真源与漂移闸门：`scripts/agent-guard-rules.ts` + `tests/config-guards.test.ts`
+‡ front 的 shell 是**只读白名单**：`*: deny` 打头 + 48 条只读 allow + 尾部守卫 deny（重定向 / `--output` / `-fprint` / `sort -o` / `.env` 族 + **首参形态** `curl -o*` / `sort -o*` / `git --output*` 等，ADR D3.1 通则）；另加 `"* /*": deny` 禁止绝对路径（`external_directory` 不约束 shell，见 ADR D4.1）。规则真源与漂移闸门：`scripts/agent-guard-rules.ts` + `tests/config-guards.test.ts`
 † front 的 `subagent` 仅 allow `explore` / `librarian` / `oracle` / `metis` / `critic`，且 `"*": deny` **排在第一条**（顺序是硬约束，见 `ADR-front-knowledge-capability` D2.1；顺序错 → 工具被整体隐藏）；这五个 agent 的 shell 已按三段式加固，产物为"回答"、不产生文件变更。依据 `docs/adr/ADR-front-knowledge-capability.md`
 §§ `librarian` 的 `subagent` 仅 allow `explore`（本地代码搜索委派 —— `prompts/librarian.md:24` 的硬要求；`"*": deny` 同样排在第一条）；其余 agent（`general` / `oracle` / `metis` / `critic`）仍被拒 ⇒ **深度 2 写链仍封死**（依据 `docs/adr/ADR-front-knowledge-capability.md` D2/D3）。守卫：`tests/config-guards.test.ts` 的 AC4b
 ‡‡ 三段式 shell：`*: deny` 打头 + 只读白名单 + 尾部守卫 deny（v2.5 加固，见 ADR-front-knowledge-capability D3）；`librarian` 额外保留 `curl`/`wget`/`git clone`/`git ls-remote`，clone 仅 `/tmp/opencode/*`，且不套 `* /*` 绝对路径守卫
@@ -964,10 +977,10 @@ shell 层另加 `cat/head/tail *.env` 拦截（只读 agent `deny`，build `ask`
 
 | Provider | Models 数 | 当前 agent 用途 |
 |---|---|---|
-| `commandcode`（models.dev 内建）| — | explore / librarian / context-builder / title（`stealth/glyph-cluster:free`）；`deepseek/deepseek-v4.1-flash` 因**额度耗尽**（429）已移出 agent 与降级链 |
+| `commandcode`（models.dev 内建）| — | **explore**（`stealth/glyph-cluster:free`）/ **librarian、title**（`recursive/flint-v1.1:free`）/ **context-builder**（`reflection/beam-contributor:free`）—— **v2.99 起轻量链路回到免费档**；`deepseek/deepseek-v4.1-flash` 因**额度耗尽**（429）已移出 agent 与降级链 |
 | `minimax-cn`（厂商直连，anthropic 协议）| 2 | plan / front（`MiniMax-M3.1-Flash`）；`MiniMax-M3` 在池内但无 agent 使用（**v2.97 起为 metis 降级链首候选**）|
 | `minimax-cn-openai`（厂商直连，OpenAI 兼容协议）| 1 | **当前无 agent 声明**（v2.60 起用于 build 的 A/B；**v2.96 起 build 改用 `alibaba-cn/qwen3.8-flash`，v2.97 再切到 `alibaba-token-plan-cn/qwen3.8-flash`**）|
-| `opencode-go` | 1 | general / plan-worker（`deepseek-v4.1-flash`）；也是 `model-fallback.json` 降级链候选（§5.4；**v2.97 起含 `minimax-m4`** = oracle / critic 的首候选）|
+| `opencode-go` | 1 | general / plan-worker（`deepseek-v4.1-flash`）；v2.98 曾让 explore / librarian / context-builder 也用它，**v2.99 已撤销**（轻量链路回到 `commandcode` 免费档）；也是 `model-fallback.json` 降级链候选（§5.4；`minimax-m4` = oracle / critic 的首候选）|
 | `opencode`（内建：免费档 + 主 provider）| — | 无 agent 声明（链头不是它）；**v2.97 起是降级链主力候选**：免费档 `deepseek-v4.1-flash-free` / `hy4-flash-free` / `flint-40b-free`，付费 `deepseek-v4.1-flash` / `minimax-m3` / `glm-5.3-flash` |
 | `kimi-code`（厂商直连）| 2 | oracle / critic / metis（`kimi-for-coding`）；`k3-256k` 在池内但无 agent 使用 |
 | `openstarry`（中转网关）| 7 | 无 agent 声明；**不在**降级链（实测该 provider 403「订阅额度不足」，见 §5.4）。池内另有 `glm-5.3-flash` / `deepseek-v4.1-flash-1017` / `kimi-k2.7-code` / `kimi-k2.6` / `qwen3.7-plus` / `MiniMax-M2.7-highspeed` |
@@ -1008,20 +1021,24 @@ shell 层另加 `cat/head/tail *.env` 拦截（只读 agent `deny`，build `ask`
 |---|---|---|
 | build | `alibaba-token-plan-cn/qwen3.8-flash` | 主对话模型；1M 上下文吃得下长会话；也是降级链的链头（§5.4）。**v2.96 换线**：`alibaba-cn/qwen3.7-flash` 实测**工具调用参数丢键**（384 次调用 65 次丢键 / 28 次全丢 ⇒ 空参数 ⇒ 门控 fail-closed 拒绝），改同族 `qwen3.8-flash`（1,647 次调用 0 次丢键）；**v2.97 换通道**：同型号从 `alibaba-cn` 切到 `alibaba-token-plan-cn`（token-plan）|
 | plan | `minimax-cn/MiniMax-M3.1-Flash` | 与 build 同款：规划要读大量代码与文档，1M 上下文优先于成本 |
-| explore | `commandcode/stealth/glyph-cluster:free` | 速度优先、本地搜索 token 少（免费档；**v2.96 换 ID**：`deepseek/glyph-cluster-free` 在本账号**不存在** ⇒ `Model unavailable`）|
-| librarian | `commandcode/stealth/glyph-cluster:free` | 纯外部检索，轻量档足够（**v2.96 换 ID**，见 explore 行）|
+| explore | `commandcode/stealth/glyph-cluster:free` | 速度优先、本地搜索 token 少（**v2.99 回到免费档**：v2.98 曾因滚动额度窗 429 迁到订阅通道，现按「免费档优先」撤销；429 由降级链接住）|
+| librarian | `commandcode/recursive/flint-v1.1:free` | 纯外部检索，免费档上下文足够（**v2.99 回到免费档**，见 explore 行）|
 | oracle | `kimi-code/kimi-for-coding` | 架构分析要吃下大量文件，1M 上下文；`variant: max` |
 | metis | `kimi-code/kimi-for-coding` | 2026-11-23 起与 oracle / critic 同款：gap 分析要吃下大量文件（1M 上下文）；温度 0.3 保留 |
 | general | `opencode-go/deepseek-v4.1-flash` | 多面手 fallback（**v2.96 换线**：`commandcode/deepseek/deepseek-v4.1-flash` 本账号**额度耗尽** 429 ⇒ general 子代理整体不可用）|
 | critic | `kimi-code/kimi-for-coding` | 长 PR diff + 文件全扫；1M 上下文吃得下全仓扫描 |
-| context-builder | `commandcode/stealth/glyph-cluster:free` | 纯机械的 prompt 组装，成本优先（**v2.96 换 ID**，见 explore 行）|
-| title | `commandcode/stealth/glyph-cluster:free` | 高频短任务，轻量档足够（**v2.96 换 ID**，见 explore 行）|
+| context-builder | `commandcode/reflection/beam-contributor:free` | 纯机械的 prompt 组装，成本优先（**v2.99 回到免费档**，见 explore 行）|
+| title | `commandcode/recursive/flint-v1.1:free` | 高频短任务，轻量档足够（**v2.99 换 ID**：`stealth/glyph-cluster:free` → `recursive/flint-v1.1:free`）|
 
 > **v1.8 订正**：上表曾与配置不符（8/10 个 agent 的 model 记错），当时按 `opencode.jsonc.openstarry` 重写；rationale 反映的是**当时**选型理由，历史选型理由见 CHANGELOG。
 >
 > **v2.4 订正**：配置切到 `opencode.jsonc.opencode-go` 后，build / explore / oracle / metis / general / critic / librarian / context-builder / title 的 model 再次漂移，已按当前配置逐行重算（同 §2.1）。
 >
 > **v2.12 订正（2026-11-12）**：explore / librarian / context-builder / title 的 model 由 `opencode/deepseek-v4.1-flash-free` → `opencode-go/deepseek-v4.1-flash` → 最终落到 **`commandcode/deepseek/deepseek-v4.1-flash`**（与 metis / general 同款），rationale 里的"免费档"表述同步去掉；`opencode`（内建免费）provider 当前**无 agent 声明**。
+>
+> **v2.98 订正（2026-12-04）**：**降级链候选按「额度稳健度」四层排序** —— **Tier1 订阅制** = `kimi-code` / `opencode-go`（无额度窗观测） → **Tier2 套餐额度窗** = `alibaba-token-plan-cn` / `minimax-cn`（429 观测） → **Tier3 按量付费** = `opencode` 付费档（402 观测，需余额） → **Tier4 免费档** = `opencode/*-free` / `commandcode/*:free`（滚动窗口）。依据 = 12-03 运行时观测：订阅制 **0** 失败 / 套餐额度窗 **429 ×2** / 免费档 **429 ×2** / 按量付费 **402 ×6**（insufficient balance）。⇒ 免费档**只作末档兜底**，不再占链首（v2.97 的形态是 3 个免费档连排在链首 ⇒ 每次派生先失败 1–3 次）；**链头不参与本排序**（链头 = agent 自己的默认模型）。机械判据 = `tests/model-fallback-chains.test.ts` 的 tier 断言 —— **v2.99 已退休**（见下条）。
+>
+> **v2.99 订正（2026-12-04）**：**链顺序只认 `model-fallback.json`** —— tier 高低 / 免费档位置 / 文档镜像都不再是判据；守卫只保留结构不变量（链非空 / 候选去重 / 字段齐全）。理由：链顺序是运行观测得出的策略，写进守卫只会把「换模型」变成「改判据」；文档镜像会与配置漂移。轻量链路默认模型同时回到 `commandcode` 免费档（explore / librarian / context-builder / title），v2.98 的「换到订阅通道」作废。
 
 ### 5.3 关键决策
 
@@ -1029,7 +1046,7 @@ shell 层另加 `cat/head/tail *.env` 拦截（只读 agent `deny`，build `ask`
 - **主对话链路（plan / front）用 `minimax-cn/MiniMax-M3.1-Flash`**——1M 上下文；这些 agent 的共同特征是「要读很多」，上下文比单价更决定可用性。**build 自 v2.97 改用 `alibaba-token-plan-cn/qwen3.8-flash`**（v2.96 起为同型号 `alibaba-cn/qwen3.8-flash`）：`qwen3.7-flash` 实测**工具调用参数丢键**（含全丢 ⇒ 空参数 ⇒ 门控 fail-closed 拒绝）；历史轨迹：v2.60 build 走 `minimax-cn-openai`（OpenAI 兼容线路，治 anthropic 线路的 `tool.input-json` 截断，7 天基线 1.07%）⇒ A/B 判据见 CHANGELOG v2.60
 - **重活链路（oracle / critic）用 `kimi-code/kimi-for-coding`**——架构分析 / 全仓扫描要吃下大量文件，1M 上下文
 - **杂活链路（general）用 `opencode-go/deepseek-v4.1-flash`**——多面手 fallback（524,288 上下文）；**metis 自 2026-11-23 起迁入重活链路**（`kimi-code/kimi-for-coding`，见 §2.1 / §5.2）；**v2.96 换线**：原 `commandcode/deepseek/deepseek-v4.1-flash` 本账号额度耗尽（429）
-- **轻量链路（explore / librarian / context-builder / title）用 `commandcode/stealth/glyph-cluster:free`**——检索与机械组装不需要长上下文（256,000）；历史调整：v2.12 内建免费档 → `opencode-go` → `commandcode/deepseek/deepseek-v4.1-flash`（内建免费档在 provider 侧报 HTTP 426），**v2.96 再改为 `stealth/glyph-cluster:free`**（`deepseek/glyph-cluster-free` 这个 ID 在本账号不存在 ⇒ `Model unavailable`）
+- **轻量链路（explore / librarian / context-builder / title）用 `commandcode` 免费档**——检索与机械组装不需要长上下文：explore = `stealth/glyph-cluster:free`（256,000），librarian / title = `recursive/flint-v1.1:free`（262,144），context-builder = `reflection/beam-contributor:free`（1M）；**v2.99 回到免费档**：v2.98 曾因滚动额度窗 429 迁到订阅通道（`opencode-go`），现按「免费档优先」撤销，429 由降级链接住；历史调整：v2.12 内建免费档 → `opencode-go` → `commandcode/deepseek/deepseek-v4.1-flash`（内建免费档在 provider 侧报 HTTP 426）→ v2.96 `stealth/glyph-cluster:free` → v2.98 `opencode-go` → **v2.99 回到免费档**
 - **套餐可用性先于型号新旧（v1.4 实测教训）**——`deepseek-v4-flash` 与 `glm-5.1` 虽在 models.dev 存在，但**不在本套餐**（`model_price_error`）。选型前必须先打 `/v1/models` + 实测一次调用
 - **模型上下文 limit 写在配置里**（`providers.<id>.models.<model>.limit.context`），需与上游实际值核对（§8.2）
 
@@ -1042,7 +1059,7 @@ OpenCode v2.2.5 **没有**原生的模型链配置：`agent.model` 是单值，s
 | 入口 | `plugins/model-fallback.ts`（接线）+ `lib/model-fallback-core.ts`（纯逻辑）+ `tests/model-fallback-core.test.ts` |
 | 接线点 | `ctx.session.hook("retry", …)`：拿到 `{ agent, model, error, attempt, decision }`，必要时 `ctx.session.switchModel(...)` 后置 `decision = { retry: true }` |
 | 内置默认链 | `opencode-go/deepseek-v4.1-flash` → `minimax-cn/MiniMax-M3.1-Flash` → `kimi-code/kimi-for-coding` → `opencode-go/minimax-m3.1-flash`（**仅在没有配置文件时生效**；内置默认只覆盖 build 一个 agent）|
-| 当前生效链 | **链头 = agent 自己的默认模型**，其后接 `model-fallback.json` 的候选（去重）。**v2.96 起候选表按实跑探针重写**（不可用项已剔除；判据见 `docs/model-fallback-usage.md`）；build 的链 = `alibaba-token-plan-cn/qwen3.8-flash`（链头）→ `opencode/deepseek-v4.1-flash` → `minimax-cn/MiniMax-M3.1-Flash` → `kimi-code/kimi-for-coding` → `opencode/minimax-m3`；**`front` / `general` / `plan-worker` 亦有链**（v2.96 新增；`title` / `context-builder` 的链同期补齐）。**⚠ 死链不受降级保护**。**`openstarry` 被有意剔除** —— 实测该 provider 返回 403「订阅额度不足」，放进链里只是白等一次降级 |
+| 当前生效链 | **唯一真源 = `model-fallback.json` 的 `chains`（数组顺序即尝试顺序）**。链头 = agent 自己的默认模型（`opencode.jsonc` 的 `agent.<id>.model`），其后接该 agent 的候选（去重）。文档**不再镜像**具体链内容（v2.99：镜像会与配置漂移，且换模型就变成改文档）。**⚠ 死链不受降级保护**（`Model unavailable` 发生在模型解析阶段、早于 retry 钩子）。**`openstarry` 被有意剔除** —— 实测该 provider 返回 403「订阅额度不足」，放进链里只是白等一次降级 |
 | 链推进 | 链尾失败且链首已恢复（冷却到期）时可**绕回链首**；换链预算 `chain.length * 2`，超限即放弃 |
 | 降级条件 | 401/403/404（模型级）立刻换；订阅额度不足（硬失败）立刻换；5xx / 网络类先原地退避 2 次再换；429 优先按 `retryAfterMs` 原地等待；**内容策略 / 上下文超限（`context length` / `token limit`）/ 400 / 413 / 422 一律不降级**（应走 compaction 或直接报错）；**其余状态码一律不降级**——判定顺序上「内容策略 / 上下文超限」**先于**状态码短路，避免 400 + `forbidden` 被误判成模型不可用而拿弱模型去重试被拒的内容 |
 | 冷却 | 失败模型进入冷却（默认 5 分钟），链推进时跳过。**进程级**：provider 挂了就是挂了，冷却表跨 session 共享（内核保持纯函数，冷却条目由 plan 带出、宿主落盘） |
@@ -1057,7 +1074,7 @@ OpenCode v2.2.5 **没有**原生的模型链配置：`agent.model` 是单值，s
 >
 > **中途换模型会重新构链**：用户在会话中 `/model` 切到链外模型后再次失败，会以新模型为链首重新组链（旧的推进下标一并重置，冷却表保留），而不是按旧链继续往后跳。
 >
-> **端到端记录的时间口径**：`minimax-cn 401 → openstarry 403 → opencode-go` 跑在**配置文件覆盖之前**（用的内置默认链）；当前生效链不含 openstarry，失败路径是 `openstarry（起点）403 → commandcode`。
+> **端到端记录的时间口径**：历史失败路径见 `docs/CHANGELOG.md` v2.4；**当前生效链不含 `openstarry`**（理由见上表）。
 >
 > **面向使用者的操作与排障**见 [model-fallback-usage.md](./model-fallback-usage.md)（默认模型 / 后备链分别改哪、什么错误会换模型、日志怎么读、怎么停用降级）。本节是设计口径，用手册是操作口径。
 

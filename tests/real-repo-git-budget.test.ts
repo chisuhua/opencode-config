@@ -47,6 +47,11 @@ const REAL_REPO_GUARDS = [
     testTitle: "AC10④：父篇 ADR 的 commit 必须是代码 commit 的祖先或同一 commit（父篇滞后必红）",
     budget: 3, // 2× lastCommitShaInRepo + 1× isAncestorInRepo
   },
+  {
+    file: "tests/plugins-tracked.test.ts",
+    testTitle: "插件目录下的每个条目都已入库（未入库的插件会被 server 直接加载 ⇒ 机制面漂移不可见）",
+    budget: 1, // 1× trackedFilesInRepo（一次 ls-files 取全量 ⇒ 单次 spawn）
+  },
 ]
 
 /**
@@ -236,7 +241,7 @@ describe("真实仓 git 预算守卫（元守卫）", () => {
         continue
       }
       const block = parenSlice(src, src.indexOf("(", src.lastIndexOf("test(", titleAt)))
-      const calls = (block.match(/\b(?:lastCommitShaInRepo|isAncestorInRepo)\(/g) ?? []).length
+      const calls = (block.match(/\b(?:lastCommitShaInRepo|isAncestorInRepo|trackedFilesInRepo)\(/g) ?? []).length
       if (calls !== item.budget) {
         problems.push(`${item.file}「${item.testTitle}」：清单 budget=${item.budget}，源码实测 ${calls} 个 helper 调用点`)
       }
@@ -281,11 +286,12 @@ describe("真实仓 git 预算守卫（元守卫）", () => {
     expect(isGitCallTimeout({ status: 128 })).toBe(false)
 
     // ② 接线（结构）：两个 catch 的**首句**都是 rethrowIfCallTimeout ⇒ 超时不会被 `return ""` / `return false` 吞掉
-    // ⚠ 这是按「当前正好两个 git helper」写的计数断言 —— **新增第 3 个 helper 时，此处与 AC2 的
-    //   per-call timeout 计数（同为 2）都要同步加**，否则新 helper 的 catch 可以是漏网的。
+    // ⚠ 这是按「当前正好三个 git helper」写的计数断言 —— **新增 helper 时，此处与 AC2 的
+    //   per-call timeout 计数（同为 3）都要同步加**，否则新 helper 的 catch 可以是漏网的。
+    //   ⚠ 2026-12-04 新增第 3 个 helper `trackedFilesInRepo`（`plugins/` 入库完整性守卫用）。
     const src = readFileSync(path.join(TESTS_DIR, "helpers", "real-repo-git.ts"), "utf8")
     const guarded = src.match(/catch \(err\) \{\s*\n\s*rethrowIfCallTimeout\(err,/g) ?? []
-    expect(guarded.length, "两个 helper 的 catch 都必须先 rethrowIfCallTimeout（超时不得被吞）").toBe(2)
+    expect(guarded.length, "三个 helper 的 catch 都必须先 rethrowIfCallTimeout（超时不得被吞）").toBe(3)
   })
 
   test("AC2：两层预算常量 + 每次调用都带 per-call 超时 + 禁重试（结构）", () => {
@@ -295,7 +301,7 @@ describe("真实仓 git 预算守卫（元守卫）", () => {
     // 算式必须写在注释里（预算的推导可复核，不是魔数）
     expect(src).toContain("3 次 × 6s = 18s < 20s")
     // 两次 git 调用都必须带 per-call 预算（漏一处 ⇒ 该调用无上限）
-    expect((src.match(/timeout: REAL_REPO_GIT_CALL_TIMEOUT_MS/g) ?? []).length).toBe(2)
+    expect((src.match(/timeout: REAL_REPO_GIT_CALL_TIMEOUT_MS/g) ?? []).length).toBe(3)
     // 禁重试：helper 里不得出现循环（重试会放大占用，把「一次慢」放大成「必然超用例」）
     expect(src).not.toMatch(/\b(?:for|while)\s*\(/)
   })

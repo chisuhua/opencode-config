@@ -19,7 +19,7 @@ export const BASE_ALLOW: string[] = [
   "rg *", "grep *", "ls *", "cat *", "head *", "tail *", "wc *", "sort *",
   "uniq *", "diff *", "file *", "stat *", "tree *", "du *", "df *",
   "which *", "basename *", "dirname *", "readlink *", "realpath *",
-  "tr *", "cut *", "printf *", "date *", "test *", "expr *", "seq *",
+  "tr *", "cut *", "printf *", "echo *", "date *", "test *", "expr *", "seq *",
   "nl *", "column *", "find *",
   "git log *", "git show *", "git diff *", "git status *", "git blame *",
   "git ls-files *", "git rev-parse *", "git ls-tree *", "git cat-file *",

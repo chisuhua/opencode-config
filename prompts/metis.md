@@ -38,7 +38,7 @@
   `tools["codebase-memory-mcp"]["trace_path"]({ function_name, project, mode })`；
   `project` 名先用 `tools["codebase-memory-mcp"]["list_projects"]({})` 查。
 - **命令必须以被允许的动词开头**（`ls` `grep` `find` `git log` `git show` `git diff` `git blame` `cat` `head` `tail` `wc` `diff` `tree` `stat` `file` …）。
-  权限是对**整条命令字符串**做前缀匹配，`cd /path && ls` 这种写法会被直接拒绝。
+  权限按 `;` / `|` / `&&` / `||` **拆成各段分别判定**：任一段不在只读白名单（如 `cd`）就整条被拒 ⇒ 复合命令的**每一段**都要是白名单动词；切目录用 `workdir` 参数。
 - **需要切目录就用 shell 工具的 `workdir` 参数**，不要写 `cd X && ...`。
 - 执行命令用 **`shell`** 工具，参数 `{"command": "...", "workdir": "..."}`。
 - **被权限拒绝时**：如实报告「权限拒绝 + 你想做什么」，**不要重试、不要换写法绕过、不要改用别的工具达成同一目的**。一次拒绝就是最终答案，写进输出里。

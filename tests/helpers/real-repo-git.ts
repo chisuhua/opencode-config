@@ -104,6 +104,33 @@ export function lastCommitShaInRepo(file: string, literal?: string): string {
   return lastCommitSha(ROOT, file, literal)
 }
 
+/**
+ * 本仓某目录下**已入库**（在 git 索引里）的文件列表（仓相对路径）。
+ *
+ * ⚠ 语义 = **在索引里**（不是「有提交历史」）⇒ **已 `git add` 未提交**的文件**也会**被算进去
+ *   （这是有意的：opencode 加载 `plugins/` 下的**磁盘文件**，不读 git ⇒
+ *   「已暂存未提交」的插件同样会被 server 加载 ⇒ 不算「已入库」会给出假绿）。
+ *   ⇒ 若要判「已**提交**」，请用 `lastCommitShaInRepo(file)`（非空 ⇔ 有提交历史）。
+ *
+ * ⚠ **为什么需要它**：`tests/plugins-tracked.test.ts` 要判「`plugins/` 下每个文件都已入库」
+ *   —— 未入库的插件会被 server **直接加载**（机制面漂移不可见，2026-12-04 现场事故）。
+ *   ⚠ 唯一入口原则：真实仓 git 访问只能走本模块（见 `tests/real-repo-git-budget.test.ts`）。
+ */
+export function trackedFilesInRepo(relDir: string): string[] {
+  try {
+    return execFileSync("git", ["ls-files", "--", relDir], {
+      cwd: ROOT,
+      encoding: "utf8",
+      timeout: REAL_REPO_GIT_CALL_TIMEOUT_MS,
+    })
+      .split("\n")
+      .filter(Boolean)
+  } catch (err) {
+    rethrowIfCallTimeout(err, `git ls-files -- ${relDir}`)
+    return []
+  }
+}
+
 /** 真仓薄包装：`a` 是否为 `b` 的祖先或同一 commit（两者都在**本仓**）。 */
 export function isAncestorInRepo(a: string, b: string): boolean {
   return isAncestor(ROOT, a, b)

@@ -139,7 +139,7 @@ opencode run --agent front "帮我看看 X 模块是怎么设计的"
 | 工具 | front | 说明 |
 |---|---|---|
 | `read` / `grep` / `glob` / `list` | allow | 跨目录受 `external_directory` 约束（只放行 `/workspace/**` 与治理面目录） |
-| `shell` | **白名单** | `*: deny` 打头 + 47 条只读 allow + 尾部守卫 deny；**禁止绝对路径**（`"* /*": deny`） |
+| `shell` | **白名单** | `*: deny` 打头 + 48 条只读 allow + 尾部守卫 deny；**禁止绝对路径**（`"* /*": deny`） |
 | `webfetch` / `websearch` / `lsp` | allow | 只读性质 |
 | `question` | allow | 向用户提问 |
 | `delegate` | allow | 唯一工程通道 |

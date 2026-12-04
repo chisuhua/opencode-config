@@ -637,7 +637,7 @@
     },
     {
       "path": "tests/real-repo-git-budget.test.ts",
-      "find": "const REAL_REPO_GUARDS = [\n  {\n    file: \"tests/config-guards.test.ts\",\n    testTitle: \"AC10④：父篇 ADR 的 commit 必须是代码 commit 的祖先或同一 commit（父篇滞后必红）\",\n    budget: 3, // 2× lastCommitShaInRepo + 1× isAncestorInRepo\n  },\n]\n",
+      "find": "const REAL_REPO_GUARDS = [\n  {\n    file: \"tests/config-guards.test.ts\",\n    testTitle: \"AC10④：父篇 ADR 的 commit 必须是代码 commit 的祖先或同一 commit（父篇滞后必红）\",\n    budget: 3, // 2× lastCommitShaInRepo + 1× isAncestorInRepo\n  },\n  {\n    file: \"tests/plugins-tracked.test.ts\",\n    testTitle: \"插件目录下的每个条目都已入库（未入库的插件会被 server 直接加载 ⇒ 机制面漂移不可见）\",\n    budget: 1, // 1× trackedFilesInRepo（一次 ls-files 取全量 ⇒ 单次 spawn）\n  },\n]\n",
       "replace": "// ⚠ **清单当前为空**：唯一登记项（`AC10④：父篇 ADR 的 commit 必须是代码 commit 的祖先或同一 commit`）\n//   的判据对象是 `class-write-scope-alignment` 的「父篇 ADR 落改顺序」—— 该机制随\n//   `role-class-write-set` 一退役（G3），那条守卫也随之删除 ⇒ 本仓已无「触真实仓历史的用例」。\n//   机制保留：新增此类用例时在此登记，AC5/AC6 会校验 budget 计数与用例超时下限。\nconst REAL_REPO_GUARDS: Array<{ file: string; testTitle: string; budget: number }> = []\n"
     },
     {
@@ -662,11 +662,5 @@
         "tests/"
       ]
     ]
-  },
-  "last_drill": {
-    "sha": "d4e1c9dc85ce44b526971e9b4a76f810e514686f",
-    "at": "2026-11-23",
-    "result": "pass",
-    "content_hash": "62fcb5ebd11f4df744bee2220596d0098baa0bb482984b94002b4137dcde66e4"
   }
 }

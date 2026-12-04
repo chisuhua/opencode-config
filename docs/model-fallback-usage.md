@@ -76,7 +76,13 @@ alibaba-token-plan-cn/qwen3.8-flash（链头 = build 的默认模型）
 >    `opencode-go/qwen3.8-flash` / `gemini-4-argon` 等返回 **404**；`commandcode/deepseek/*` 返回 **429 额度耗尽**。
 > ② **死链不受降级保护**：模型 ID 不存在时报 `Model unavailable`，发生在**模型解析阶段、早于 retry 钩子**
 >    ⇒ 插件**接不到** ⇒ 直接硬失败（实测让 4 个 agent 整体哑火）⇒ 死链比没有链更糟。
-> ③ 逐个实跑确认（`opencode run --model <provider/model> --agent general "Reply with exactly: OK"`）后再写进链。
+> ③ 逐个实跑确认后再写进链 —— **用 `scripts/probe-models.sh`**（本仓自带的实跑探针，2026-12-04 起）：
+>    `scripts/probe-models.sh`                    # 探当前配置的候选清单
+>    `scripts/probe-models.sh <provider/model> …` # 探指定模型
+>    ⚠ **探针必须是多轮工具形态**（脚本默认强制一次 `glob`）：单轮「`Reply with exactly: OK`」**测不出**
+>    「第 2 轮才撞额度」的形态 —— 实测 `alibaba-token-plan-cn/qwen3.8-flash` 单轮通过、工具回传后第 2 轮即
+>    `provider.quota/429 Allocated quota exceeded` ⇒ 只看单轮会把「半可用」判成「可用」。
+>    （`--simple` 是单轮退化形态，**只用于**「这个模型能不能起对话」这种最浅的问题。）
 
 ### 改完要不要重启：按版本区分
 
@@ -179,7 +185,7 @@ opencode service restart
 | 日志里连 `loaded;` 都没有 | 插件没加载：改了配置没重启 / 插件文件不在 `plugins/` 目录 | `opencode plugin list` 里有没有 `model-fallback`；有就 `opencode service restart` |
 | 有 `loaded;` 但没有换链记录 | 错误属**不降级类**（内容策略 / 上下文超限 / 400 / 413 / 422 / 认不出来的错误） | 看报错原文，对照 §3 的表 |
 | 有 `loaded;` 但没有换链记录 | 链上没有第二个候选（链长 1） | 对照配置文件里 `chains.<agent>` 的候选数 |
-| 报的是 `Model unavailable: provider/model` | 失败发生在**模型解析阶段**，早于 retry 钩子，插件接不到 ⇒ **死链 = 硬失败，降级接不住** | 这个 **ID 在本账号不存在**（catalog 里有 ≠ 能用）⇒ 改用实测可用的模型：`opencode run --model <provider/model> --agent general "Reply with exactly: OK"` 先跑一次 |
+| 报的是 `Model unavailable: provider/model` | 失败发生在**模型解析阶段**，早于 retry 钩子，插件接不到 ⇒ **死链 = 硬失败，降级接不住** | 这个 **ID 在本账号不存在**（catalog 里有 ≠ 能用）⇒ 改用实测可用的模型：`scripts/probe-models.sh <provider/model>` 先跑一次（**多轮工具形态**，见上） |
 | 反复切来切去 | 该 provider 真的在抖（5xx 反复），或多个 provider 同时在限流 | 看日志里每次的错误类型；把不稳的候选从 `chains` 里去掉 |
 | 切了之后没切回来 | 降级是会话级粘滞的 | `/model` 手动切回，或重开会话 |
 

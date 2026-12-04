@@ -209,11 +209,16 @@ scripts/build_critic_prompt.sh main           # 与 main 对比
 - **fallback**：项目级不存在时读 `~/.rddf/state/role.json`（全局）；两个都没有则视为 `general`（等价默认 build 行为）
 - **字段**：`current_role` / `updated_at` / `updated_by` / `session_id` / `history[]` / `auto_switch_window`（可选，无窗口时为 `null`）；**role-v2**：新增 `sessions: { <session_id>: { current_role, auto_switch_window, auto_answer, updated_at } }` 分区，顶层 `current_role` 降级为展示镜像 —— ⚠ **不作跨会话判据**；**同 sid 时**用于重建本会话身份（身份链第 2 步）。
 - **读取时机**：每回合开始时先确认 cwd，再按「**本 session 分区 → 同 sid 镜像 → 全局 fallback → `general`**」解析 `current_role`（唯一落点 = `lib/role-identity.ts::resolveRole`；⚠ `$OPENCODE_SESSION_ID` 缺失 ⇒ **跳过镜像步** ⇒ stderr + ledger 各一条告警）
+  - ⚠ **四步的落点名 = `resolveRole` 的 `source`**：`partition`（本会话分区命中）→ `mirror`（同 sid 镜像命中）→ `global`（全局缺省命中）→ `default`（**兜底落 `general`**）⇒ **开场报告报的角色 = 本次解析结果**，不是「状态文件顶层写了什么」。
+    - ⚠ **两套同名取值不要混**：这里的**落点名**（`partition` / `mirror` / `global` / `default`）是 `resolveRole` 的返回字段；**开场报告第二段的 `source` 字段**取的是另一套（`<state-file|user|auto>`，见下方「开场报告的 `source` 取值」）⇒ **两者不是同一个东西**。
+  - ⚠ **新会话默认落 `default` ⇒ `general`**：会话分区由**角色切换**写入（主会话 = `scripts/role-switch.sh`；**派发后端** = `lib/delegate-core.ts::writeRoleSession`，写的是后端自己的分区、角色恒 `builder`）⇒ **两者都不是**的会话（典型：新开的 build 主会话）没有自己的分区，顶层镜像又要求**同 sid** ⇒ 解析落 `default` ⇒ **门控按 `general` 的写集（`**`，全放行）执行**。⇒ 此时开场报告必须报 `general`（并点明「门控按 general 执行」），**不得**只读顶层就宣称自己是 `builder` / `architect` / `verifier`。
+    - ⚠ **但 `default` ≠ 一定是 `general`**：`resolveRole` 的**保守降级**也返回 `source: "default"`（此时角色是 **`no-role`** + `warning` = `corrupt-role-file` / `invalid-role`）⇒ **有 `warning` ⇒ 报 `no-role` 并提示修复**（**不得**报 `general` —— 那会与上面「不要静默 fallback 到 `general`」的条款相撞）。
+  - **把门控收回选定写集的办法**：由**用户口令**触发 `scripts/role-switch.sh <architect|planner|builder|verifier|no-role|general> --by user --session "$OPENCODE_SESSION_ID"`（**AI 不得代为执行** —— 那会把 `updated_by` 记成 `user`、污染审计出处）。
 - **cwd 变更必须重解析**：进入 worktree、`session_move`、切换仓库目录后，项目级 `role.json` 可能不同，不得沿用上一轮的缓存值。**恒 stateRoot 口径**：worktree → canonical 归一 ⇒ 读根不随 cwd 漂移（⚠ 旧的「双 session pair 已登记时」限定**已废止**）。
 - **异常值**：`current_role` 不在合法集合内，或 JSON 解析失败 → 按 `no-role` 处理并提示修复，**不要**静默 fallback 到 `general`（会放大权限）
 - **history 上限**：只保留最近 20 条，避免文件无限增长
 - **初始化**：`/role-init`（幂等；⚠ **残留**：它直写 `<cwd>/.rddf/state/role.json`（无锁 / 非原子 / 根未 canonical 化）⇒ **不作为写入口**，已登记于 `docs/adr/ADR-role-session-identity.md` D2 表）；**查看**：`/role-show`
-- **写入**：角色切换时经 `scripts/role-switch.sh` 写 **恒 `<stateRoot>/.rddf/state/role.json`**（**唯一写入口**；⚠ `/role-init` 是唯一例外（仅首次创建，残留已登记）；直写会绕过「单锁 + 读-改-写 + 原子写」⇒ 身份/租约可被无声改写）。
+- **写入**：角色切换时经 `scripts/role-switch.sh` 写 **恒 `<stateRoot>/.rddf/state/role.json`**（**模型侧唯一写入口**；机制侧另有 `lib/delegate-core.ts::writeRoleSession` 写**派发后端自己的分区**（ADR D2 表列的第二个写者）⇒ 「未登记 ⇒ 落 `general`」的判定**只针对两者都不是**的会话；⚠ `/role-init` 是唯一例外（仅首次创建，残留已登记）；直写会绕过「单锁 + 读-改-写 + 原子写」⇒ 身份/租约可被无声改写）。
 - **`role_class`（被派发后端的能力类，不是治理身份）**：派发时由派发方声明，登记在状态文件的 session 分区（`role_class`）与派发登记条目里。**它只决定「能做什么」，不改变治理身份** —— `current_role` 仍按本节语义解释（后端恒为 `builder`）。后端以**简报的运行身份段**为准（简报由持久化值生成），两者一致；**不一致 ⇒ 停下交回主会话**，不要自行择一。**两者皆无该字段 ⇒ 视为缺省 `builder`，不得因字段缺失停下拒活。**
 
 ### 架构文档范围（arch-docs.json）
@@ -829,12 +834,14 @@ sec: ## 输出 | kind: halt
 
 每个回合的第一条响应之前（含角色刚切换后的第一回合），以及角色切换指令执行后立即输出。目的是让用户清楚当前角色的能力边界。
 
+**开场报告必须反映门控实际执行的角色**：解析落点为 `default` **且无 `warning`**（本会话未登记 ⇒ 落 `general`）时，报 `【角色: general | source: state-file】` 并点明「门控按 general 执行」；落点为 `default` **且有 `warning`**（角色文件损坏 / 非法角色值）⇒ 报 `【角色: no-role | source: state-file】` 并提示修复（**不得**报 `general`）；落点为 `partition` / `mirror` / `global` 时照常报该角色（可附「落点: <名>」便于排查）。判据来源见「状态来源 · 读取时机」。
+
 **例外**：被派发后端的 **HANDOFF 回合省略开场报告** —— 首行只能是 `HANDOFF: <kind>`（理由见「HANDOFF：交回主会话的凭据化契约」的首行优先级注记）。
 
 ### 自查清单
 
 - [ ] 回合开始前读了一次 `role.json`？（cwd 变更后重新解析）
-- [ ] 开场报告格式正确（`【角色: <X> | source: <...>】...`）？
+- [ ] 开场报告格式正确（`【角色: <X> | source: <...>】...`）？角色是**本回合解析落点**对应的那个（落点 `default` 且无 `warning` ⇒ 报 `general`；落点 `default` 且有 `warning` ⇒ 报 `no-role`；都不是顶层写的那个）？
 - [ ] 角色切换后立即经 `scripts/role-switch.sh` 更新了 `role.json`，且只保留最近 20 条 history？
 - [ ] 自动切换是否满足窗口三条件（角色在 `roles` 内 / `used < max_rounds` / 有明确触发）？是否记了 `updated_by: "auto"` + reason？
 - [ ] 越权请求被显式拒绝并引导？
