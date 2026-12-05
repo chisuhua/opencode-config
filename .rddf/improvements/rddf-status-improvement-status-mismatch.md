@@ -1,5 +1,5 @@
 ---
-状态: 未立项
+状态: "已实施（2026-12-05） · 主体达成，残留移交另案（见 §10）"
 优先级: P2
 ---
 # improvement: rddf-status-improvement-status-mismatch — `rddf status` 的 improvement 状态列失真
@@ -88,3 +88,44 @@
 - 增量守卫 = `tests/config-guards.test.ts` 的 A6（22 份祖父名单冻结 + 名单外缺字段即红）。
 
 **登记状态**：**已决、未承诺时点**（用户 2026-11-26 决定）。触发重估 = **产品侧下一次模板修订批**。本条因此保持 `状态: 未立项`，但**不再是「待讨论」**——它是一个已定方向的跨仓 backlog，不是等裁的提案。
+> **2026-12-05 更新**：触发条件已到（产品侧模板已带默认字段）⇒ 本条转 **`已实施`**，判定与残留见 §10。上方「保持 `状态: 未立项`」是**当时的登记态**，不再反映现状。
+
+---
+
+## §10 关闭记录（2026-12-05）：判定 **已实施**
+
+> 触发：改进池逐项复核（复核时 `rddf status` 待办池 9 份，本条移出后 **8 份**）。本节只记**终态判定 + 证据 + 残留去向**；上方 §Why / §Acceptance 的原始记述**不回改**（本仓惯例：历史判据不回改），过期处按本节订正读。
+
+**§Why 的三大症状实测消失**（以本机 `rddf status` 输出为准）：
+
+| 症状 | 实测（2026-12-05） | 达成机制 |
+|---|---|---|
+| `STATUS` 列全「待讨论」 | 显示 `未立项` / `待审查` / `部分闭合` / `待实施` / `规划输入` | 产品侧 `_lib/dashboard/improvement_status.py::classify_improvement_status()` 按 **frontmatter 前导标记**分类（`TERMINAL_MARKERS` / `_OPEN_MARKERS` / `_PARTIAL_MARKERS`） |
+| `PRI` 列全 `-` | 显示 P1 / P2 / P3 | `_lib/dashboard/__init__.py:862` `priority=entry.get("priority") or entry.get("优先级")`（中英双键） |
+| 已终结项仍留在待办池 | 池 = **8 份**（本条移出后），逐份复算全部非终态；**34 份**终态项已移出 | 本仓 `improvement-pool-status-frontmatter`（2026-11-25 已实施）+ 26 份终态标记补齐（本仓 commit `a7acaed`，`rddf status` 诊断 26→0）+ 增量守卫 A6（`tests/config-guards.test.ts:5042`） |
+
+**§9 的 re-scope 目标已兑现**：产品侧 `add-improve` 模板产出即带默认字段 —— `skills/add-improve/SKILL.md:122` `priority: P1` + `:126` `状态: pending` ⇒ 「模板侧默认字段」这条增量侧持久解到位，本条无须再等产品侧。
+
+**原判据与实际落地形态的差异（如实记，不追认成「按推荐路径完成」）**：§What Changes 的首选（CLI 支持「frontmatter 优先 + 正文回落」**两处来源**）**未实施** —— 产品侧选了 **frontmatter 单一真源**，另把「同名归档」只用于**只读诊断**（`__init__.py:802-845` 的 `status_diagnostics`，kind = `missing` / `stale`），**不**用它翻转 terminal 判定 ⇒ §9 的边界「不做按正文指针自动判 terminal」**未被越过**。⇒ 本条是按 **次选（本仓侧止血）+ §9 re-scope 后的模板侧** 达成的。
+
+**订正（正文过期处）**：`:33`「本仓的 improvement **没有** `状态:` frontmatter」= **已过期**，实测 **42/42** 份均带 `状态:` 与 `优先级:`。
+
+**§Acceptance 逐条判定**（6 条，实测口径）：
+
+| AC | 判定 | 依据 |
+|---|---|---|
+| 1 `Total pending` 不含已终结项 | ✅ | 池 8 份复算全非终态；终态 34 份不在表内 |
+| 2 `STATUS` 列对已终结项显示终态字样 | ✅ **达成形态与原判据不同** | 已终结项是**整体移出** pending 段（不再出现该行），而非「出现但显示终态」⇒ 比原判据更强 |
+| 3 `front-agent-redesign` 显示「部分闭合」 | ✅ | 实测该行 STATUS = `部分闭合`（命中 `_PARTIAL_MARKERS` 的子串规则） |
+| 4 PRI 为 `-` 须标注「未登记」 | ✅ **条件不触发** | PRI 显示 P1/P2/P3 |
+| 5 本仓守卫不退化（`bun test tests/` 全绿） | ✅ | 实测 **1497 pass / 1 skip / 0 fail**，`bash scripts/check-upstream-anchors.sh` 31/31，`bash tests/verify_record_discipline.sh` OK |
+| 5 的「负向验证」（窗口口径一致） | ⛔ **未做 ⇒ 归残留 ①** | 该子句要求改探针验证散文窗口，本质是**两口径同源**问题 ⇒ 与残留 ① 同一批做才有意义 |
+| 6 形态冲突须裁决、不留隐雷 | ✅ **以「不校验段数」消解** | A6 只判 `状态` / `优先级` **两键存在** ⇒ 本仓 5 段与产品侧模板 7 段**两轨并存且都过守卫**；冲突不再靠约定兜，改由守卫口径消解 |
+
+**残留 —— 不随本条关闭而消失，须另案**（即 `.rddf/reviews/improvement-pool-review-2026-12-01.md` §三·7 的 P0 第 2、3 条，对应其 §四 第一梯队第 2 项；**今天仍未落库**）：
+
+1. **本仓守卫与 CLI 仍两套口径**：`isClosedImprovement` 读**散文状态行**，终态词只认 `已完成|已关闭|已归档`（**不含** `已实施`）；CLI 读 **frontmatter 前导标记** ⇒ 实测 **23 份**（含本条自身）CLI 判终态、本仓守卫判**未关闭**（方向 fail-safe：多扫正文，不遮蔽债）。
+2. **`状态:` 取值无闭集守卫**：A6 只查**键存在**、不查值 ⇒ 池内 `model-fallback-runtime-e2e` 的 `待实施` 与模板默认的 `pending` **都不在产品侧词表**，靠 unknown fallback（`return False, marker[:16]`）留在池中 ⇒ 显示正常但**无词表依据**（实测：`classify_improvement_status('待实施')` = `(False, '待实施')`）。
+3. **`docs/guard-authoring.md` §9.2 的词表已漂移**：快照锚 `fdb5a207`（2026-12-01）之后，产品侧 `4a883757` 新增终态词 **`已拒绝`**，本仓 terminal 行**缺它**。
+
+**终态字面为何选 `已实施`**：本条**从未立项**（无 change 目录可归档）⇒ 不能写 `已完成并归档`；`已实施` 在产品侧词表与本仓 §9.2 词表内**都是** terminal，且与 `improvement-pool-status-frontmatter` 的先例同形。
