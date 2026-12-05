@@ -56,25 +56,121 @@ import {
 } from "../lib/delegate-core.ts"
 
 /**
- * 「已关闭 improvement」判定（**单一实现**，AC20 与 AC14 共用；不得各写一份）。
+ * `状态:` 词表（**产品仓快照**）：来源 = 产品仓 `_lib/dashboard/improvement_status.py` 的
+ * `TERMINAL_MARKERS` / `_OPEN_MARKERS` / `_PARTIAL_MARKERS`（**快照锚 `4a883757`**，
+ * 该 commit 在产品侧新增终态词 `已拒绝`）。
  *
- * 两种形态，机械可核程度不同：
- *   ① 状态行含 `已完成|已关闭|已归档` ⇒ **语义式关闭**（不可机械核 —— 伪造关闭属故意行为，
- *      超出漂移威胁模型，归 `rdd-doctor` / 流程评审）；
- *   ② `已立项` + 头部有 `openspec/changes/archive/<name>/` ⇒ **核该目录真存在**；
- *      不存在时只有**状态行本身**声明是外仓才豁免（live 消费者：
- *      `.rddf/improvements/rdd-verifier-state-consolidation.md` —— 状态行写「产品侧 rdd-workflow 仓」，
- *      archive 目录在产品仓、本地不存在）。
+ * ⚠ **顺序即语义**：产品侧按**先后**做 `startswith` 命中 ⇒ 更具体的词必须在前
+ *   （`已完成并归档` 在 `已完成` 之前；`已实施并验收` 在 `已实施` 之前）。
+ *   ⚠ **词表真源在产品仓**（本仓不可核）⇒ 本表只是**投影**；它与 `docs/guard-authoring.md`
+ *   §9.2 的快照表之间由**集合相等 + 精确计数**断言兜底（两边任一漂移即红）。
  */
-function isClosedImprovement(head: string): boolean {
+const STATUS_TERMINAL_MARKERS: readonly string[] = [
+  "已完成并归档", "已实施并验收", "已归档", "已完成", "已实施", "已落地",
+  "已拆分", "已取代", "已合并", "已拒绝",
+  "implemented", "completed",
+  "已作废", "作废", "superseded", "archived",
+]
+const STATUS_OPEN_MARKERS: readonly string[] = [
+  "未立项", "待立项", "已立项", "draft", "规划输入", "backlog", "待审查", "待回填", "已推迟",
+]
+const STATUS_PARTIAL_MARKERS: readonly string[] = ["已闭合"]
+
+type ImprovementStatusKind = "terminal" | "open" | "partial" | "unknown"
+
+/**
+ * 归一：与产品侧 `_strip_markup` + `_LEADING_SYMBOL_RE` **同构**
+ * （去 markup/引号/空白 → 去前导非字类符号如 `✅`）。
+ */
+function leadingStatusMarker(raw: string): string {
+  const stripped = raw.replace(/[*`"'\s]+/g, " ").trim()
+  return stripped.replace(/^[^\p{L}\p{N}_\u4e00-\u9fff]+/u, "").trim()
+}
+
+/**
+ * 判定 `状态:` 前导标记（与产品侧 `classify_improvement_status` **同算法**：
+ * terminal/open 走 `startswith`，partial 走**子串** `in`）。
+ *
+ * ⚠ **刻意的不对称**：产品侧对未知值走 **unknown 兜底**（留在待办池，label = `marker[:16]`）；
+ *   本仓守卫对未知值**判红**（fail-loud）⇒ 本仓比 CLI **更严** ⇒ 产品侧新增词条时
+ *   本仓会先红（这是有意的：词表漂移必须被看见，而不是靠兜底蒙混过关）。
+ */
+function classifyImprovementStatus(raw: string): { kind: ImprovementStatusKind; hit: string } {
+  const marker = leadingStatusMarker(raw ?? "")
+  if (!marker) return { kind: "unknown", hit: "" }
+  const lowered = marker.toLowerCase()
+  for (const n of STATUS_TERMINAL_MARKERS) if (lowered.startsWith(n.toLowerCase())) return { kind: "terminal", hit: n }
+  for (const n of STATUS_OPEN_MARKERS) if (lowered.startsWith(n.toLowerCase())) return { kind: "open", hit: n }
+  for (const n of STATUS_PARTIAL_MARKERS) if (marker.includes(n)) return { kind: "partial", hit: n }
+  return { kind: "unknown", hit: marker.slice(0, 16) }
+}
+
+/**
+ * 只解析**第一个** `---` 块（与产品侧 `_parse_improvement_meta` 同边界；与 A6 的
+ * `frontmatterKeys` 同口径 —— 两者共用同一已知边界：未闭合块 + 后文 `---` 会把正文吞进块里）。
+ */
+function improvementFrontmatter(text: string): Record<string, string> {
+  if (!text.startsWith("---\n")) return {}
+  const end = text.indexOf("\n---", 4)
+  if (end < 0) return {}
+  const out: Record<string, string> = {}
+  for (const line of text.slice(4, end).split("\n")) {
+    const m = /^([A-Za-z_\u4e00-\u9fff][\w\u4e00-\u9fff-]*):\s*(.*)$/.exec(line)
+    if (m) out[m[1] as string] = (m[2] ?? "").trim().replace(/^"(.*)"$/, "$1")
+  }
+  return out
+}
+
+/**
+ * 「已关闭 improvement」判定（**单一实现**；AC20 / AC14 与本文件新增的「取值闭集 /
+ * 反伪造 / 等价棘轮 / stale」断言共用；不得各写一份）。
+ *
+ * ⚠ **口径同源（2026-12-05 本批，关闭残留 ①）**：判定「是否已关闭」与产品侧 CLI
+ *   `rddf status`（产品仓 `_lib/dashboard/improvement_status.py`）**同源** —— 双方都读
+ *   **frontmatter `状态:` 的前导标记**，用**同一套词表 + 同一套归一算法**。
+ *   改本文件 ⇒ 改的是**本仓守卫的判据**；产品侧改词表 ⇒ 本仓**不会自动跟随**
+ *   （跨仓 ⇒ 不可机械核）⇒ 兜底动作见 `docs/guard-authoring.md` §9.2。
+ *
+ * 三条关闭路径（**并集**，顺序有意）：
+ *   ① **归档指针**（机械可核）：头部散文状态行含 `已立项` 且给出
+ *      `openspec/changes/archive/<name>/` ⇒ 核该目录**真存在**；不存在时只有**状态行本身**
+ *      声明外仓才豁免（live 消费者：`.rddf/improvements/rdd-verifier-state-consolidation.md`
+ *      —— 状态行写「产品侧 rdd-workflow 仓」，archive 目录在产品仓、本地不存在）。
+ *      ⇒ 该分支**前置**：frontmatter 分支不得把它**短路**（否则「机械核」变成死代码）。
+ *   ② **frontmatter 终态**（与 CLI 同源）：`状态:` 前导标记命中终态词表。
+ *   ③ **散文兜底**（语义式，不可机械核）：头部状态行含 `已完成|已关闭|已归档`。
+ *      保留它是为了「frontmatter 尚未同步」的旧件不被立刻判红；但**不允许它有独占消费者**
+ *      ⇒ 「等价棘轮」断言（散文关闭 ⇔ frontmatter 终态）强制两条路径同进同退。
+ *
+ * ⚠ **已知面（登记在案，不在此闭合）**：
+ *   - `已实施` / `已落地` 等**不声称归档**的终态词仍是**语义式关闭**（无机械核）——
+ *     与 `docs/guard-authoring.md` §9.4 的既有登记一致。
+ *   - 散文兜底词表里的 `已关闭` **在产品侧词表里没有对应词、且当前无消费者**（实测 42 份
+ *     improvement 的状态行无一处用它；仅 3 处散文在**描述**本守卫）⇒ 保留是为兼容旧记录措辞；
+ *     等价棘轮保证它**不可能**成为某个文件的唯一依据。
+ *   - **前瞻覆盖会收缩**：并集后 34 份终态件不再被 AC14/AC20 扫（`23` 份是本批新增豁免）。
+ *     今天零损失（扫描本就绿），但**残留必须外化到独立 open improvement** —— 否则「终态标记」
+ *     会连带把它自己的残留一起遮蔽掉（本条自身 §10 的登记即为此形态）。
+ *   - 前端 15 行窗口只约束**散文分支**（frontmatter 从**全文**的第一个 `---` 块解析 ⇒
+ *     块再长也不会掉出窗口）；正文中部引用他人的状态行不得翻转整文件豁免。
+ */
+function isClosedImprovement(text: string): boolean {
+  const head = text.split("\n").slice(0, 15).join("\n")
   const line = head.split("\n").find((l) => /^\s*>\s*\*\*(实施状态|状态)\*\*/.test(l)) ?? ""
-  if (/已完成|已关闭|已归档/.test(line)) return true
-  if (!/已立项/.test(line)) return false
-  const m = head.match(/openspec\/changes\/archive\/([^/\s`)\]，。]+)/)
-  if (!m) return false
-  const localDir = path.join(import.meta.dir, "..", "openspec", "changes", "archive", m[1] as string)
-  if (existsSync(localDir)) return true
-  return /产品侧|外仓|其它仓|rdd-workflow/.test(line) // `rdd-workflow-e2e` 被 `rdd-workflow` 子串覆盖，不必并列
+  // ① 归档指针分支（**前置** ⇒ 机械核不被 frontmatter 分支短路）
+  if (/已立项/.test(line)) {
+    const m = head.match(/openspec\/changes\/archive\/([^/\s`)\]，。]+)/)
+    if (m) {
+      const localDir = path.join(import.meta.dir, "..", "openspec", "changes", "archive", m[1] as string)
+      if (existsSync(localDir)) return true
+      if (/产品侧|外仓|其它仓|rdd-workflow/.test(line)) return true // `rdd-workflow-e2e` 被 `rdd-workflow` 子串覆盖，不必并列
+    }
+  }
+  // ② frontmatter 终态（与 CLI 同源）
+  const raw = improvementFrontmatter(text)["状态"] ?? ""
+  if (raw && classifyImprovementStatus(raw).kind === "terminal") return true
+  // ③ 散文兜底（语义式关闭）
+  return /已完成|已关闭|已归档/.test(line)
 }
 
 /**
@@ -1955,14 +2051,19 @@ describe("subagent 输入契约：规则真源 ↔ prompt / description 一致",
     }
   })
 
-  test("AC20-辅助：isClosedImprovement 的**外仓关闭分支**有 live 消费者（不是死代码）", () => {
+  test("AC20-辅助：isClosedImprovement 的**外仓关闭分支**仍被实文件触发（防御性冗余：frontmatter 终态独立成立）", () => {
     // v2.25 教训：判据分支可能是死代码（「分支存在 ≠ 分支生效」）⇒ 每个分支都要有**对应**证据。
-    // B-2 分支（目录不存在 + 状态行声明外仓 ⇒ 豁免）的 live 消费者：
+    // B-2 分支（目录不存在 + 状态行声明外仓 ⇒ 豁免）的实文件消费者：
     //   `.rddf/improvements/rdd-verifier-state-consolidation.md`（关闭在产品仓）
+    // ⚠ **2026-12-05 口径变更后的诚实措辞**：判定加了 frontmatter 终态分支（与 CLI 同源）⇒
+    //   该文件的 frontmatter 本身就是终态 ⇒ B-2 分支**被执行但非必需**（防御性冗余）。
+    //   ⇒ 本用例不再声称「不是死代码」，而是**如实记录冗余**；分支的**逐支覆盖**由
+    //   「improvement 状态闭集 + 关闭判定同源」describe 里的 6 支 fixture 承担。
     const p = path.join(import.meta.dir, "..", ".rddf", "improvements", "rdd-verifier-state-consolidation.md")
-    expect(existsSync(p), "live 消费者文件不存在 ⇒ B-2 分支需重新取证").toBe(true)
-    const head = readFileSync(p, "utf8").split("\n").slice(0, 15).join("\n")
-    expect(isClosedImprovement(head), "该文件应被判为已关闭（外仓关闭形态）").toBe(true)
+    expect(existsSync(p), "外仓关闭形态的实文件不存在 ⇒ B-2 分支需重新取证").toBe(true)
+    const text = readFileSync(p, "utf8")
+    const head = text.split("\n").slice(0, 15).join("\n")
+    expect(isClosedImprovement(text), "该文件应被判为已关闭（外仓关闭形态）").toBe(true)
     // 且它的归档目录**确实不在本仓**（否则走的是 B-1 而非 B-2）
     const m = head.match(/openspec\/changes\/archive\/([^/\s`)\]，。]+)/)!
     expect(m, "该文件头部应含归档指针").toBeTruthy()
@@ -1970,6 +2071,11 @@ describe("subagent 输入契约：规则真源 ↔ prompt / description 一致",
       existsSync(path.join(import.meta.dir, "..", "openspec", "changes", "archive", m[1] as string)),
       "该目录若存在于本仓则走 B-1 ⇒ 本用例不再覆盖 B-2",
     ).toBe(false)
+    // ⚠ 如实登记「冗余」：frontmatter 本身就是终态 ⇒ B-2 分支**不是唯一依据**
+    expect(
+      classifyImprovementStatus(improvementFrontmatter(text)["状态"] ?? "").kind,
+      "该文件的 frontmatter 应为终态（冗余登记的前提）",
+    ).toBe("terminal")
   })
 
   test("priority_blocked 字段：真源（delegate-core.ts）与 ADR / 汇总文档一致", () => {
@@ -3165,13 +3271,13 @@ describe("能力面写集对齐（class-write-scope-alignment 投影守卫）", 
           if (excluded.some((e) => next === e)) continue
           const text = readFileSync(path.join(abs, entry.name), "utf8")
           // 已关闭的 improvement 是**历史记录**（记的是当时的路径）⇒ 不参与现行判据
-          // （只看**头部区**前 15 行 —— 正文中部引用别人的状态行不得翻转整文件豁免）
+          // （散文分支只看**头部区**前 15 行 —— 正文中部引用别人的状态行不得翻转整文件豁免；
+          //   frontmatter 分支读**全文**的第一个 `---` 块 —— 块再长也不会掉出窗口）
           // ⚠ 已知残留（**部分收窄**，不追求闭合）：
           //    - 带**归档指针**的关闭 ⇒ **已机械核**（本仓目录必须真存在；跨仓须显式声明）；
           //    - 仅写「已完成/已关闭」而无指针 ⇒ **不可机械核**（语义式关闭）⇒ 「伪造关闭」属**故意**行为，
           //      超出本守卫的漂移威胁模型 ⇒ 其真伪由 `rdd-doctor` / 流程评审承担。
-          const head = text.split("\n").slice(0, 15).join("\n")
-          if (next.startsWith(".rddf/improvements/") && isClosedImprovement(head)) continue
+          if (next.startsWith(".rddf/improvements/") && isClosedImprovement(text)) continue
           for (const [i, line] of text.split("\n").entries()) {
             const historical = HIST.test(line)
             for (const m of line.matchAll(TOKEN)) {
@@ -3331,7 +3437,7 @@ describe("能力面写集对齐（class-write-scope-alignment 投影守卫）", 
           const text = readFileSync(path.join(abs, entry.name), "utf8")
           // 已关闭的 improvement 是历史记录（**与 AC20 共用同一判定** —— 只此一份）
           if (next.startsWith(".rddf/improvements/")
-              && isClosedImprovement(text.split("\n").slice(0, 15).join("\n"))) continue
+              && isClosedImprovement(text)) continue
           for (const [i, line] of text.split("\n").entries()) {
             if (HIST.test(line)) continue
             if (!line.includes("verifier")) continue
@@ -5025,18 +5131,12 @@ describe("A6：改进池 front-matter 增量守卫", () => {
       .map((f) => f.slice(0, -3))
       .sort()
 
-  /** 只解析**第一个** `---` 块的 key（与产品侧 `_parse_improvement_meta` 同口径）。 */
+  /** 只解析**第一个** `---` 块的 key（与产品侧 `_parse_improvement_meta` 同口径）。
+   *  ⚠ 解析逻辑**与关闭判定共用**模块级 `improvementFrontmatter`（不得各写一份 —— 否则块边界/
+   *    引号剥除的修法只能修到一边）。 */
   const frontmatterKeys = (file: string): Set<string> => {
     const text = readFileSync(path.join(IMPROVEMENTS_DIR, `${file}.md`), "utf8")
-    if (!text.startsWith("---\n")) return new Set()
-    const end = text.indexOf("\n---", 4)
-    if (end < 0) return new Set()
-    const keys = new Set<string>()
-    for (const line of text.slice(4, end).split("\n")) {
-      const m = /^([A-Za-z_\u4e00-\u9fff][\w\u4e00-\u9fff-]*):/.exec(line)
-      if (m) keys.add(m[1] as string)
-    }
-    return keys
+    return new Set(Object.keys(improvementFrontmatter(text)))
   }
 
   test("名单外的 improvement 必须带 `状态:` 与 `优先级:`（祖父名单冻结，只减不增）", () => {
@@ -5070,8 +5170,203 @@ describe("A6：改进池 front-matter 增量守卫", () => {
     }
     expect(
       offenders.join(", "),
-      "散文状态行超出前 15 行 ⇒ AC20 的 isClosedImprovement() 读不到 ⇒ 关闭后会被当「未关闭」扫正文",
+      "散文状态行超出前 15 行 ⇒ 散文兜底分支失效；若该文件 frontmatter 非终态 ⇒ 会被当「未关闭」扫正文",
     ).toBe("")
+  })
+})
+
+/**
+ * **improvement 状态闭集 + 关闭判定同源**（2026-12-05 本批；关闭
+ * `.rddf/improvements/rddf-status-improvement-status-mismatch.md` §10 的残留 ① ②）。
+ *
+ * 为什么必须有：守卫判「已关闭」读**散文状态行**、CLI（`rddf status`）读 **frontmatter
+ * `状态:` 的前导标记** ⇒ 两套口径 ⇒ 实测 23 份「CLI 判终态、守卫判未关闭」的单向分歧；
+ * 且 `状态:` 取值**无闭集**（A6 只查键存在）⇒ 池内出现词表外的值（`待实施`）时，
+ * CLI 只能靠 unknown 兜底把它留在待办池（**靠巧合**，不是靠被承认的状态值）。
+ *
+ * ⚠ **本组断言的判据方向刻意严于 CLI**：CLI 对未知值是**兜底**（留在 pending），
+ *   本仓是**判红**（fail-loud）⇒ 产品侧新增词条时本仓会先红 ⇒ 这是有意的
+ *   （词表漂移必须被看见，而不是靠兜底蒙混过关）。
+ */
+describe("improvement 状态闭集 + 关闭判定同源（残留 ①② 守卫）", () => {
+  const ROOT = path.join(import.meta.dir, "..")
+  const IMPROVEMENTS_DIR = path.join(ROOT, ".rddf", "improvements")
+  const ARCHIVE_DIR = path.join(ROOT, "openspec", "changes", "archive")
+
+  const files = (): string[] =>
+    readdirSync(IMPROVEMENTS_DIR).filter((f) => f.endsWith(".md")).map((f) => f.slice(0, -3)).sort()
+  const textOf = (name: string): string => readFileSync(path.join(IMPROVEMENTS_DIR, `${name}.md`), "utf8")
+  const statusOf = (name: string): string => improvementFrontmatter(textOf(name))["状态"] ?? ""
+
+  /**
+   * 解析 `docs/guard-authoring.md` §9.2 的快照表 —— **fail-loud**：
+   * 解析不出即抛错并**指名「§9.2 表解析失败」**，不得退化成「无终态词」（那会让守卫静默失效）。
+   */
+  const parseSection92 = (): { terminal: string[]; open: string[]; partial: string[] } => {
+    const doc = readFileSync(path.join(ROOT, "docs", "guard-authoring.md"), "utf8")
+    const lines = doc.split("\n")
+    const startIdx = lines.findIndex((l) => /^### 9\.2(\s|$)/.test(l))
+    if (startIdx < 0) throw new Error("§9.2 表解析失败：docs/guard-authoring.md 里没有 `### 9.2` 小节")
+    const endIdx = lines.findIndex((l, i) => i > startIdx && /^### 9\.3(\s|$)/.test(l))
+    const sec = lines.slice(startIdx, endIdx < 0 ? lines.length : endIdx).join("\n")
+    const row = (prefix: string): string[] => {
+      const line = sec.split("\n").find((l) => l.startsWith(`| ${prefix}`))
+      if (!line) throw new Error(`§9.2 表解析失败：缺「${prefix}」行`)
+      const cells = line.split("|").slice(1, -1)
+      const tokens = (cells[1] ?? "").match(/`([^`]+)`/g)?.map((s) => s.replace(/`/g, "")) ?? []
+      if (tokens.length === 0) throw new Error(`§9.2 表解析失败：「${prefix}」行的命中串列解析出 0 个 token`)
+      return tokens
+    }
+    return { terminal: row("terminal"), open: row("open"), partial: row("partial") }
+  }
+
+  test("词表常量 ↔ §9.2 快照表：集合相等 + 精确计数 + core anchors（fail-loud）", () => {
+    let table: { terminal: string[]; open: string[]; partial: string[] }
+    try {
+      table = parseSection92()
+    } catch (e) {
+      throw new Error(`§9.2 表解析失败（守卫不能靠「词表为空」蒙过去）：${(e as Error).message}`)
+    }
+    expect(
+      [...STATUS_TERMINAL_MARKERS].sort(),
+      "terminal 词表 ↔ §9.2 快照表不一致（产品仓改词表 ⇒ 同批改本文件常量 + §9.2 表）",
+    ).toEqual([...table.terminal].sort())
+    expect(
+      [...STATUS_OPEN_MARKERS].sort(),
+      "open 词表 ↔ §9.2 快照表不一致（产品仓改词表 ⇒ 同批改本文件常量 + §9.2 表）",
+    ).toEqual([...table.open].sort())
+    expect(
+      [...STATUS_PARTIAL_MARKERS].sort(),
+      "partial 词表 ↔ §9.2 快照表不一致（产品仓改词表 ⇒ 同批改本文件常量 + §9.2 表）",
+    ).toEqual([...table.partial].sort())
+    // ⚠ **精确计数**（不是「≥ N」下限）：集合相等只挡「两边不一致」；
+    //   两边**同时**删词时它挡不住 ⇒ 计数与 anchors 兜这一类。
+    expect(STATUS_TERMINAL_MARKERS.length, "terminal 词条数变了 ⇒ §9.2 表与快照锚需同批更新").toBe(16)
+    expect(STATUS_OPEN_MARKERS.length, "open 词条数变了 ⇒ §9.2 表与快照锚需同批更新").toBe(9)
+    expect(STATUS_PARTIAL_MARKERS.length, "partial 词条数变了 ⇒ §9.2 表与快照锚需同批更新").toBe(1)
+    for (const anchor of ["已完成并归档", "已实施并验收", "已归档", "已完成", "已实施", "已作废", "已拒绝", "implemented"]) {
+      expect(STATUS_TERMINAL_MARKERS, `terminal 词表丢了锚点「${anchor}」`).toContain(anchor)
+    }
+    for (const anchor of ["未立项", "待立项", "已立项", "待审查", "规划输入"]) {
+      expect(STATUS_OPEN_MARKERS, `open 词表丢了锚点「${anchor}」`).toContain(anchor)
+    }
+    expect(STATUS_PARTIAL_MARKERS, "partial 词表丢了锚点「已闭合」").toContain("已闭合")
+  })
+
+  test("归一算法 golden cases：与产品侧 classify_improvement_status 同算法", () => {
+    const cases: Array<[string, ImprovementStatusKind]> = [
+      ["已实施（2026-11-25）", "terminal"],
+      ["✅ **已完成并归档**（2026-11-14 归档）", "terminal"],
+      ['"✅ **已完成并归档**（2026-11-14 归档） · 原记录：已批准·待实施"', "terminal"],
+      ["implemented (2026-11-17)", "terminal"],
+      ["已作废（已判不可达）", "terminal"],
+      ["未立项（已定方案，待实施探针）", "open"],
+      ["部分闭合（已闭合的判据 3 条，未实测 3 条）", "partial"],
+      ["待实施", "unknown"],
+      ["已判不可达", "unknown"],
+    ]
+    for (const [raw, kind] of cases) {
+      expect(classifyImprovementStatus(raw).kind, `「${raw}」的分类与产品侧不一致`).toBe(kind)
+    }
+  })
+
+  test("取值闭集：每份 improvement 的 `状态:` 必须命中三张表（unknown ⇒ 红）", () => {
+    const offenders: string[] = []
+    for (const f of files()) {
+      const raw = statusOf(f)
+      const c = classifyImprovementStatus(raw)
+      if (c.kind === "unknown") offenders.push(`${f}: 「${raw}」→ ${c.hit || "<空>"}`)
+    }
+    expect(
+      offenders.join(" | "),
+      "`状态:` 取值不在 §9.2 词表内（CLI 只能靠 unknown 兜底留在池里 ⇒ 本仓判红；改值请用词表内字面）",
+    ).toBe("")
+  })
+
+  test("关闭判定 ↔ frontmatter 终态：等价棘轮（散文关闭不得有独占消费者）", () => {
+    const mismatches: string[] = []
+    for (const f of files()) {
+      const closed = isClosedImprovement(textOf(f))
+      const fmTerminal = classifyImprovementStatus(statusOf(f)).kind === "terminal"
+      if (closed !== fmTerminal) mismatches.push(`${f}: 守卫=${closed} frontmatter终态=${fmTerminal}`)
+    }
+    expect(
+      mismatches.join(" | "),
+      "关闭判定与 frontmatter 终态不等价 ⇒ 两条路径分叉（补 frontmatter 或改判据；别让散文独占）",
+    ).toBe("")
+  })
+
+  test("反伪造：声称归档的终态标记必须有可核路径（同名归档目录 / 本仓指针 / 跨仓声明）", () => {
+    // ⚠ **已知弱面（登记不闭合）**：
+    //   ① 本仓指针只验「可解析到本仓目录」，**不验它是本条自己的 change**（别的 change 的
+    //      归档目录也能满足 —— 实测 `subagent-contract-critic-enforce.md:11` 同时指向别人的目录）；
+    //   ② 跨仓声明是**首 16 行的 token 匹配**（`产品侧|外仓|其它仓|rdd-workflow`）⇒ 无关提及也能满足。
+    //   ⇒ 本断言挡的是「零成本伪造」（只改一行 frontmatter、正文一个字不动），不是「有意的精心伪造」
+    //      （后者超出漂移威胁模型，归 `rdd-doctor` / 流程评审 —— 与 AC20 注释同一登记口径）。
+    const archiveDirs = readdirSync(ARCHIVE_DIR)
+    const offenders: string[] = []
+    let checked = 0
+    for (const f of files()) {
+      const text = textOf(f)
+      const hit = classifyImprovementStatus(statusOf(f)).hit
+      if (hit !== "已完成并归档" && hit !== "已归档") continue
+      checked++
+      const sameName = archiveDirs.some((d) => d === f || d.endsWith(`-${f}`))
+      const localPtr = [...text.matchAll(/openspec\/changes\/archive\/([^/\s`)\]，。]+)/g)].some((m) =>
+        existsSync(path.join(ARCHIVE_DIR, m[1] as string)),
+      )
+      const crossRepo = /(产品侧|外仓|其它仓|rdd-workflow)/.test(text.split("\n").slice(0, 16).join("\n"))
+      if (!(sameName || localPtr || crossRepo)) {
+        offenders.push(`${f}（同名归档=${sameName} 本仓指针=${localPtr} 跨仓声明=${crossRepo}）`)
+      }
+    }
+    expect(checked, "标记域样本数为 0 ⇒ 本断言无判别力（词表或数据形态变了 ⇒ 重新取证）").toBeGreaterThan(0)
+    expect(offenders.join(" | "), "声称归档却无可核路径 ⇒ 关闭声明不可机械核").toBe("")
+  })
+
+  test("stale 探测：已有同名归档目录 ⇒ frontmatter 必须是终态", () => {
+    const archiveDirs = readdirSync(ARCHIVE_DIR)
+    const offenders: string[] = []
+    for (const f of files()) {
+      const sameName = archiveDirs.some((d) => d === f || d.endsWith(`-${f}`))
+      if (!sameName) continue
+      const kind = classifyImprovementStatus(statusOf(f)).kind
+      if (kind !== "terminal") offenders.push(`${f}: 状态=${kind}（值「${statusOf(f)}」）`)
+    }
+    expect(offenders.join(" | "), "已归档但 frontmatter 非终态 ⇒ 先归档、后忘改状态（CLI 会把它留在待办池）").toBe("")
+  })
+
+  test("isClosedImprovement 的 6 支分支覆盖（归档指针 / 外仓 / 无指针 / 终态 / open / unknown）", () => {
+    // ① 归档指针 + 本仓**真存在**的目录 ⇒ 关闭（机械核）
+    expect(
+      isClosedImprovement("> **实施状态**：已立项 → openspec/changes/archive/2026-11-11-front-stop-ownership/"),
+      "① 归档指针分支：本仓目录存在 ⇒ 应判已关闭",
+    ).toBe(true)
+    // ② 归档指针 + 目录不在本仓 + 状态行声明外仓 ⇒ 关闭（B-2）
+    expect(
+      isClosedImprovement("> **实施状态**：已立项 → openspec/changes/archive/2099-01-01-nonexistent/（产品侧 rdd-workflow 仓）"),
+      "② 外仓分支：目录不在本仓但状态行声明外仓 ⇒ 应判已关闭",
+    ).toBe(true)
+    // ③ 同上但**无外仓声明** ⇒ 不关闭（机械核失败 ⇒ 不许放行）
+    expect(
+      isClosedImprovement("> **实施状态**：已立项 → openspec/changes/archive/2099-01-01-nonexistent/"),
+      "③ 无外仓声明 ⇒ 不应判已关闭",
+    ).toBe(false)
+    // ④ frontmatter 终态 ⇒ 关闭（与 CLI 同源）
+    expect(
+      isClosedImprovement("---\n状态: 已实施（2026-12-05）\n优先级: P2\n---\n\n> **实施状态**：未立项\n"),
+      "④ frontmatter 终态分支 ⇒ 应判已关闭",
+    ).toBe(true)
+    // ⑤ frontmatter open ⇒ 不关闭
+    expect(
+      isClosedImprovement("---\n状态: 未立项\n优先级: P2\n---\n\n> **实施状态**：未立项\n"),
+      "⑤ frontmatter 非终态 ⇒ 不应判已关闭",
+    ).toBe(false)
+    // ⑥ frontmatter 取值不在词表内（unknown）⇒ 不关闭（且由取值闭集断言判红）
+    expect(
+      isClosedImprovement("---\n状态: 待实施\n优先级: P2\n---\n\n> **实施状态**：未立项\n"),
+      "⑥ unknown 取值 ⇒ 不应判已关闭",
+    ).toBe(false)
   })
 })
 

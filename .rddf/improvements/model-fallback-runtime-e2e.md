@@ -1,11 +1,14 @@
 ---
-状态: 待实施
+状态: 未立项（已定方案，待实施探针）
 优先级: P2
 ---
 
 # improvement: model-fallback-runtime-e2e — model-fallback 接线面的运行时 e2e（链推进真的发生）
 
 > 5 段草稿（Why / What Changes / Acceptance / Capabilities / Impact）。planner 产出。
+> **状态取值订正（2026-12-05）**：原值 `待实施` **不在产品侧词表三张表内**（实测 `classify_improvement_status('待实施')` 落 unknown 兜底 `marker[:16]` ⇒ 靠「未知 ⇒ 非终态」的巧合留在待办池，**无词表依据**）⇒ 改为词表内字面 `未立项（已定方案，待实施探针）`（前导命中 open 表）。
+>   ⚠ **本条仍未实施**：实测 **17 条 `- [ ]` 全未勾**、无探针记录 `.rddf/reviews/model-fallback-runtime-probe.md`、e2e 日志 `test_model_fallback_runtime.bats=not_run`、无 openspec change 目录 ⇒ 该值只表示「在池内、未立项」，**不表示已推进**。
+>   ⚠ 跨仓遗留（**本批不做，已登记**）：请产品侧把 `待实施` 加进 `_OPEN_MARKERS`（否则其他仓写 `待实施` 仍落 unknown）。
 > 来源：路线图 `.rddf/roadmap/test-debt-e2e-followup.md` 任务 **B2 后半**（前半 push-gate 已由 e2e 仓 `30b4d44` 落地）。
 > 关联：`runtime-e2e-coverage-new-mechanisms`（B1/B2 方案；本条是它拆出的 model-fallback 半边）。
 > **实施归属 planner**（落点 `.rddf/improvements/**`）；实施动作新增 e2e 仓 bats 文件（跨仓）。
