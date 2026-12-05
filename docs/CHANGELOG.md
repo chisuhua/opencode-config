@@ -10,6 +10,14 @@
 
 ---
 
+> **v2.101 三个轻量 agent 主模型换 OpenCode 免费档（修 commandcode 死 id）（2026-12-05）**：
+> **起因**：librarian / context-builder / title 的主模型 `commandcode/recursive/flint-v1.1:free` / `commandcode/reflection/beam-contributor:free` 已不在 `opencode models`（死 id）⇒ 三 agent 触发 `Model unavailable`（死链整链中止、不受降级保护）。
+> **改动**：`opencode.jsonc.opencode-go` —— librarian / context-builder → `opencode/hy4-flash-free`（ctx 1,048,576，对齐原 context-builder 的 1M），title → `opencode/deepseek-v4.1-flash-free`（ctx 200,000，短标题足够）；`docs/MULTI-AGENT-DESIGN.md` §2.1 表 + §2.3 卡片正文、`docs/SUBAGENT-ORCHESTRATION.md` 模型表 + 选型原则同步。explore 保持 `commandcode/stealth/glyph-cluster:free`（有效，未动）。`model-fallback.json` 未改（链头按 agent 主模型动态生成 + 候选去重）。
+> **探针（可行性，非纸面）**：librarian `-m opencode/deepseek-v4.1-flash-free` 调 `read`+`glob` ✓ / `-m opencode/hy4-flash-free` 调 `read` ✓；context-builder `-m opencode/deepseek-v4.1-flash-free` 产出完整 7 字段 prompt ✓；title `-m opencode/deepseek-v4.1-flash-free` 出短标题 ✓；models.dev 两模型 tools=true。
+> **验证**：`bun test tests/` 1505 pass / 0 fail；`tests/verify_record_discipline.sh` OK；`check-upstream-anchors.sh` 31/31；config-guards 模型清单守卫（三处一致）绿。
+> **已知代价**：① `opencode/*-free` 为滚动额度窗，title 高频可能 429（降级链接管：短等待后切 `commandcode` 免费档；**429→换链的实际取证待补** —— 本轮只验了 happy path）；② `deepseek-v4.1-flash-free` 同时是 6 条重 agent 链候选，重 agent 降级消耗同一配额窗、略增 title 429 频率（**预期**仅延迟，未实测）；③ **失败类未机判**：agent 主模型「死 id ⇒ 解析期 `Model unavailable`、retry 钩子接不住」已是 v2.96 / v2.97 / 本批**三次复发**，当前**无**「agent 主模型 id 在 catalog 内」的守卫（仅 `plan-models.json` 有机判 `scripts/plan-models-check.sh`）⇒ 建议另立 improvement（超出本 patch 范围，本批只修实例）。
+> **审稿**：oracle（治理面）PASS-WITH-NOTES（3 条须修已闭）；critic 见 `.rddf/reviews/agent-model-free-tier-review.md`。
+
 > **v2.100 `subagent-contract-critic-reeval` 收口归档 + 原触发条件判不可达（2026-12-05）**：
 > **起因**：critic 输入契约的复评 change 自 2026-11-19 立项后一直挂在活跃列表（`rddf status` 的 Active changes 恒 1 个，1/14 tasks）—— 它的 13 条 task **没有一条能靠写代码满足**（全是「到点取数才可判」型）。2026-12-05 重算入场条件 ⇒ 三条缺一 ⇒ 按 proposal 的规定「只记录、不开工」；同时查出**门槛本身已失效**（三条证据见下）。
 > **实测（2026-12-05 取数）**：全量套 首轮 **619** / 首轮违例 **N = 95** / 豁免 **79** / 合规率 71.9%；窗口套（`--since 2026-11-14T00:00:00+00:00`）首轮 **377** / **N = 27** / 豁免 32 / 合规率 84.4%；7 天桶（首轮/违例）`10-15` 21/15 … `11-19` 151/15 → `11-26` 91/3 → `12-03` 22/1；`core hash` = `891aff97…`（**= 基线 `t0`** ⇒ 规则自 2026-11-12 起逐字未变，窗口口径可比）。

@@ -50,15 +50,15 @@
 | **build** | primary | 严谨代码工程师 | `alibaba-token-plan-cn/qwen3.8-flash` | 0.1 | 1,000,000 |
 | **plan** | primary | 设计者+只读规划 | `minimax-cn/MiniMax-M3.1-Flash` | —（未设） | 1,000,000 |
 | **explore** | subagent | 本地代码搜索 | `commandcode/stealth/glyph-cluster:free` | 0.1 | 256,000† |
-| **librarian** | subagent | 外部文档/依赖调研 | `commandcode/recursive/flint-v1.1:free` | 0.1 | 262,144† |
+| **librarian** | subagent | 外部文档/依赖调研 | `opencode/hy4-flash-free` | 0.1 | 1,048,576† |
 | **oracle** | subagent | 架构咨询 | `kimi-code/kimi-for-coding`（`variant: max`） | —（未设） | 1,048,576 |
 | **metis** | subagent | 计划前差距分析 | `kimi-code/kimi-for-coding` | 0.3 | 1,048,576 |
 | **general** | subagent | 多面手 fallback | `opencode-go/deepseek-v4.1-flash` | 0.2 | 524,288 |
 | **critic** | subagent | 对抗式审稿 | `kimi-code/kimi-for-coding` | 0.1 | 1,048,576 |
-| **context-builder** | subagent | critic prompt 组装器 | `commandcode/reflection/beam-contributor:free` | 0.1 | 1,048,576† |
+| **context-builder** | subagent | critic prompt 组装器 | `opencode/hy4-flash-free` | 0.1 | 1,048,576† |
 | **plan-worker** | subagent | plan 侧离线协作子会话（只推进自己 node 的 TODO/RESULT） | `opencode-go/deepseek-v4.1-flash` | 0.2 | 524,288 |
 | **front** | primary | 用户交互内核 / 委托出口 | `minimax-cn/MiniMax-M3.1-Flash` | 0.1 | 1,000,000 |
-| **title** | primary（hidden） | 会话标题/摘要生成 | `commandcode/recursive/flint-v1.1:free` | —（未设） | 262,144† |
+| **title** | primary（hidden） | 会话标题/摘要生成 | `opencode/deepseek-v4.1-flash-free` | —（未设） | 200,000† |
 
 > **本表是 `opencode.jsonc`（符号链接 → 当前生效变体）的投影**；改动配置后必须同步本表（**Model 列**不一致时守卫会红；`Temperature` / `Context` 两列无守卫，须人工同步）。
 >
@@ -228,7 +228,7 @@ openspec/changes/*/proposal.md
 #### `context-builder` —— critic prompt 组装器（**搬运工**，v2.18 收窄）⭐v1.3 新增
 - **核心 prompt**：`prompts/context-builder.md`
 - **职责**：把**调用方**给的原始材料组装成 critic 能直接用的 **7 字段 prompt** —— **只搬运，不推断**：`changes_summary` / `review_profile` / `diff_or_paths` / `context` / `expected_format` 由它产出；`focus` 可推断但每条标「推断：」；**`intent` 不可推断**（缺失 ⇒ 首行 `ERROR: missing intent` 且不产出 prompt）
-- **模型**：`commandcode/reflection/beam-contributor:free`（纯机械组装，不需深度推理）
+- **模型**：`opencode/hy4-flash-free`（纯机械组装，不需深度推理）
 - **权限**：严格只读——`edit / webfetch / websearch / task / question` 全 deny；MCP 只读工具 allow、4 个写工具 deny；bash 只读子集；`.env` deny
 - **关键约束**：
   - **不评审**——只组装，不给结论（评审是 critic 的活）
@@ -251,7 +251,7 @@ openspec/changes/*/proposal.md
 
 #### `title` —— 会话标题/摘要生成 ⭐v1.4 新增
 - **职责**：opencode 内部为会话生成标题/摘要，调用频率高、单次很短
-- **模型**：`commandcode/recursive/flint-v1.1:free` —— 高频短任务，轻量档足够；免费档额度窗用光时由 `model-fallback.json` 的降级链接住（见 `docs/model-fallback-usage.md`）
+- **模型**：`opencode/deepseek-v4.1-flash-free` —— 高频短任务，轻量档足够；免费档额度窗用光时由 `model-fallback.json` 的降级链接住（见 `docs/model-fallback-usage.md`）
 - **配置**：`agent.title`（`mode: primary` + `hidden: true`，与 opencode 内建的 Title agent 同形）
 - **为什么不设 `small_model`**：v2 已 deprecated；等价的原生写法是定义 `title` agent
 - **思考变体的取舍**：`capabilities.reasoning.supported` 只影响 opencode 是否生成 reasoning 变体与是否展示思考内容（客户端降噪），**不是**省 token 的手段

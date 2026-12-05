@@ -551,7 +551,7 @@
       "prompt": "{file:./prompts/explore.md}"
     },
     "librarian": {
-      "model": "commandcode/recursive/flint-v1.1:free",
+      "model": "opencode/hy4-flash-free",
       "temperature": 0.1,
       "mode": "subagent",
       "hidden": false,
@@ -1251,13 +1251,13 @@
       "prompt": "{file:./prompts/critic.md}"
     },
     "title": {
-      "model": "commandcode/recursive/flint-v1.1:free",
+      "model": "opencode/deepseek-v4.1-flash-free",
       "mode": "primary",
       "hidden": true,
-      "description": "会话标题/摘要生成。用实测不思考的模型（commandcode/stealth/glyph-cluster:free，省 token）。"
+      "description": "会话标题/摘要生成。轻量免费档（opencode/deepseek-v4.1-flash-free，省 token）。"
     },
     "context-builder": {
-      "model": "commandcode/reflection/beam-contributor:free",
+      "model": "opencode/hy4-flash-free",
       "temperature": 0.1,
       "mode": "subagent",
       "description": "Read-only critic prompt 组装器（**只搬运，不推断**）：把调用方给的原始材料组装成 critic 的 7 字段上下文 prompt（含 review_profile）—— 产出 diff / 路径 / review_profile / context；focus 可推断但每条须标「推断：」；**intent 必须由调用方给**，缺失时返回首行 `ERROR: missing intent` 且不产出 prompt。适用面：大 diff 搬运（改动 ≥200 行 / 跨多文件）。不评审、不写代码、不联网、不委派。清单可见 ≠ 可调：只有 build 有推荐路径（front 执行期被权限拒绝）。",

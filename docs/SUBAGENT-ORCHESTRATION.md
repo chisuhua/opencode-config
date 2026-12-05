@@ -18,16 +18,16 @@
 | `plan` | primary | `minimax-cn/MiniMax-M3.1-Flash` | 设计者 / 规划者（**只读**，可**委托**工程 session 实施） | `prompts/plan.md` |
 | `front` | primary | `minimax-cn/MiniMax-M3.1-Flash` | 用户交互内核（只读，工程行动经 delegate） | `prompts/front.md` |
 | `explore` | subagent | `commandcode/stealth/glyph-cluster:free` | 代码库定位 | `prompts/explore.md` |
-| `librarian` | subagent | `commandcode/recursive/flint-v1.1:free` | 外部文档 / 上游源码 | `prompts/librarian.md` |
+| `librarian` | subagent | `opencode/hy4-flash-free` | 外部文档 / 上游源码 | `prompts/librarian.md` |
 | `metis` | subagent | `kimi-code/kimi-for-coding` | 计划前 gap 分析（六节） | `prompts/metis.md` |
 | `general` | subagent | `opencode-go/deepseek-v4.1-flash` | 杂活兜底（不可再委派） | `prompts/general.md` |
-| `context-builder` | subagent | `commandcode/reflection/beam-contributor:free` | **critic prompt 机械搬运工**（见「metis 与 context-builder」一节） | `prompts/context-builder.md` |
+| `context-builder` | subagent | `opencode/hy4-flash-free` | **critic prompt 机械搬运工**（见「metis 与 context-builder」一节） | `prompts/context-builder.md` |
 | `plan-worker` | subagent | `opencode-go/deepseek-v4.1-flash` | plan 侧离线协作（只推进自己 node 的 TODO/RESULT，不派生） | `prompts/plan-worker.md` |
 | `oracle` | subagent | `kimi-code/kimi-for-coding`（`variant: max`） | 顾问 + 对抗式审查（会怎么坏） | `prompts/oracle.md` |
 | `critic` | subagent | `kimi-code/kimi-for-coding` | 第二审（与既有 ADR / 契约的冲突） | `prompts/critic.md` |
-| `title` | primary(hidden) | `commandcode/recursive/flint-v1.1:free` | 会话标题生成 | — |
+| `title` | primary(hidden) | `opencode/deepseek-v4.1-flash-free` | 会话标题生成 | — |
 
-**模型选型原则**（配置真源 = `opencode.jsonc`；降级链见 `docs/model-fallback-usage.md`）：轻量链路（检索 / 机械搬运 —— explore / librarian / context-builder / title）用 `commandcode` 免费档（滚动额度窗用光时由降级链接住）；审查链路（oracle / critic）用推理档。`hidden` 只保留给 `title`（不出现在用户手选列表）；**`context-builder` 的 `hidden` 已移除** —— 隐藏会把它从父模型的「Available subagents」清单里过滤掉（`packages/core/src/tool/plugin/subagent.ts` 按 `!agent.hidden` 过滤），可见性直接决定采纳率。
+**模型选型原则**（配置真源 = `opencode.jsonc`；降级链见 `docs/model-fallback-usage.md`）：轻量链路（检索 / 机械搬运 —— explore / librarian / context-builder / title）用免费档（explore 用 `commandcode`，librarian / context-builder / title 用 `opencode` 免费档；均为滚动额度窗，用光时由降级链接住）；审查链路（oracle / critic）用推理档。`hidden` 只保留给 `title`（不出现在用户手选列表）；**`context-builder` 的 `hidden` 已移除** —— 隐藏会把它从父模型的「Available subagents」清单里过滤掉（`packages/core/src/tool/plugin/subagent.ts` 按 `!agent.hidden` 过滤），可见性直接决定采纳率。
 
 ## 2. 委派拓扑与门控
 
