@@ -24,46 +24,6 @@
       "replace": "        \"delegate-core.ts\", \"delegate-async.ts\", \"subagent-contract-core.ts\",\n"
     },
     {
-      "path": "docs/MULTI-AGENT-DESIGN.md",
-      "find": "| `opencode-go` | 1 | general / plan-worker（`deepseek-v4.1-flash`）；v2.98 曾让 explore / librarian / context-builder 也用它，**v2.99 已撤销**（轻量链路回到 `commandcode` 免费档）；也是 `model-fallback.json` 降级链候选（§5.4；`minimax-m4` = oracle / critic 的首候选）|",
-      "replace": "| `opencode-go` | 1 | general / plan-worker（`deepseek-v4.1-flash`）|"
-    },
-    {
-      "path": "docs/MULTI-AGENT-DESIGN.md",
-      "find": "| `openstarry`（中转网关）| 7 | 无 agent 声明；**不在**降级链（实测该 provider 403「订阅额度不足」，见 §5.4）。",
-      "replace": "| `openstarry`（中转网关）| 7 | 无 agent 声明；**不在**降级链（实测该 provider 403「订阅额度不足」）。"
-    },
-    {
-      "path": "docs/MULTI-AGENT-DESIGN.md",
-      "find": "| build | `alibaba-token-plan-cn/qwen3.8-flash` | 主对话模型；1M 上下文吃得下长会话；也是降级链的链头（§5.4）。**v2.96 换线**：`alibaba-cn/qwen3.7-flash` 实测**工具调用参数丢键**（384 次调用 65 次丢键 / 28 次全丢 ⇒ 空参数 ⇒ 门控 fail-closed 拒绝），改同族 `qwen3.8-flash`（1,647 次调用 0 次丢键）；**v2.97 换通道**：同型号从 `alibaba-cn` 切到 `alibaba-token-plan-cn`（token-plan）|",
-      "replace": "| build | `alibaba-token-plan-cn/qwen3.8-flash` | 主对话模型；1M 上下文吃得下长会话。**v2.96 换线**：`alibaba-cn/qwen3.7-flash` 实测**工具调用参数丢键**（384 次调用 65 次丢键 / 28 次全丢 ⇒ 空参数 ⇒ 门控 fail-closed 拒绝），改同族 `qwen3.8-flash`（1,647 次调用 0 次丢键）；**v2.97 换通道**：同型号从 `alibaba-cn` 切到 `alibaba-token-plan-cn`（token-plan）|"
-    },
-    {
-      "path": "docs/MULTI-AGENT-DESIGN.md",
-      "find": "### 5.4 模型降级链（`model-fallback` 插件）\n\nOpenCode v2.2.5 **没有**原生的模型链配置：`agent.model` 是单值，schema 无 `fallback` 字段。降级由本地插件实现：\n\n| 项 | 内容 |\n|---|---|\n| 入口 | `plugins/model-fallback.ts`（接线）+ `lib/model-fallback-core.ts`（纯逻辑）+ `tests/model-fallback-core.test.ts` |\n| 接线点 | `ctx.session.hook(\"retry\", …)`：拿到 `{ agent, model, error, attempt, decision }`，必要时 `ctx.session.switchModel(...)` 后置 `decision = { retry: true }` |\n| 内置默认链 | `opencode-go/deepseek-v4.1-flash` → `minimax-cn/MiniMax-M3.1-Flash` → `kimi-code/kimi-for-coding` → `opencode-go/minimax-m3.1-flash`（**仅在没有配置文件时生效**；内置默认只覆盖 build 一个 agent）|\n| 当前生效链 | **唯一真源 = `model-fallback.json` 的 `chains`（数组顺序即尝试顺序）**。链头 = agent 自己的默认模型（`opencode.jsonc` 的 `agent.<id>.model`），其后接该 agent 的候选（去重）。文档**不再镜像**具体链内容（v2.99：镜像会与配置漂移，且换模型就变成改文档）。**⚠ 死链不受降级保护**（`Model unavailable` 发生在模型解析阶段、早于 retry 钩子）。**`openstarry` 被有意剔除** —— 实测该 provider 返回 403「订阅额度不足」，放进链里只是白等一次降级 |\n| 链推进 | 链尾失败且链首已恢复（冷却到期）时可**绕回链首**；换链预算 `chain.length * 2`，超限即放弃 |\n| 降级条件 | 401/403/404（模型级）立刻换；订阅额度不足（硬失败）立刻换；5xx / 网络类先原地退避 2 次再换；429 优先按 `retryAfterMs` 原地等待；**内容策略 / 上下文超限（`context length` / `token limit`）/ 400 / 413 / 422 一律不降级**（应走 compaction 或直接报错）；**其余状态码一律不降级**——判定顺序上「内容策略 / 上下文超限」**先于**状态码短路，避免 400 + `forbidden` 被误判成模型不可用而拿弱模型去重试被拒的内容 |\n| 冷却 | 失败模型进入冷却（默认 5 分钟），链推进时跳过。**进程级**：provider 挂了就是挂了，冷却表跨 session 共享（内核保持纯函数，冷却条目由 plan 带出、宿主落盘） |\n| 可见性 | 切换会触发 `session.model.selected`，TUI 模型指示器立即变化；同时写 `~/.local/share/opencode/model-fallback.log`。默认**不**发 synthetic 消息（实测会被当作新输入，额外触发一轮模型调用并重置降级状态）；需要会话内通知时把配置文件里的 `notify` 设为 `\"synthetic\"` |\n| 链耗尽 | `decision = { retry: false }`，原始错误交回用户；不循环重试 |\n| 配置链 | 独立配置文件 `~/.config/opencode/model-fallback.json`（`chains` / `policy` / `notify`）；环境变量 `MODEL_FALLBACK_CONFIG` 可指向别的文件；都没有则用内置默认链 |\n| 链头 | **不单独配**：失败时正在用的那个模型就是链首（即 agent 的默认模型，或用户临时 `/model` 切过去的模型）；文件里的 `chains` 是它后面的后备候选 |\n| 生效时机 | **本机现为源码构建版**（2026-11-11 起从 `/workspace/main/opencode` 本地构建）：插件与 `lib/` 改动在**下一次工具调用**即生效；配置改动由配置监视（`ConfigWatch`）热加载（**新会话**即刻可见）。发布版 v2.2.5 才需 `opencode service restart`（历史事实）。⚠「运行中会话立即换用新配置」**未实证** —— 只观察到新会话读到新配置 |\n| 生命周期 | 插件按 location 重复 setup，故会话状态、链、冷却表都放**模块级**共享，并对同一 retry 事件做**事件级去重**（避免多份 hook 各切一次模型）；session 状态 30 分钟不活跃即淘汰，避免长驻 server 下 Map 单调增长 |\n\n> **为什么配置走独立文件而不是 `opencode.jsonc`**：实测本地插件**拿不到**配置里的 options —— `plugins: [[\"model-fallback\", {...}]]`、`plugins: [{\"package\": ..., \"options\": {...}}]`、以及已废弃的 `plugin: [[name, {...}]]` 三种写法下 `ctx.options` 恒为 `{}`。因此改用插件自己读的 JSON 文件。\n>\n> **中途换模型会重新构链**：用户在会话中 `/model` 切到链外模型后再次失败，会以新模型为链首重新组链（旧的推进下标一并重置，冷却表保留），而不是按旧链继续往后跳。\n>\n> **端到端记录的时间口径**：历史失败路径见 `docs/CHANGELOG.md` v2.4；**当前生效链不含 `openstarry`**（理由见上表）。\n>\n> **面向使用者的操作与排障**见 [model-fallback-usage.md](./model-fallback-usage.md)（默认模型 / 后备链分别改哪、什么错误会换模型、日志怎么读、怎么停用降级）。本节是设计口径，用手册是操作口径。\n\n---\n\n",
-      "replace": ""
-    },
-    {
-      "path": "docs/MULTI-AGENT-DESIGN.md",
-      "find": "│   ├── delegate.ts              # front → 工程 session 的委托工具（五个：delegate/dispatch/sessions/suspend/cancel）\n│   └── model-fallback.ts        # 模型降级链接线（retry 钩子 + switchModel）\n",
-      "replace": "│   └── delegate.ts              # front → 工程 session 的委托工具（五个：delegate/dispatch/sessions/suspend/cancel）\n"
-    },
-    {
-      "path": "docs/MULTI-AGENT-DESIGN.md",
-      "find": "│   ├── delegate-async.ts        # 异步派发面：dispatch/sessions/suspend/cancel + 槽位生命周期 + 消费确认\n│   └── model-fallback-core.ts   # 错误分类 / 链推进 / 冷却 / 组链\n├── model-fallback.json          # 降级链配置（chains / policy / notify）；环境变量 MODEL_FALLBACK_CONFIG 可改路径\n",
-      "replace": "│   └── delegate-async.ts        # 异步派发面：dispatch/sessions/suspend/cancel + 槽位生命周期 + 消费确认\n"
-    },
-    {
-      "path": "docs/MULTI-AGENT-DESIGN.md",
-      "find": "| `model-fallback` 单元测试：`bun test tests/model-fallback-core.test.ts`（33 项：错误分类含内容策略/上下文超限短路与裸 403 仍降级 / 链推进 / 冷却跳过 / 429 退避 / 不降级场景 / 链耗尽 / 绕回链首 / 冷却表跨 session 共享 / 状态不可变）| ✅ 全绿（全量 `bun test tests/` 157 pass）|\n| `model-fallback` 端到端（当前生效链）：`opencode run --standalone --agent build -m openstarry/deepseek-v4.1-flash`，openstarry 403「订阅额度不足」→ **一次**切到 `commandcode` → 成功作答；日志每次失败只落一行切换记录（无重复撞墙）| ✅ 实跑（2026-11-08）|\n| `model-fallback` 端到端（内置默认链，配置文件覆盖前）：坏 `MINIMAX_API_KEY` 驱动 `opencode run --agent build`，实测 `minimax-cn` 401 → `openstarry` 403 → `opencode-go` 成功作答| ✅ 实跑（2026-11-06）|\n",
-      "replace": ""
-    },
-    {
-      "path": "docs/MULTI-AGENT-DESIGN.md",
-      "find": "6. **`model-fallback` 缺显式开关与原地重试日志**\n   - 停用降级目前只能「移走 `plugins/model-fallback.ts`」或「把链配成长度 1」，没有配置级开关（`chains.<agent>: []` 会被忽略并回落到内置默认，实测仍会切换）\n   - 建议加 `\"chains\": { \"<agent>\": { \"enabled\": false, \"candidates\": [...] } }` 或独立的 `\"disabled\": [\"build\"]`\n   - 原地重试 / 原地等待不写日志，排障时看不出「等过几轮才换」；建议加一条 debug 级记录（`docs/model-fallback-usage.md` §5 已把这一限制写明）\n\n",
-      "replace": ""
-    },
-    {
       "path": "tests/README.md",
       "find": "| `model-fallback-core.test.ts` | 模型降级链内核（链推进 / 冷却 / 换链） |\n",
       "replace": ""
