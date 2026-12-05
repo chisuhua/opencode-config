@@ -1,4 +1,4 @@
-# 子代理编排与委托通道：当前态汇总（最后更新：2026-11-23）
+# 子代理编排与委托通道：当前态汇总（最后更新：2026-12-05）
 
 > **两条复述口径（写给后续维护者）**：
 > 1. **人读语义**（判定词表这类「三档含义」）→ **只能指针**，不复述成员（复述即第二份定义；`tests/config-guards.test.ts` 已按此守卫）。
@@ -27,7 +27,7 @@
 | `critic` | subagent | `kimi-code/kimi-for-coding` | 第二审（与既有 ADR / 契约的冲突） | `prompts/critic.md` |
 | `title` | primary(hidden) | `commandcode/recursive/flint-v1.1:free` | 会话标题生成 | — |
 
-**模型选型原则**（配置真源 = `opencode.jsonc`；降级链见 `docs/model-fallback-usage.md`）：轻量链路（检索 / 机械搬运）用 `opencode-go` 档（**v2.98 换通道**：原 `commandcode` 免费档是滚动额度窗口，429 会让每次派生先失败一次；`title` 有意留在免费档）；审查链路（oracle / critic）用推理档。`hidden` 只保留给 `title`（不出现在用户手选列表）；**`context-builder` 的 `hidden` 已移除** —— 隐藏会把它从父模型的「Available subagents」清单里过滤掉（`packages/core/src/tool/plugin/subagent.ts` 按 `!agent.hidden` 过滤），可见性直接决定采纳率。
+**模型选型原则**（配置真源 = `opencode.jsonc`；降级链见 `docs/model-fallback-usage.md`）：轻量链路（检索 / 机械搬运 —— explore / librarian / context-builder / title）用 `commandcode` 免费档（滚动额度窗用光时由降级链接住）；审查链路（oracle / critic）用推理档。`hidden` 只保留给 `title`（不出现在用户手选列表）；**`context-builder` 的 `hidden` 已移除** —— 隐藏会把它从父模型的「Available subagents」清单里过滤掉（`packages/core/src/tool/plugin/subagent.ts` 按 `!agent.hidden` 过滤），可见性直接决定采纳率。
 
 ## 2. 委派拓扑与门控
 

@@ -3,9 +3,9 @@
 > **状态**: 当前态（只描述概念与契约，不记录版本增量）
 > **范围**: `~/.config/opencode/` 用户配置级 multi-agent orchestration
 
-本文档是 OpenCode V2 multi-agent 系统的**概念与契约**参考：设计原则、agent 体系、委派拓扑、权限模型、审查配对。**不绑定实现** —— 模型 ID / 文件结构 / 配置 schema / 命令 / 版本增量分别落在配置、`docs/CHANGELOG.md` 与各操作手册里。后续重构时请先读本文件。
+本文档是 OpenCode V2 multi-agent 系统的**概念与契约**参考：设计原则、agent 体系、委派拓扑、权限模型（含 host schema 的权限约束）、审查配对。**不绑定实现细节** —— provider 路由细节、文件树结构、模型迁移与版本增量、运维命令分别落在配置、`docs/CHANGELOG.md` 与各操作手册里；§2.1 的 agent / 模型表与 §2.2 的 accepted-roots 块是配置的**投影**（守卫据它们校验配置，故保留）。后续重构时请先读本文件。
 
-> **变更历史**：见 [`docs/CHANGELOG.md`](CHANGELOG.md)。本文档只维护**概念与契约**；版本增量、模型迁移记录、文件结构与命令不在此维护。
+> **变更历史**：见 [`docs/CHANGELOG.md`](CHANGELOG.md)。本文档只维护**概念与契约**；版本变更日志、模型迁移记录、文件结构与运维命令不在此维护。
 
 ---
 
@@ -24,8 +24,8 @@
 
 - **上游 oh-my-openagent v5.0.0-beta** 的 11-agent 设计是参考蓝本
 - **OpenCode V2 schema**（https://opencode.ai/config.json）是字段约束
-- **本地 provider 池**（**5 个 provider、13 个 model**）是模型选择硬约束
-  （口径 = `opencode.jsonc` **当前符号链接目标** `opencode.jsonc.opencode-go` 的 `providers` 段；换配置目标需同步本数）
+- **本地 provider 池**是模型选择硬约束
+  （口径 = `opencode.jsonc` **当前符号链接目标** `opencode.jsonc.opencode-go` 的 `providers` 段；具体数量见该段，不在本文镜像）
 - **AGENTS.md 仍叠加**：所有 agent 的 system prompt = `[agent prompt] + [AGENTS.md] + [环境信息]`。因 AGENTS.md 会注入**所有** agent，**build 专属的角色矩阵放在 `prompts/build.md` 而非 AGENTS.md**（v1.4 迁移）——放 AGENTS.md 时其余 agent 也会读到「每回合输出开场报告」，与它们各自 prompt 的「只输出固定小节」直接冲突。
 
 ### 1.3 非目标
@@ -60,9 +60,9 @@
 | **front** | primary | 用户交互内核 / 委托出口 | `minimax-cn/MiniMax-M3.1-Flash` | 0.1 | 1,000,000 |
 | **title** | primary（hidden） | 会话标题/摘要生成 | `commandcode/recursive/flint-v1.1:free` | —（未设） | 262,144† |
 
-> **本表是 `opencode.jsonc`（符号链接 → 当前生效变体）的投影**；改动配置后必须同步本表（不一致时守卫会红）。
+> **本表是 `opencode.jsonc`（符号链接 → 当前生效变体）的投影**；改动配置后必须同步本表（**Model 列**不一致时守卫会红；`Temperature` / `Context` 两列无守卫，须人工同步）。
 >
-> **`temperature` 一栏为 `—` 的含义**：配置里**未设**该字段——`oracle`（k3-256k）因模型 `capabilities.temperature=false` 不能设，设了也被上游忽略；`plan` / `title` 是主动不设。
+> **`temperature` 一栏为 `—` 的含义**：配置里**未设**该字段——`oracle` / `plan` / `title` 均为配置**主动不设**。
 >
 > **`Context` 一栏优先取配置里的 `providers.<id>.models.<model>.limit.context`**，不是上游标称值 —— 修正依据见 `docs/CHANGELOG.md`。带 `†` 的模型未在配置声明 `limit`，取 models.dev 值（opencode 运行时即以其为默认）。
 >
@@ -228,7 +228,7 @@ openspec/changes/*/proposal.md
 #### `context-builder` —— critic prompt 组装器（**搬运工**，v2.18 收窄）⭐v1.3 新增
 - **核心 prompt**：`prompts/context-builder.md`
 - **职责**：把**调用方**给的原始材料组装成 critic 能直接用的 **7 字段 prompt** —— **只搬运，不推断**：`changes_summary` / `review_profile` / `diff_or_paths` / `context` / `expected_format` 由它产出；`focus` 可推断但每条标「推断：」；**`intent` 不可推断**（缺失 ⇒ 首行 `ERROR: missing intent` 且不产出 prompt）
-- **模型**：`commandcode/reflection/beam-contributor:free`（纯机械组装，不需深度推理；**v2.99 回到免费档**：v2.98 曾因滚动额度窗 429 迁到订阅通道，现撤销）
+- **模型**：`commandcode/reflection/beam-contributor:free`（纯机械组装，不需深度推理）
 - **权限**：严格只读——`edit / webfetch / websearch / task / question` 全 deny；MCP 只读工具 allow、4 个写工具 deny；bash 只读子集；`.env` deny
 - **关键约束**：
   - **不评审**——只组装，不给结论（评审是 critic 的活）
@@ -251,7 +251,7 @@ openspec/changes/*/proposal.md
 
 #### `title` —— 会话标题/摘要生成 ⭐v1.4 新增
 - **职责**：opencode 内部为会话生成标题/摘要，调用频率高、单次很短
-- **模型**：`commandcode/recursive/flint-v1.1:free` —— 高频短任务，轻量档足够（**v2.99 换 ID**：`stealth/glyph-cluster:free` → `recursive/flint-v1.1:free`；免费档额度窗用光时由 `model-fallback.json` 的降级链接住 —— 见 `docs/model-fallback-usage.md`）
+- **模型**：`commandcode/recursive/flint-v1.1:free` —— 高频短任务，轻量档足够；免费档额度窗用光时由 `model-fallback.json` 的降级链接住（见 `docs/model-fallback-usage.md`）
 - **配置**：`agent.title`（`mode: primary` + `hidden: true`，与 opencode 内建的 Title agent 同形）
 - **为什么不设 `small_model`**：v2 已 deprecated；等价的原生写法是定义 `title` agent
 - **思考变体的取舍**：`capabilities.reasoning.supported` 只影响 opencode 是否生成 reasoning 变体与是否展示思考内容（客户端降噪），**不是**省 token 的手段
@@ -921,9 +921,8 @@ shell 层另加 `cat/head/tail *.env` 拦截（只读 agent `deny`，build `ask`
 ### 内部参考
 
 - `opencode.jsonc` —— 主配置
-- `prompts/*.md` —— 9 个 agent prompt（v1.3 +context-builder.md）
+- `prompts/*.md` —— 各 agent 的 prompt
 - `AGENTS.md` —— 跨 agent 通用规则
-- `~/.config/opencode/backup/` —— 历史快照
 
 ### 外部参考（critic 设计来源）
 

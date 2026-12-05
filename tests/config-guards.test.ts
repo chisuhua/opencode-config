@@ -1802,7 +1802,7 @@ describe("subagent 输入契约：规则真源 ↔ prompt / description 一致",
       expect(splitList(cardOut![2] as string), `design 的 ${agent} 卡片名单与 ${agent}.md 不一致（含顺序）`).toEqual(headings)
 
       // ④ 原「文件树行」投影已取消（2026-12-05：MULTI-AGENT-DESIGN.md 去实施化，删掉 §6 文件结构）
-      //    ⇒ 该投影的判据面随之消失，**不是放宽**：文件树不再是本仓的任何真源。
+      //    ⇒ 该投影的判据面随之消失，**不是放宽**：文件树从来是「投影」而非真源，现连投影面也不再存在。
     }
   })
 
