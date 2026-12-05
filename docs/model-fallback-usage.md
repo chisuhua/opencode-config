@@ -1,6 +1,6 @@
 # model-fallback 使用手册
 
-> 面向**使用者**（不是实现者）。要看设计决策与选型表看 [MULTI-AGENT-DESIGN.md §5.4](./MULTI-AGENT-DESIGN.md#54-模型降级链model-fallback-插件)；要看为什么这么做看 [CHANGELOG v2.4](./CHANGELOG.md)；要看验收证据看 [model-fallback-verify.md](../.rddf/reviews/model-fallback-verify.md)。
+> 面向**使用者**（不是实现者）。降级链的唯一真源 = `~/.config/opencode/model-fallback.json`（`chains` 数组顺序即尝试顺序）；设计取舍的沿革见 [CHANGELOG](./CHANGELOG.md)；验收证据见 [model-fallback-verify.md](../.rddf/reviews/model-fallback-verify.md)。
 
 ## 1. 这套东西是什么
 
@@ -100,7 +100,7 @@ opencode service restart
 
 不确定自己的版本时，**重启一次**仍是最稳的兜底（重复重启无副作用）。
 
-> 口径真源：`docs/MULTI-AGENT-DESIGN.md` §5.4「生效时机」行；根因（**版本切换**而非加载时机变化）见 `.rddf/reviews/build-model-route-switch-ab.md` §7.2。
+> 口径真源：本文件；根因（**版本切换**而非加载时机变化）见 `.rddf/reviews/build-model-route-switch-ab.md` §7.2。
 
 ## 3. 降级行为
 

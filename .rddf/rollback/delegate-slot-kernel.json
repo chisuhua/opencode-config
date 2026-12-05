@@ -118,21 +118,6 @@
       "replace": "- **门控**：`delegate` 声明独立 `options.permission`（`delegate`）→ 全局 deny + 仅 front / plan allow ⇒ 其余 agent 调用时答 `NO_TOOL`"
     },
     {
-      "path": "docs/MULTI-AGENT-DESIGN.md",
-      "find": "│   ├── delegate-async.ts        # 异步派发面：dispatch/sessions/suspend/cancel + 槽位生命周期 + 消费确认\n",
-      "replace": ""
-    },
-    {
-      "path": "docs/MULTI-AGENT-DESIGN.md",
-      "find": "| **四工具门控**：`delegate_dispatch`/`delegate_sessions`/`delegate_suspend`/`delegate_cancel` 各自独立 action ⇒ 全局 deny + 仅 front allow，其余 agent 全 deny | ✅ `opencode debug agents` 实测（2026-11-09）|\n| **单槽与切换**：同一 `workRoot` 第二个活跃后端被拒（错误含占槽 id）；两 linked worktree 各派一个**都成功**；`suspend` 释放槽位后可派发；既有 `delegate` 与新工具**共用同一张槽位表** | ✅ `bun test tests/delegate-async.test.ts`（56 项，含 D12 矩阵 10 条 + AC57 往返 2 条）|\n| **消费确认**：「简报已被消费」= 其 `message.id` 出现在 `session.context()` 的消息 id 集合里；pending 的简报**不在** context；`interrupt({resume:false})` **不删** pending 行 ⇒ 幽灵注入真实存在 | ✅ Phase 0 探针 16/16（`.rddf/reviews/front-multi-backend-consume-probe.md`）|",
-      "replace": ""
-    },
-    {
-      "path": "docs/MULTI-AGENT-DESIGN.md",
-      "find": "│   ├── delegate.ts              # front → 工程 session 的委托工具（五个：delegate/dispatch/sessions/suspend/cancel）\n",
-      "replace": "│   ├── delegate.ts              # front → 工程 session 的委托工具（delegate）\n"
-    },
-    {
       "path": "docs/dual-session-delegation.md",
       "find": "| `state` | 槽位登记态（仅异步派发面）：`dispatching` / `active` / `idle` / `suspended` / `tombstone` |\n",
       "replace": ""
@@ -214,11 +199,5 @@
         "tests/"
       ]
     ]
-  },
-  "last_drill": {
-    "sha": "aeeda9aad7565b838a99d8ee3989989c7bb038f3",
-    "at": "2026-11-21",
-    "result": "pass",
-    "content_hash": "e2ee3d63affca242a363cd9e4a31b6aa11556efb700ef190dcadad5f3979c200"
   }
 }

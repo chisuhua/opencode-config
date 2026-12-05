@@ -272,7 +272,6 @@ describe("守卫漂移检测：配置 == 规则真源", () => {
       ["MAD §4.4.1（门禁在场性体检）", mad, "在场性"],
       ["ADR D9②（门禁在场性检测面）", read(path.join("docs", "adr", "ADR-commit-verification-gate.md")), "**检测面**（2026-11-20 补）"],
       ["MAD §4.4.3（前缀匹配 ⇒ 全部形态）", mad, "force-push `deny` 必须列全**D4 定义的全部形态**"],
-      ["MAD 版本摘要", mad, "2026-11-18 变更"],
       ["lib/delegate-core.ts 后端 brief", read(path.join("lib", "delegate-core.ts")), "`git commit` 由工具层验证门决定"],
       ["docs/dual-session-delegation.md", read(path.join("docs", "dual-session-delegation.md")), "由工具层验证门决定"],
       ["父篇 ADR :43（执行点改写）", read(path.join("docs", "adr", "ADR-role-aware-permissions.md")), "已由**工具层验证门**覆盖"],
@@ -1776,7 +1775,7 @@ describe("subagent 输入契约：规则真源 ↔ prompt / description 一致",
       // ② build.md 的返回结构表行：「Markdown N 节：名1 / 名2 / …」
       //    ⚠ **逐项适用性**：build.md 的那张表是 **subagent 返回结构表** ⇒ 只含 subagent。
       //      `general` 是主会话 agent（不在该表里）⇒ 这一处对它**不适用** ——
-      //      显式跳过（**不是「假装通过」**），其余三处（自述 / 卡片 / 文件树）照判。
+      //      显式跳过（**不是「假装通过」**），其余两处（自述 / 卡片）照判。
       //    「适用」的判据 = **该行含「Markdown N 节：」**（subagent 返回结构表的形态）；
       //    不含 ⇒ 这一处投影对它**不适用**（`general` 是主会话 agent，它在 build.md 里出现
       //    于**别的表**）⇒ 显式记「不适用」，**不是「假装通过」**。
@@ -1802,12 +1801,8 @@ describe("subagent 输入契约：规则真源 ↔ prompt / description 一致",
       expect(cnNum(headings.length), `design 的 ${agent} 卡片节数与实际不符`).toBe(cardOut![1])
       expect(splitList(cardOut![2] as string), `design 的 ${agent} 卡片名单与 ${agent}.md 不一致（含顺序）`).toEqual(headings)
 
-      // ④ **文件树行**（第四处投影）：`│   ├── <agent>.md   # （Markdown N节输出）`
-      const treeLine = designMd.split("\n").find((l) => l.includes(`├── ${agent}.md`) || l.includes(`└── ${agent}.md`))
-      expect(treeLine, `design 的文件树里找不到 ${agent}.md 行`).toBeTruthy()
-      const treeOut = /（Markdown (.+?)节输出）/.exec(treeLine as string)
-      expect(treeOut, `design 文件树的 ${agent}.md 行里找不到「（Markdown N节输出）」`).toBeTruthy()
-      expect(cnNum(headings.length), `design 文件树的 ${agent}.md 行节数与实际不符`).toBe(treeOut![1])
+      // ④ 原「文件树行」投影已取消（2026-12-05：MULTI-AGENT-DESIGN.md 去实施化，删掉 §6 文件结构）
+      //    ⇒ 该投影的判据面随之消失，**不是放宽**：文件树不再是本仓的任何真源。
     }
   })
 

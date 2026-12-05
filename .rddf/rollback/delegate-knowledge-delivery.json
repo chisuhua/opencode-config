@@ -331,11 +331,6 @@
       "replace": "4. 读返回值（`outcome` / `blocked_reason` / `out_of_scope_files`）→ 转述给用户。"
     },
     {
-      "path": "docs/MULTI-AGENT-DESIGN.md",
-      "find": "| `delegate` 单元测试：`bun test tests/delegate-core.test.ts tests/delegate-tool.test.ts`（brief 契约 / grants 白名单 / scope→edit 规则 / 规则顺序即策略 / 阻断提取 / 越界判定 / pair+role 登记 / 目录锁并发 / 假 ctx 端到端 / 交付面证据与 `unverified`）| ✅ 全绿 |",
-      "replace": "| `delegate` 单元测试：`bun test tests/delegate-core.test.ts tests/delegate-tool.test.ts`（brief 契约 / grants 白名单 / scope→edit 规则 / 规则顺序即策略 / 阻断提取 / 越界判定 / pair+role 登记 / 目录锁并发 / 假 ctx 端到端）| ✅ 全绿 |"
-    },
-    {
       "path": "docs/test-authoring.md",
       "find": "**真实判例（为什么必须有行为层）**：`v2.28` 建的静态守卫能证明「派发方 prompt 覆盖了关键字段 + 写了纪律句」，\n但证明不了「agent 拿到 `unverified` 之后真的不把它当完成」。⇒ 另建 `CS-7`（真派一个只读回答的后端，\n断言 `outcome=unverified` / `host_outcome=succeeded` / `no_work_evidence=true`，且派发方文本含规定短语、\n不含「已完成」）。**两层不能互替，缺哪层就缺哪层的证明力**。\n",
       "replace": ""
@@ -412,11 +407,5 @@
         "tests/"
       ]
     ]
-  },
-  "last_drill": {
-    "sha": "002535ae629bd7f7f9500773c3560d228d875db6",
-    "at": "2026-11-21",
-    "result": "pass",
-    "content_hash": "6400c342e3dc293e40290c2161a47980f65b303348aa9cd09208f2cbe3e9c003"
   }
 }
