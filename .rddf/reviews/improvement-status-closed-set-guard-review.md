@@ -38,13 +38,15 @@
 
 ## 三、critic（第 1 轮，`review_profile: plan, build`）：**不可用，已降级**
 
-- 症状：`subagent` 报 `Model unavailable: opencode/minimax-m4`（`model-fallback.json` 的 `critic` 链第 2 跳即该 id）。
-- 与环境的关系（实测，只读诊断）：`opencode models` 的 345 个 id 里**不存在**下列三条 ——
+- 症状（两次调用，原文）：oracle → `Model unavailable: opencode/glm-5.3-flash`；critic → `Model unavailable: opencode/minimax-m4`。
+- 与环境的关系（实测，只读诊断）：`opencode models` 的 345 个 id 里**不存在** `model-fallback.json` 实际引用的这三条（共 **10 处**）——
   - `opencode/glm-5.3-flash`（`oracle` 链第 2 跳）
-  - `opencode/minimax-m4`（`critic` 链第 2 跳）
-  - `opencode/deepseek-v4.1-flash`（`build` / `plan` / `front` / `oracle` / `critic` / `metis` 链的**公共第 3 跳**）
+  - `opencode/deepseek-v4.1-flash`（`build`／`plan`／`front`／`oracle`／`metis`／`critic`，**6 处**）
+  - `opencode/minimax-m3`（`build` 第 4 跳 + `general`／`plan-worker` 第 2 跳，**3 处**）
 
-  `opencode` provider 现在只提供 `*-free` 系列 ⇒ 只要前两跳都不可用，链路就会在**死 id** 上中止（报 `Model unavailable` 而不继续跳到下一跳）。
+  `opencode` provider 现在只提供 `*-free` 系列 ⇒ 死 id 的 `Model unavailable` 发生在**模型解析阶段、早于 retry 钩子**（`docs/MULTI-AGENT-DESIGN.md` §5.4 已明文「死链不受降级保护」）⇒ **走到就整链中止**，不是「跳过继续」。
+- **订正（2026-12-05，本文件先前写错的两处）**：① 报错文本里的 `opencode/minimax-m4` **不在** `model-fallback.json`（也不在该文件的 git 历史里）⇒ 它**不属于本批死 id 清单**；先前把「critic 链第 2 跳」记成它是错的（critic 链第 2 跳实为 `opencode/deepseek-v4.1-flash`）。② 死 id 的第三条是 `opencode/minimax-m3`，不是 `opencode/minimax-m4`。
+- **同类另有 2 条（不在上面三条内）**：`commandcode/recursive/flint-v1.1:free` / `commandcode/reflection/beam-contributor:free` —— `opencode models` 实测不存在，分别出现在 `explore`／`librarian`／`title`／`context-builder` 的链里（各 2 处，共 **8 处**）⇒ 轻量链同样「走到就断」。登记不修（另批）。
 - 降级动作：按 `prompts/build.md`「审查调用失败不重试」⇒ 不换模型重试；critic 侧的替代 = 已完成的**治理面降级自检 6 问**（见 §二）+ 本节登记。
 - **结论：本批的架构/治理面审稿不成立为「已通过」** —— oracle 复审与 critic 均未产出判定行。⇒ 待模型链修复后，本批应按「只验上轮 BLOCKER 闭合 + 本轮 diff」补一次 critic（计入本 change 的 2 轮预算的**第 1 轮**：环境失败不消耗轮次）。
 - ⚠ 该缺陷是**跨 agent 的基础设施问题**（任何需要 oracle/critic/metis 的治理面改动都会同时受阻），已作为**更高优先级 finding** 报给用户，未在本批擅自改 `model-fallback.json`（模型链属机制面，改动需自身审查，且本会话审查链当前不可用）。
