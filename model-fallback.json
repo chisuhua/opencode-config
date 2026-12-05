@@ -1,78 +1,228 @@
 {
   "chains": {
     "build": [
-      { "providerID": "opencode-go", "id": "deepseek-v4.1-flash" },
-      { "providerID": "minimax-cn", "id": "MiniMax-M3.1-Flash" },
-      { "providerID": "opencode", "id": "deepseek-v4.1-flash-free" },
-      { "providerID": "opencode", "id": "mimo-v2.6-flash-free" }
+      {
+        "providerID": "opencode-go",
+        "id": "deepseek-v4.1-flash"
+      },
+      {
+        "providerID": "minimax-cn",
+        "id": "MiniMax-M3.1-Flash"
+      },
+      {
+        "providerID": "opencode",
+        "id": "deepseek-v4.1-flash-free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "mimo-v2.6-flash-free"
+      }
     ],
     "plan": [
-      { "providerID": "opencode-go", "id": "deepseek-v4.1-flash" },
-      { "providerID": "opencode", "id": "deepseek-v4.1-flash-free" }
+      {
+        "providerID": "opencode-go",
+        "id": "deepseek-v4.1-flash"
+      },
+      {
+        "providerID": "opencode",
+        "id": "deepseek-v4.1-flash-free"
+      }
     ],
     "front": [
-      { "providerID": "opencode-go", "id": "deepseek-v4.1-flash" },
-      { "providerID": "opencode", "id": "deepseek-v4.1-flash-free" }
+      {
+        "providerID": "opencode-go",
+        "id": "deepseek-v4.1-flash"
+      },
+      {
+        "providerID": "opencode",
+        "id": "deepseek-v4.1-flash-free"
+      }
     ],
     "explore": [
-      { "providerID": "commandcode", "id": "stealth/glyph-cluster:free" },
-      { "providerID": "commandcode", "id": "recursive/flint-v1.1:free" },
-      { "providerID": "commandcode", "id": "reflection/beam-contributor:free" },
-      { "providerID": "minimax-cn", "id": "MiniMax-M3.1-Flash" },
-      { "providerID": "opencode", "id": "deepseek-v4.1-flash-free" },
-      { "providerID": "opencode", "id": "hy4-flash-free" },
-      { "providerID": "opencode", "id": "flint-40b-free" }
+      {
+        "providerID": "commandcode",
+        "id": "stealth/glyph-cluster:free"
+      },
+      {
+        "providerID": "commandcode",
+        "id": "minimax/minimax-m3.1-flash"
+      },
+      {
+        "providerID": "commandcode",
+        "id": "meta/muse-spark-1.2-contributor"
+      },
+      {
+        "providerID": "minimax-cn",
+        "id": "MiniMax-M3.1-Flash"
+      },
+      {
+        "providerID": "opencode",
+        "id": "deepseek-v4.1-flash-free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "hy4-flash-free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "flint-40b-free"
+      }
     ],
     "librarian": [
-      { "providerID": "commandcode", "id": "stealth/glyph-cluster:free" },
-      { "providerID": "commandcode", "id": "recursive/flint-v1.1:free" },
-      { "providerID": "commandcode", "id": "reflection/beam-contributor:free" },
-      { "providerID": "minimax-cn", "id": "MiniMax-M3.1-Flash" },
-      { "providerID": "opencode", "id": "deepseek-v4.1-flash-free" },
-      { "providerID": "opencode", "id": "hy4-flash-free" },
-      { "providerID": "opencode", "id": "flint-40b-free" }
+      {
+        "providerID": "commandcode",
+        "id": "stealth/glyph-cluster:free"
+      },
+      {
+        "providerID": "commandcode",
+        "id": "minimax/minimax-m3.1-flash"
+      },
+      {
+        "providerID": "commandcode",
+        "id": "meta/muse-spark-1.2-contributor"
+      },
+      {
+        "providerID": "minimax-cn",
+        "id": "MiniMax-M3.1-Flash"
+      },
+      {
+        "providerID": "opencode",
+        "id": "deepseek-v4.1-flash-free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "hy4-flash-free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "flint-40b-free"
+      }
     ],
     "title": [
-      { "providerID": "commandcode", "id": "stealth/glyph-cluster:free" },
-      { "providerID": "commandcode", "id": "recursive/flint-v1.1:free" },
-      { "providerID": "commandcode", "id": "reflection/beam-contributor:free" },
-      { "providerID": "minimax-cn", "id": "MiniMax-M3.1-Flash" },
-      { "providerID": "opencode", "id": "deepseek-v4.1-flash-free" },
-      { "providerID": "opencode", "id": "hy4-flash-free" },
-      { "providerID": "opencode", "id": "flint-40b-free" }
+      {
+        "providerID": "commandcode",
+        "id": "stealth/glyph-cluster:free"
+      },
+      {
+        "providerID": "commandcode",
+        "id": "minimax/minimax-m3.1-flash"
+      },
+      {
+        "providerID": "commandcode",
+        "id": "meta/muse-spark-1.2-contributor"
+      },
+      {
+        "providerID": "minimax-cn",
+        "id": "MiniMax-M3.1-Flash"
+      },
+      {
+        "providerID": "opencode",
+        "id": "deepseek-v4.1-flash-free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "hy4-flash-free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "flint-40b-free"
+      }
     ],
     "context-builder": [
-      { "providerID": "commandcode", "id": "stealth/glyph-cluster:free" },
-      { "providerID": "commandcode", "id": "recursive/flint-v1.1:free" },
-      { "providerID": "commandcode", "id": "reflection/beam-contributor:free" },
-      { "providerID": "minimax-cn", "id": "MiniMax-M3.1-Flash" },
-      { "providerID": "opencode", "id": "deepseek-v4.1-flash-free" },
-      { "providerID": "opencode", "id": "hy4-flash-free" },
-      { "providerID": "opencode", "id": "flint-40b-free" }
+      {
+        "providerID": "commandcode",
+        "id": "stealth/glyph-cluster:free"
+      },
+      {
+        "providerID": "commandcode",
+        "id": "minimax/minimax-m3.1-flash"
+      },
+      {
+        "providerID": "commandcode",
+        "id": "meta/muse-spark-1.2-contributor"
+      },
+      {
+        "providerID": "minimax-cn",
+        "id": "MiniMax-M3.1-Flash"
+      },
+      {
+        "providerID": "opencode",
+        "id": "deepseek-v4.1-flash-free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "hy4-flash-free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "flint-40b-free"
+      }
     ],
     "oracle": [
-      { "providerID": "minimax-cn", "id": "MiniMax-M4" },
-      { "providerID": "opencode-go", "id": "glm-5.3-flash" },
-      { "providerID": "opencode", "id": "deepseek-v4.1-flash-free" },
-      { "providerID": "kimi-code", "id": "kimi-for-coding" }
+      {
+        "providerID": "minimax-cn",
+        "id": "MiniMax-M4"
+      },
+      {
+        "providerID": "opencode-go",
+        "id": "glm-5.3-flash"
+      },
+      {
+        "providerID": "opencode",
+        "id": "deepseek-v4.1-flash-free"
+      },
+      {
+        "providerID": "kimi-code",
+        "id": "kimi-for-coding"
+      }
     ],
     "metis": [
-      { "providerID": "minimax-cn", "id": "MiniMax-M4" },
-      { "providerID": "opencode", "id": "deepseek-v4.1-flash-free" },
-      { "providerID": "kimi-code", "id": "kimi-for-coding" }
+      {
+        "providerID": "minimax-cn",
+        "id": "MiniMax-M4"
+      },
+      {
+        "providerID": "opencode",
+        "id": "deepseek-v4.1-flash-free"
+      },
+      {
+        "providerID": "kimi-code",
+        "id": "kimi-for-coding"
+      }
     ],
     "critic": [
-      { "providerID": "minimax-cn", "id": "MiniMax-M4" },
-      { "providerID": "opencode", "id": "deepseek-v4.1-flash-free" },
-      { "providerID": "kimi-code", "id": "kimi-for-coding" }
+      {
+        "providerID": "minimax-cn",
+        "id": "MiniMax-M4"
+      },
+      {
+        "providerID": "opencode",
+        "id": "deepseek-v4.1-flash-free"
+      },
+      {
+        "providerID": "kimi-code",
+        "id": "kimi-for-coding"
+      }
     ],
     "general": [
-      { "providerID": "minimax-cn", "id": "MiniMax-M3.1-Flash" },
-      { "providerID": "opencode", "id": "mimo-v2.6-flash-free" }
+      {
+        "providerID": "minimax-cn",
+        "id": "MiniMax-M3.1-Flash"
+      },
+      {
+        "providerID": "opencode",
+        "id": "mimo-v2.6-flash-free"
+      }
     ],
     "plan-worker": [
-      { "providerID": "minimax-cn", "id": "MiniMax-M3.1-Flash" },
-      { "providerID": "opencode", "id": "mimo-v2.6-flash-free" }
+      {
+        "providerID": "minimax-cn",
+        "id": "MiniMax-M3.1-Flash"
+      },
+      {
+        "providerID": "opencode",
+        "id": "mimo-v2.6-flash-free"
+      }
     ]
   },
   "policy": {
