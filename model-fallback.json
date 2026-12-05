@@ -58,7 +58,6 @@
     ],
     "oracle": [
       { "providerID": "minimax-cn", "id": "MiniMax-M4" },
-      { "providerID": "opencode", "id": "minimax-m4" },
       { "providerID": "alibaba-token-plan-cn", "id": "qwen3.8-flash" },
       { "providerID": "opencode", "id": "glm-5.3-flash" },
       { "providerID": "opencode", "id": "deepseek-v4.1-flash" },

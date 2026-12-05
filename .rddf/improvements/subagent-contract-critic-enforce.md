@@ -1,5 +1,5 @@
 ---
-状态: "✅ **已完成并归档**（2026-11-19 归档） · 复评段移交 subagent-contract-critic-reeval"
+状态: "✅ **已完成并归档**（2026-11-19 归档） · 复评段已收口（2026-12-05 归档，结论 = 继续 warn）"
 优先级: P2
 ---
 # subagent-contract-critic-enforce — subagent 输入契约的灰度观察与推广决策
@@ -8,7 +8,7 @@
 > 决策依据：`openspec/changes/archive/2026-11-13-subagent-input-contract/`（原 change，已实施）+ `.rddf/reviews/subagent-contract-exemption-sampling.md` §1 的复核口径
 > 来源：`subagent-input-contract` 的 tasks.md 遗留项 **7.1（灰度观察）** 与 **7.4（契约推广）**（两者前置均未到，故未随该 change 归档）
 > 关联 change：`openspec/changes/archive/2026-11-19-subagent-contract-critic-enforce/`（**已归档** 2026-11-19；逐条判据以该 change 的 proposal AC 表为唯一真源）
-> **复评/翻档段已移交**：`openspec/changes/subagent-contract-critic-reeval/`（2026-11-19 范围切分；入场条件可机判：`N ≥ 150` 且 `t1−t0 ≥ 7 天` 且 `core hash` 未变）
+> **复评/翻档段已收口**（2026-12-05 归档）：`openspec/changes/subagent-contract-critic-reeval/` → `openspec/changes/archive/2026-12-05-subagent-contract-critic-reeval/`（结论 = **继续 warn**，不翻档 enforce；原触发条件「累计首轮违规 `N ≥ 150`」经实测**已判不可达** ⇒ 新触发条件待立项：`.rddf/improvements/critic-contract-reeval-trigger.md`；判定证据：`.rddf/reviews/subagent-contract-critic-reeval-verify.md`）
 > ⚠ **已知记录勘误**：`CHANGELOG` v2.43 条目与 `required-question-fallback-review` 曾写「N 112 → 326（≥150 已到）」⇒ **错**，真实为 **`N = 112`（未涨）**
 > planner 审查：metis 1 轮（`.rddf/reviews/subagent-contract-critic-enforce-planner-review.md`）
 
