@@ -347,14 +347,14 @@ diff /tmp/opencode/owns-opencode.txt /tmp/opencode/owns-product.txt && echo "✔
 
 | 类 | 命中串（选一） | label |
 |---|---|---|
-| terminal（离开 pending） | `已完成并归档` / `已实施并验收` / `已归档` / `已完成` / `已实施` / `已落地` / `已拆分` / `已取代` / `已合并` / `implemented` / `completed` / `已作废` / `作废` / `superseded` / `archived` | 已归档 / 已完成 / 已实施 / 已落地 / 已作废 |
+| terminal（离开 pending） | `已完成并归档` / `已实施并验收` / `已归档` / `已完成` / `已实施` / `已落地` / `已拆分` / `已取代` / `已合并` / `已拒绝` / `implemented` / `completed` / `已作废` / `作废` / `superseded` / `archived` | 已归档 / 已完成 / 已实施 / 已落地 / 已作废 / 已拒绝 |
 | open（留在 pending） | `未立项` / `待立项` / `已立项` / `draft` / `规划输入` / `backlog` / `待审查` / `待回填` / `已推迟` | 同名 |
 | partial（留在 pending） | 含子串 **`已闭合`** | 部分闭合 |
 | 都不命中 | —— | `marker[:16]` 兜底；**空 ⇒ 「待讨论」** |
 
 ⇒ 写「归档于 2026-11-23」**不会**命中 `已归档`（前导不是它）⇒ 会退化成兜底。**逐字照上面的表写。**
 
-> **词表来源 = 产品仓快照（本仓不可核 ⇒ 按快照对待）**：本表**不是本仓自定词表** —— 取自 `rdd-workflow` 仓 `_lib/dashboard/improvement_status.py` 的 `TERMINAL_MARKERS` / `_OPEN_MARKERS` / `_PARTIAL_MARKERS`（**快照 commit `fdb5a207`**）。**产品侧改词表时本表会漂移** ⇒ 兜底动作：改完本仓文件后跑一次产品侧写者复检（`rddf migrate-improvement-status` → 应报 `✅ nothing to do`）；若发现某词条其实不命中 ⇒ **同批修本表 + 本仓已写的文件**，别只改本表。
+> **词表来源 = 产品仓快照（本仓不可核 ⇒ 按快照对待）**：本表**不是本仓自定词表** —— 取自 `rdd-workflow` 仓 `_lib/dashboard/improvement_status.py` 的 `TERMINAL_MARKERS` / `_OPEN_MARKERS` / `_PARTIAL_MARKERS`（**快照 commit `4a883757`**，2026-12-05 对齐：该 commit 在产品侧新增终态词 `已拒绝`）。**产品侧改词表时本表会漂移** ⇒ 兜底动作：改完本仓文件后跑一次产品侧写者复检（`rddf migrate-improvement-status` → 应报 `✅ nothing to do`）；若发现某词条其实不命中 ⇒ **同批修本表 + 本仓已写的文件**，别只改本表。
 
 ### 9.3 守卫（`tests/config-guards.test.ts` 的 A6）
 
