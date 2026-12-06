@@ -10,6 +10,16 @@
 
 ---
 
+> **v2.102 commit-gate 拒绝消息改为可行动诊断（判定语义逐字未动）（2026-12-06）**：
+> **起因**：评测面仓 `rdd-workflow-e2e` 的分诊管线（`harness/defect_triage.py`）在 live 数据上测得 **7 天窗口 135 次**「commit-gate: `git commit` 必须单独成段」拒绝（≈19/天，last_seen 2026-12-05），被拒的真实命令绝大多数是 `cd <repo> && git commit -F - <<'MSG' … MSG` 这类**换目录 + 提交**的复合串。
+> **根因（oracle 治理面审查 PASS-WITH-NOTES，已确证）**：旧文案把「命令内部换目录」误归因为「整串以 `git commit ` 开头 ⇒ 其余段 permission 档位失效」—— 但这类串**不以** `git commit` 开头 ⇒ 真实原因是**判定对象错位**（门禁按 shell 的 `workdir` 判暂存区 / 写集 / 验证命令，ADR D9⑪）。agent 读到错误归因 ⇒ 合理推断「改形态 / 把 commit 挪到最前」⇒ **反复重试**。且旧文案未给出**唯一合规出路**（shell 工具的 `workdir` 参数），`git -C` 分支那句「门禁只能判会话所在的仓」更与现行 workdir 口径冲突。
+> **改动**（**仅消息层**）：① `lib/commit-gate.ts` 6 处拒绝文案改为统一骨架 `commit-gate[<class>]: <成因> ⇒ 拒绝` + `· 形状：…`（**只报形状，不回显路径 / 提交正文 / token**）+ `· 下一步：…`；② 分类前缀 `compound:cd-prefix` / `compound:trailing` / `compound:leading-other` / `compound:multi-commit` / `background` / `relocated` / `wrapper`（外部可机判，`detail` 取值**不变**）；③ 删除过时的「门禁只能判会话所在的仓」句，改给 `workdir` 出路；④ heredoc 形态追加一条提示（正文是**数据**，被拒的是**标记行**上的前缀 / 分隔符），且该提示**只在真有 heredoc 标记时**出现（引号内的 `<<` / `<<<` herestring 不算）。
+> **判定未动**：`COMPOUND_TOKENS` / `nonEmpty.length > 1` / `endsWithBackgroundAmp` / `relocatingOptionOf` / `checkCommitForm` / `detail` 取值**逐字未改** ⇒ 被拒的命令**仍然被拒**（合规形态由消息告知，**不放宽**）。锚点「单独成段」「换仓」保留（既有用例逐字钉住）。
+> **验证**：`bun test tests/` **1532 pass / 1 skip / 0 fail**（层 1b 165 pass，基线 140 ⇒ 新增 25 条：可行动诊断 15 + 「仍拒」负例 10；接线层 15 pass，基线 11 ⇒ 新增 4 条：`workdir ≠ 会话目录` 的两条**有判别力**用例 + heredoc live 形态正例 + 复合串带分类前缀）；`bun test tests/rollback-registry.test.ts tests/rollback-manifests.test.ts` 69 pass（回滚清单未改 ⇒ V8 哈希未变，**无需重跑 drill**）；`tests/verify_record_discipline.sh` OK。
+> **已知代价 / 残留**：① **判定语义未动 ⇒ 被拒次数的下降幅度取决于 agent 是否照做**（判据「7 天窗口 ≤5 次」须由评测面仓按新分类前缀复测，**本批未复测**）；② `prompts/build.md` D5⑧「唯一出路」那句**本批未改**（落在 `.rddf/rollback/commit-gate.json` 的 pin 块内 ⇒ 改它要撤 `last_drill` + 重跑 drill + 回填）；③ **ADR `docs/adr/ADR-commit-verification-gate.md:158`（D5⑩）的括注「门禁只能判定会话所在的仓」与 D9⑪:241 冲突** ⇒ **ADR 措辞修正待 architect 单独处理**（critic 已核实该句不在 rollback pin 面 ⇒ 改它不触发 drill）；④ `cd` 是否跨 shell 调用保留**未核实** ⇒ 文案不断言，只推荐 `workdir`；⑤ 层 2 真宿主定向探针（3 条）**待跑**（本批为层 1b + 接线层证据）。
+> **审稿**：oracle（治理面）PASS-WITH-NOTES；critic **APPROVE_WITH_CONDITIONS**（无 BLOCKER ⇒ 无复审轮；3 条 SHOULD_FIX 中 2 条本批已修 —— 包装命令两条路径文案统一、heredoc 提示改用引号感知判定，1 条转 architect 面并已精确登记；2 条 NIT 不修并登记），逐条处置见 `.rddf/reviews/commit-gate-actionable-diagnosis-review.md`。
+> **历史快照不回改**：旧文案的逐字引用保留在 `.rddf/reviews/commit-verification-gate-review.md`，该文件末尾已加勘误注记（2026-12-06，含权威源与原文位置）。
+
 > **v2.101 三个轻量 agent 主模型换 OpenCode 免费档（修 commandcode 死 id）（2026-12-05）**：
 > **起因**：librarian / context-builder / title 的主模型 `commandcode/recursive/flint-v1.1:free` / `commandcode/reflection/beam-contributor:free` 已不在 `opencode models`（死 id）⇒ 三 agent 触发 `Model unavailable`（死链整链中止、不受降级保护）。
 > **改动**：`opencode.jsonc.opencode-go` —— librarian / context-builder → `opencode/hy4-flash-free`（ctx 1,048,576，对齐原 context-builder 的 1M），title → `opencode/deepseek-v4.1-flash-free`（ctx 200,000，短标题足够）；`docs/MULTI-AGENT-DESIGN.md` §2.1 表 + §2.3 卡片正文、`docs/SUBAGENT-ORCHESTRATION.md` 模型表 + 选型原则同步。explore 保持 `commandcode/stealth/glyph-cluster:free`（有效，未动）。`model-fallback.json` 未改（链头按 agent 主模型动态生成 + 候选去重）。

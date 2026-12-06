@@ -576,3 +576,124 @@ describe("声明读取（未声明 ⇒ 不设门禁）", () => {
     expect(r.error).toBeUndefined()
   })
 })
+
+// ════════════════════════════════════════════════════════════════════════
+// D5⑧ 可行动诊断（**消息层**；判定矩阵与 `detail` 取值逐字不动）
+//   动机：旧文案把「命令内部换目录」误归因为「前缀绕过」⇒ agent 被引向错误方向
+//   （改形态 / 把 commit 挪到最前）⇒ 反复重试（实测 135 次/7 天）。
+// ════════════════════════════════════════════════════════════════════════
+
+describe("D5⑧ 可行动诊断：分类前缀 + 可照做的下一步", () => {
+  const cases: Array<{ cls: string; cmd: string; next: RegExp }> = [
+    { cls: "compound:cd-prefix", cmd: "cd /other/repo && git commit -m x", next: /workdir/ },
+    { cls: "compound:trailing", cmd: "git commit -m x && echo done", next: /另起一次调用/ },
+    { cls: "compound:leading-other", cmd: "git add -A && git commit -m x", next: /分两次调用/ },
+    { cls: "compound:multi-commit", cmd: "git commit -m x; echo done; git commit --amend", next: /一次调用只提交一次/ },
+  ]
+  for (const c of cases) {
+    test(`分类前缀 + 下一步：${c.cls}`, () => {
+      const r = detectCommitInvocation(c.cmd)
+      expect(r.isCommit).toBe(true)
+      expect(r.block).toContain(`commit-gate[${c.cls}]`)
+      expect(r.block).toMatch(c.next)
+      // ⚠ 锚点必须保留（既有用例逐字钉住「单独成段」）
+      expect(r.block).toContain("单独成段")
+      // ⚠ 旧句已废（与 ADR D9⑪ 的 workdir 口径冲突）
+      expect(r.block).not.toContain("门禁只能判会话所在的仓")
+    })
+  }
+
+  test("cd-prefix **不得**归因为前缀绕过（防回退）", () => {
+    const r = detectCommitInvocation("cd /other/repo && git commit -m x")
+    expect(r.block).not.toContain("permission 档位")
+    expect(r.block).toContain("判定对象会错位")
+  })
+
+  test("形状行只报形状：**不回显路径 / 提交正文**", () => {
+    const secret = "SUPERSECRET-BODY-9f3a"
+    const r = detectCommitInvocation(`cd /home/alice/secret-repo && git commit -m "${secret}"`)
+    expect(r.block).not.toContain(secret)
+    expect(r.block).not.toContain("/home/alice")
+    expect(r.block).not.toContain("secret-repo")
+    expect(r.block).toContain("形状")
+  })
+
+  test("heredoc：正文是数据，被拒的是标记行", () => {
+    const cmd = "cd /other/repo && git commit -F - <<'MSG'\nfix: x\nMSG"
+    const r = detectCommitInvocation(cmd)
+    expect(r.block).toContain("heredoc 正文是**数据**")
+    expect(r.block).toContain("标记行")
+  })
+
+  test("heredoc 提示**只在真有标记时**出现（引号内 `<<` / herestring 不算）", () => {
+    // `<<` 在 `-m` 的引号里 ⇒ 是提交正文，不是 heredoc ⇒ 不得给 heredoc 提示
+    const quoted = detectCommitInvocation('cd /other/repo && git commit -m "fix: a << b"')
+    expect(quoted.block).toContain("commit-gate[compound:cd-prefix]")
+    expect(quoted.block).not.toContain("heredoc")
+    const herestring = detectCommitInvocation("cd /other/repo && git commit -m x <<< y")
+    expect(herestring.block).not.toContain("heredoc")
+  })
+
+  test("换仓类文案：给出 workdir 出路（并删掉旧句）", () => {
+    const r = detectCommitInvocation("git -C /other/repo commit -m x")
+    expect(r.block).toContain("换仓")
+    expect(r.block).toContain("workdir")
+    expect(r.block).not.toContain("门禁只能判会话所在的仓")
+  })
+
+  test("换仓环境变量文案同样给 workdir 出路", () => {
+    const r = detectCommitInvocation("GIT_DIR=/other/repo/.git git commit -m x")
+    expect(r.block).toContain("commit-gate[relocated]")
+    expect(r.block).toContain("workdir")
+  })
+
+  test("包装命令文案：直接调用 `git commit`", () => {
+    const r = detectCommitInvocation("timeout 10 git commit -m x")
+    expect(r.block).toContain("commit-gate[wrapper]")
+    expect(r.block).toContain("直接调用 `git commit`")
+  })
+
+  test("包装命令的两条路径文案一致（`sudo` 与 `timeout` 都带前缀 + 下一步）", () => {
+    for (const cmd of ["sudo git commit -m x", "timeout 10 git commit -m x", '"sudo" git commit -m x']) {
+      const r = detectCommitInvocation(cmd)
+      expect(r.block, `未识别：${cmd}`).toContain("commit-gate[wrapper]")
+      expect(r.block).toContain("下一步")
+    }
+  })
+
+  test("末位 `&`：保留「单独成段」锚点 + 给出下一步", () => {
+    const r = detectCommitInvocation("git commit -m x &")
+    expect(r.block).toContain("单独成段")
+    expect(r.block).toContain("commit-gate[background]")
+    expect(r.block).toContain("去掉 `&`")
+  })
+
+  test("`detail` 取值不变（外部消费方依赖）", () => {
+    expect(detectCommitInvocation("cd /other/repo && git commit -m x").detail).toBe("compound")
+    expect(detectCommitInvocation("git commit -m x &").detail).toBe("compound")
+    expect(detectCommitInvocation("git -C /other/repo commit -m x").detail).toBe("relocated")
+    expect(detectCommitInvocation("timeout 10 git commit -m x").detail).toBe("wrapper")
+  })
+})
+
+describe("D5⑧ 仍拒负例（钉住**不放宽**）", () => {
+  const negatives = [
+    "cd /other/repo; git commit -m x",
+    "(cd /other/repo && git commit -m x)",
+    'cd "$OTHER" && git commit -m x',
+    "cd /other/repo && git commit -F - <<'MSG'\nfix: x\nMSG",
+    "git commit -F - <<'MSG' && echo done\nfix: x\nMSG",
+    "cd /other/repo && git commit -m x && git push --force origin main",
+    "git commit -m x && cd /other/repo && git commit --amend",
+    "git -C a -C b commit -m x",
+    "git -C /other/repo --git-dir=/other/repo/.git commit -m x",
+    "GIT_INDEX_FILE=/tmp/idx git commit -m x",
+  ]
+  for (const cmd of negatives) {
+    test(`仍拒：${JSON.stringify(cmd)}`, () => {
+      const r = detectCommitInvocation(cmd)
+      expect(r.isCommit, `未识别为 commit：${cmd}`).toBe(true)
+      expect(r.block, `未拦下：${cmd}`).toBeTruthy()
+    })
+  }
+})

@@ -91,6 +91,11 @@ function event(dir: string, command: string, sid: string | undefined = "ses_test
   return { tool: "shell", input: { command, workdir: dir }, sessionID: sid }
 }
 
+/** 会话目录与 **workdir 不同** 的事件（判定对象应按 workdir 算 ⇒ ADR D9⑪ 的缓解）。 */
+function eventWithWorkdir(locationDir: string, workdir: string, command: string, sid: string | undefined = "ses_test"): any {
+  return { tool: "shell", input: { command, workdir }, sessionID: sid }
+}
+
 afterAll(() => {
   for (const dir of REPOS) rmSync(dir, { recursive: true, force: true })
 })
@@ -184,5 +189,51 @@ describe("三判据在真实暂存区上的落地", () => {
     git(dir, ["add", "f.txt"])
     const { hook } = await loadHook(dir)
     await expect(hook(event(dir, "git commit -m x"))).resolves.toBeUndefined()
+  })
+})
+
+describe("判定对象按 workdir（ADR D9⑪ 的缓解；此前零覆盖）", () => {
+  test("会话目录 A（暂存空）+ workdir B（暂存合法、验证绿）⇒ **按 B 判** ⇒ 放行", async () => {
+    // 若门禁误按会话目录 A 判 ⇒ A 暂存区为空 ⇒ 会拒「暂存区为空」⇒ 本用例有判别力
+    const A = makeRepo()
+    setRole(A, "builder")
+    const B = makeRepo({ declaration: [["true"]] })
+    writeFileSync(path.join(B, "f.txt"), "x\n")
+    git(B, ["add", "f.txt"])
+    const { hook } = await loadHook(A)
+    await expect(hook(eventWithWorkdir(A, B, "git commit -m x"))).resolves.toBeUndefined()
+  })
+
+  test("会话目录 A（三判据全绿）+ workdir B（验证红）⇒ **按 B 判** ⇒ 拒", async () => {
+    // 若门禁误按 A 判 ⇒ 会放行 ⇒ 本用例有判别力
+    const A = makeRepo({ declaration: [["true"]] })
+    setRole(A, "builder")
+    writeFileSync(path.join(A, "f.txt"), "x\n")
+    git(A, ["add", "f.txt"])
+    const B = makeRepo({ declaration: [["false"]] })
+    writeFileSync(path.join(B, "g.txt"), "y\n")
+    git(B, ["add", "g.txt"])
+    const { hook } = await loadHook(A)
+    await expect(hook(eventWithWorkdir(A, B, "git commit -m x"))).rejects.toThrow(/验证命令失败/)
+  })
+
+  test("复合串在插件层仍抛错，且带分类前缀（未被改写）", async () => {
+    const dir = makeRepo({ declaration: [["true"]] })
+    setRole(dir, "builder")
+    const { hook } = await loadHook(dir)
+    await expect(hook(event(dir, "cd /other/repo && git commit -m x"))).rejects.toThrow(/commit-gate\[compound:cd-prefix\]/)
+  })
+
+  test("**live 主体形态**：workdir 指向目标仓 + 单段 heredoc 提交 ⇒ 放行（推荐出路真的可用）", async () => {
+    // 135 次 live 拒绝的绝大多数是 `cd <repo> && git commit -F - <<'MSG' … MSG`
+    // ⇒ 必须证明「删掉 cd、改用 workdir」这一出路对**该形态本身**可用（此前只有 `-m x` 的证据）
+    const A = makeRepo()
+    setRole(A, "builder")
+    const B = makeRepo({ declaration: [["true"]] })
+    writeFileSync(path.join(B, "f.txt"), "x\n")
+    git(B, ["add", "f.txt"])
+    const { hook } = await loadHook(A)
+    const cmd = "git commit -F - <<'MSG'\nfix: x\nMSG"
+    await expect(hook(eventWithWorkdir(A, B, cmd))).resolves.toBeUndefined()
   })
 })

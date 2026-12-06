@@ -745,6 +745,113 @@ export const SHELL_COMMAND_MISSING_MESSAGE =
   "  · ⚠ 两者都发生在**到达本门控之前** ⇒ 与本门控无关（同一轮里其它调用可能正常）⇒ 换模型或重试。\n" +
   "  · 下一步：重试一次；若反复出现同一形状 ⇒ 换模型：该模型可能发出无参数的工具调用"
 
+// ════════════════════════════════════════════════════════════════════════
+// 可行动诊断（**消息层**；判定矩阵与 `detail` 取值逐字不动）
+//   动机：旧的复合文案把「命令内部换目录」误归因为「前缀绕过」⇒ agent 被引向错误的
+//   自我修正方向（改形态 / 把 commit 挪到最前）⇒ 反复重试。
+//   先例：`plugins/role-gate.ts` 的契约类拒绝已改为可行动诊断（判定语义未动）。
+// ════════════════════════════════════════════════════════════════════════
+
+/**
+ * 消息分类前缀（外部可机判；`detail` 取值**不变**）。
+ *
+ * ⚠ **枚举未穷尽**：这里只列「已改为可行动诊断」的形态。其余拒绝（`interpreter` /
+ * `command-substitution` / `unparsable` / `closed-form`）仍用各自的旧文案、**不带**本前缀。
+ */
+export type CommitBlockClass =
+  | "compound:cd-prefix"
+  | "compound:trailing"
+  | "compound:leading-other"
+  | "compound:multi-commit"
+  | "background"
+  | "relocated"
+  | "wrapper";
+
+/** 统一骨架：成因一句话 + 形状（**只报形状，不回显值**）+ 可照做的下一步。 */
+function gateMessage(cls: string, cause: string, shape: string, next: string, hint?: string): string {
+  return (
+    `commit-gate[${cls}]: ${cause} ⇒ 拒绝\n` +
+    `  · 形状：${shape}\n` +
+    (hint ? `  · 提示：${hint}\n` : "") +
+    `  · 下一步：${next}`
+  )
+}
+
+const CD_LIKE = new Set(["cd", "pushd"])
+
+/**
+ * 串里是否真有 heredoc 标记（= `stripHeredocs` 的候选判定，**同一套规则**）。
+ *
+ * ⚠ 不能用裸正则：`-m "fix: a << b"` 里的 `<<` 在**引号内**（是数据），`<<<` 是 herestring
+ * ⇒ 用 `HEREDOC_MARKER` 那种不辨引号的匹配会把它们当成 heredoc ⇒ 提示行指向不存在的形态
+ * （与「不把 agent 引向错误修正方向」的目标相悖）。
+ */
+function hasHeredocMarker(command: string): boolean {
+  let quote: string | null = null
+  for (const line of command.split("\n")) {
+    const scan = scanLine(line, quote)
+    if (quote === null && scan.endQuote === null) {
+      // ⚠ `<<<`（herestring）的第二个 `<` 会被 `scanLine` 当成 `<<` 候选（既有解析的已知怪癖，
+      //   `stripHeredocs` 同样如此）⇒ 这里按「前一个字符也是 `<`」把它排除，只看真候选。
+      const real = scan.candidates.filter((c) => line[c - 1] !== "<")
+      if (real.length > 0 && parseHeredocMarker(line, real[0]!)) return true
+    }
+    quote = scan.endQuote
+  }
+  return false
+}
+
+/** 前导段的类别（只报类别，**不报路径**）。 */
+function leadKind(seg: Token[] | undefined): string {
+  if (!seg || seg.length === 0) return "无"
+  const first = seg[0]!.value
+  if (CD_LIKE.has(first)) return "cd/pushd"
+  if (first === "git") return "git"
+  return "其它"
+}
+
+/** 复合串的成因分类 + 形状 + 下一步（**不改判定**）。 */
+function compoundBlock(
+  command: string,
+  nonEmpty: Token[][],
+  seps: string[],
+  hits: CommitInvocation[],
+): string {
+  const commitSegIndexes = hits.map((h, i) => (h.isCommit ? i : -1)).filter((i) => i >= 0)
+  const first = commitSegIndexes[0] ?? 0
+  const multi = commitSegIndexes.length >= 2
+  const trailing = !multi && first === 0 && nonEmpty.length > 1
+  const cdPrefix = !multi && first > 0 && leadKind(nonEmpty[0]) === "cd/pushd"
+  const cls: CommitBlockClass = multi
+    ? "compound:multi-commit"
+    : trailing
+      ? "compound:trailing"
+      : cdPrefix
+        ? "compound:cd-prefix"
+        : "compound:leading-other"
+  const shape = `段数 ${nonEmpty.length}；分隔符 [${seps.join(" ")}]；commit 在第 ${first + 1} 段；前导段 = ${leadKind(nonEmpty[0])}`
+  const hint = hasHeredocMarker(command)
+    ? "heredoc 正文是**数据**；被拒的是**标记行**上的前缀 / 分隔符 —— 保留 `<<'MSG' … MSG`，只去掉标记行上的前缀与尾随段；**不要**改成 `-m \"$(cat msg)\"`（命令替换同样被拒）"
+    : undefined
+  const cause =
+    cls === "compound:cd-prefix"
+      ? "`git commit` 必须**单独成段**；本串还把目录换掉了 ⇒ 判定对象会错位（门禁按本会话的 **workdir** 判暂存区 / 写集 / 验证命令）"
+      : cls === "compound:trailing"
+        ? "`git commit` 必须**单独成段**；本串在 commit 之后还有别的段 ⇒ 整串以 `git commit ` 开头 ⇒ 其余段会一起命中 `git commit *: allow` ⇒ permission 档位对它们失效"
+        : cls === "compound:leading-other"
+          ? "`git commit` 必须**单独成段**；本串在 commit 之前还有别的段 ⇒ 一条命令串只允许一条 `git commit`"
+          : "`git commit` 必须**单独成段**；本串里有两条 `git commit` ⇒ 判定对象只能是第一条"
+  const next =
+    cls === "compound:cd-prefix"
+      ? "删掉 `cd …`，把目标目录交给 shell 工具的 **workdir** 参数，命令串只留一条 `git commit …`"
+      : cls === "compound:trailing"
+        ? "先只发一条 `git commit …`；其余动作（`git status` / `echo` / `| tail`）另起一次调用（结果让工具回传）"
+        : cls === "compound:leading-other"
+          ? "`git add` 与 `git commit` 分两次调用"
+          : "一次调用只提交一次（`--amend` 另起一次调用）"
+  return gateMessage(cls, cause, shape, next, hint)
+}
+
 /**
  * 判定一条 shell 命令是不是一次 **commit 调用**（ADR D5）。
  *
@@ -765,9 +872,11 @@ export function detectCommitInvocation(command: string): CommitInvocation {
   //   理由：整串以 `git commit ` 开头 ⇒ 命中 `git commit *: allow` ⇒ 其余**任意**段都搭便车
   //   （`git push --force` / `git branch -D` / `cat .env` / `rm -rf` / `cd 别的仓`）⇒ 白名单枚举不干净 ⇒ fail-closed。
   const segments: Token[][] = [[]]
+  const seps: string[] = []
   for (const t of tokens) {
     if (!t.quoted && COMPOUND_TOKENS.has(t.value)) {
       segments.push([])
+      seps.push(t.value)
       continue
     }
     segments[segments.length - 1]!.push(t)
@@ -797,9 +906,7 @@ export function detectCommitInvocation(command: string): CommitInvocation {
     if (blocked) return { isCommit: true, block: blocked.block, detail: blocked.detail }
     return {
       isCommit: true,
-      block:
-        "commit-gate: `git commit` 必须**单独成段**（不得与 `;` / `&&` / `||` / `|` / `&` / 换行拼接）⇒ 拒绝" +
-        "（整串以 `git commit ` 开头会让其余段的 permission 档位全部失效）",
+      block: compoundBlock(command, nonEmpty, seps, hits),
       detail: "compound",
     }
   }
@@ -810,8 +917,12 @@ export function detectCommitInvocation(command: string): CommitInvocation {
   if (endsWithBackgroundAmp(tokens)) {
     return {
       isCommit: true,
-      block:
-        "commit-gate: `git commit` 必须**单独成段**（末位 `&` 会把提交放到后台 ⇒ 退出码不反映提交结果）⇒ 拒绝",
+      block: gateMessage(
+        "background",
+        "`git commit` 必须**单独成段**；末位 `&` 会把提交放到后台 ⇒ 退出码不再反映提交结果",
+        "单段；末位是 `&`",
+        "去掉 `&`",
+      ),
       detail: "compound",
     }
   }
@@ -846,8 +957,12 @@ function commitInSegment(tokens: Token[]): CommitInvocation {
     if (subAny !== "commit") return { isCommit: false, detail: `subcommand=${subAny}` }
     return {
       isCommit: true,
-      block:
-        "commit-gate: `git` 前有**包装命令**或无法定位的写法 ⇒ 拒绝（门禁只能判会话所在的仓；请直接调用 `git commit`）",
+      block: gateMessage(
+        "wrapper",
+        "`git` 前的包装命令（或无法定位 `git` 的写法）会改变**判定对象**",
+        "单段；`git` 前的首词 = 包装命令 / 无法定位",
+        "直接调用 `git commit`（不要用 sudo / env / timeout 等包装）",
+      ),
       detail: "wrapper",
     }
   }
@@ -856,7 +971,12 @@ function commitInSegment(tokens: Token[]): CommitInvocation {
   if (wrapped) {
     return {
       isCommit: true,
-      block: `commit-gate: \`git\` 前的包装命令 \`${wrapped.value}\` ⇒ 拒绝（请直接调用 \`git commit\`；包装命令会改变判定对象）`,
+      block: gateMessage(
+        "wrapper",
+        `\`git\` 前的包装命令 \`${wrapped.value}\` 会改变**判定对象**`,
+        `单段；\`git\` 前的首词 = ${wrapped.value}`,
+        "直接调用 `git commit`（不要用 sudo / env / timeout 等包装）",
+      ),
       detail: "wrapper",
     }
   }
@@ -868,7 +988,12 @@ function commitInSegment(tokens: Token[]): CommitInvocation {
   if (envVar) {
     return {
       isCommit: true,
-      block: `commit-gate: 环境变量 \`${envVar}\` 会换仓 ⇒ 拒绝（门禁只能判会话所在的仓）`,
+      block: gateMessage(
+        "relocated",
+        `环境变量 \`${envVar}\` 会让**判定对象换仓**`,
+        "单段；含换仓环境变量",
+        "去掉换仓环境变量，改用 shell 工具的 **workdir** 参数指向目标仓 + 单段 `git commit …`",
+      ),
       detail: "relocated",
     }
   }
@@ -889,7 +1014,12 @@ function commitInSegment(tokens: Token[]): CommitInvocation {
   if (reloc) {
     return {
       isCommit: true,
-      block: `commit-gate: \`git ${reloc}\` 会换仓 ⇒ 拒绝（门禁只能判会话所在的仓）`,
+      block: gateMessage(
+        "relocated",
+        `\`git ${reloc}\` 会让**判定对象换仓**`,
+        "单段；含换仓选项",
+        "去掉换仓选项，改用 shell 工具的 **workdir** 参数指向目标仓 + 单段 `git commit …`",
+      ),
       detail: "relocated",
     }
   }

@@ -519,3 +519,21 @@ D2 的**三判据**（验证命令 / 暂存区 / 角色写集）**只对声明�
 - **实施批**（见 §9.5）：oracle **1 轮**（`审查域: 治理面`，PASS-WITH-NOTES，3 条必修已落）+ critic **2 轮**（计划审查 §8.3 + 实施审查 §9.5，后者 REJECT 1 BLOCKER ⇒ 已修）⇒ critic 第 **3** 轮（只验 BLOCKER 闭合，经用户批准）⇒ **APPROVE**（闭合已确认）
 - **ADR 补登**（见 §10）：oracle **1 轮**（`审查域: 其他审查`，**APPROVE**；1 条后续义务 + 1 条措辞已落）；MAD 的一句 pointer 属**叙述性**改动（不新增判据）⇒ 不新增 critic 轮
 - **层 2 复验 + V10 核对**（见 §11）：**无治理面 / ADR 文字改动** ⇒ 无新增审查轮（只读核对 + 报告记账）；本轮**未改任何决策、配置、代码** ⇒ 既有审查结论继续有效
+
+---
+
+## 勘误（2026-12-06：commit-gate 换仓文案已改写；**不回改上文历史记录**）
+
+**权威源**：`docs/adr/ADR-commit-verification-gate.md` D9⑪（判定对象以 shell 的 `workdir` 为准）；本次改动与审稿记录见 `.rddf/reviews/commit-gate-actionable-diagnosis-review.md`。
+
+⚠ 上文 P15 行（§11 附近的层 2 证据）逐字引用了当时的拒绝文案：
+
+> `commit-gate: \`git -C\` 会换仓 ⇒ 拒绝（门禁只能判会话所在的仓）`
+
+**该文案已于 2026-12-06 改写**（机制面消息层；**判定语义逐字未动**）：「门禁只能判会话所在的仓」一句被删除，改为「去掉换仓选项，改用 shell 工具的 **workdir** 参数指向目标仓 + 单段 `git commit …`」。
+
+**为什么必须改**（根因已确证）：门禁的判定对象按 **shell 的 `workdir`** 算（ADR D9⑪ 的缓解；缺省才回退会话目录）⇒ 旧句与现行口径冲突，会让 agent 推断「跨仓提交不可能」⇒ 只能反复换形态重试。
+
+**上文其它引用旧文案的位置同样按「历史快照」保留**（不回改）：§2.2 的层 1b 文案钉字、`docs/CHANGELOG.md` 的历史条目、以及 `.rddf/reviews/**` 里的旧证据行。
+
+**判定未变的证据**：同批新增「仍拒负例」9 条（`cd /other; git commit`、`(cd /other && git commit)`、`cd "$OTHER" && …`、`cd /other && git commit -F - <<'MSG'`、`cd /other && git commit && git push --force`、`git commit && cd /other && git commit --amend`、`git -C a -C b commit`、`git -C /o --git-dir=… commit`、`GIT_INDEX_FILE=… git commit`）⇒ 「换仓 / 复合」仍**全拒**。
