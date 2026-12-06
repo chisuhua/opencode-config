@@ -48,3 +48,9 @@
 | `bash scripts/check-upstream-anchors.sh` | **31/31** |
 | `bun test tests/rollback-manifests.test.ts tests/rollback-registry.test.ts tests/commit-gate-d9-registration.test.ts tests/config-guards.test.ts` | **250 pass / 0 fail**（pin 面未破、V8 未变、D9 十八项派生不受影响） |
 | `git diff -- .rddf/rollback/commit-gate.json` | 空 ⇒ 清单未改 ⇒ **不触发 drill**（critic 亦逐条比对 8 条 pin 与本次 6 个行位无交集） |
+
+## 5. 落账与取证补记
+
+- 治理面 commit：`8c65d0f`（ADR + `docs/CHANGELOG.md` v2.103 + 本记录）。
+- 评测面配套（DF-007 闭环）：`fac6b7b`（两条 closure 判据固化为纯函数 + `scripts/commit-form-probe.sh`）。
+- ⚠ **取证补记（决定下一批的必要性）**：本会话自己被新门禁拒过一次 `cd X && git commit`（且**同时传了** `workdir`）⇒ `compound:cd-prefix` 判定**准确、非误报**；另有两条**跨会话**样本（`/workspace/project/CppHDL` 的 `cd … && git commit`，`keys=[command,timeout]` 未带 `workdir`；`/workspace/project/CppTLM` 的 `cd …` + 换行 + `git commit`）均返回新消息 ⇒ (a) 新文案已在其他会话上线；(b) agent 的**首发形态仍是「cd + commit」** ⇒ **只改被拒后的消息不足以达标行为判据，提示层对齐（`prompts/build.md:869`）是必要条件**（已记入 DF-007 的 live 样本行）。
