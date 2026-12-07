@@ -18,13 +18,15 @@
 | 1 | oracle | 治理面 | ⚠ **不可用**（`Variant unavailable for kimi-code/k3.1-pro: max`） | 宿主进程加载的是**会话启动时**的配置；`k3.1-pro` 在 provider 定义里没有 `variants` ⇒ 报错。按纪律**不换模型重试** ⇒ 走内置自检清单（§2）。**根因已定位且用户已修**（工作树移除 `variant: max`；重启后生效） |
 | 2 | critic | arch + build | **APPROVE_WITH_CONDITIONS** / `mergeable: yes` / `scope_exceeded: false` | **0 BLOCKER**；**S1**（`:869` 漏「判定不变」限定 + 缺「含 commit 段」限定）、**S2**（A/B 提交级原子性不可行）**均已处置**；N1–N3 记录不修 |
 | 3 | critic | arch + build | **APPROVE_WITH_CONDITIONS** / `mergeable: yes` / `scope_exceeded: true` | **0 BLOCKER**；4 条 SHOULD_FIX：前 3 条（`Context` 列 / `†` / 同文档反证句）**本批已修**，第 4 条（`fallback_models` 死配置）**登记不修**；4 条 NIT 记录 |
-| — | 复审 | — | **不需要** | 两轮均无 BLOCKER ⇒ 按「只有 BLOCKER 触发返工与复审」不另开轮 |
+| 4 | oracle | 治理面 | **BLOCK**（BC1 / BC2） | oracle 恢复可用后补审：① oracle 的 `1,048,576†` 无来源（`kimi-code` 不在 models.dev ⇒ 未声明 `limit` 时兜底 200,000）② critic 应为 `1,000,000†`（目录值）。处置见 §4.3 |
+| — | 复审 | — | **不需要** | 两轮 critic 均无 BLOCKER；oracle 的 BLOCK 已按 §4.3 逐条处置（同类 finding 不重复开轮） |
 
 ### 1.1 oracle 缺席的处置（降级路径）
 
-- **未启用 oracle 审查（原因：model-unavailable）—— 已用内置自检清单代替**（§2）。
-- 两轮 critic 覆盖了**决策一致性**（与 ADR D5⑧ / D9⑪ / 模型真源）与**事实正确性**（逐行核对 12 个 agent 的模型与 Context）。
-- **未重试、未换模型**。
+- 首轮（会话内配置仍带 `variant: max`）**未启用 oracle 审查（原因：model-unavailable）—— 已用内置自检清单代替**（§2）。
+- 恢复后（用户移除 variant）**实跑了一次治理面补审**：`BLOCK`（BC1 / BC2 两条事实错）⇒ 逐条处置见 §4.3。
+- 两轮 critic 覆盖了**决策一致性**与**事实正确性**；oracle 补审判定了 `Context` 列的**来源真伪**。
+- **未重试、未换模型**（首轮失败是持续态）。
 
 ---
 
@@ -79,9 +81,9 @@
 
 | 位置 | 改前 | 改后 | 依据 |
 |---|---|---|---|
-| `MAD:54` / `ORCH:24` oracle | `kimi-code/kimi-for-coding`（`variant: max`） | `kimi-code/k3.1-pro`，Context **`1,048,576†`** | 配置真源（`opencode.jsonc` symlink；`:707`）；该模型**未声明 `limit`** ⇒ `†` |
+| `MAD:54` / `ORCH:24` oracle | `kimi-code/kimi-for-coding`（`variant: max`） | `kimi-code/k3.1-pro`，Context **`1,048,576`**（无 `†`） | 配置真源（`opencode.jsonc` symlink；`:707`）；`k3.1-pro` 在**自建 provider** `kimi-code` 下 ⇒ 目录无条目，必须在配置声明 `limit`（已补 `limit.context: 1048576` + `capabilities`，值同目录的 `kimi-code-plan-*`） |
 | `MAD:55` / `ORCH:22` metis | `kimi-code/kimi-for-coding`（1,048,576） | `opencode-go/deepseek-v4.1-flash`，Context **`524,288`** | 配置 `limit.context = 524288`（同表 general / plan-worker 同值） |
-| `MAD:57` / `ORCH:27` critic | `kimi-code/kimi-for-coding`（1,048,576） | `minimax-cn/MiniMax-M4`，Context **`1,048,576†`** | `minimax-cn.models` 只有 M3 / M3.1-Flash ⇒ 未声明 limit ⇒ `†` |
+| `MAD:57` / `ORCH:27` critic | `kimi-code/kimi-for-coding`（1,048,576） | `minimax-cn/MiniMax-M4`，Context **`1,000,000†`** | 配置的 `models` 映射**不删目录条目**（add or override）⇒ 取 models.dev 的 `MiniMax-M4.limit.context = 1,000,000` |
 | `MAD:177` critic 动机句 | 「`kimi-code/kimi-for-coding`（…1M 上下文…）」 | 「`minimax-cn/MiniMax-M4`（…配置未声明 `limit` ⇒ 见 `†` 口径…）」 | 消除同文档反证（critic 第 3 轮 S1） |
 | `ORCH:1` | 最后更新 2026-12-05 | 2026-12-07 | 本批确实改了该文档 |
 
@@ -111,12 +113,27 @@
 |---|---|---|---|
 | S1 | SHOULD_FIX | `MAD:177` critic 动机句仍写 `kimi-for-coding`，与 `:57` 的 M4 矛盾 | ✅ 已修 |
 | S2 | SHOULD_FIX | `MAD:55` metis Context `1,048,576` 与 deepseek `limit.context=524288` 矛盾 | ✅ 已修（实测配置值确认） |
-| S3 | SHOULD_FIX | `MAD:54` oracle / `:57` critic 的 Context 缺 `†` | ✅ 已修（实测：k3.1-pro 只有 `name`；minimax-cn 无 M4） |
+| S3 | SHOULD_FIX | `MAD:54` oracle / `:57` critic 的 Context 缺 `†` | ⚠ **首版处置错误**：给 oracle 加 `†` 不成立（自建 provider 无目录值，运行时兜底 200,000）；critic 的数值也抄错。**已按 oracle 补审（§4.3）改为**：oracle 去 `†`（配置补 `limit`）、critic 改 `1,000,000†` |
 | S4 | SHOULD_FIX | 配置里的 `fallback_models`（oracle / critic）零读者，与 `model-fallback.json` 不一致 | **登记不修**（既有缺陷，HEAD 即如此；属「降级链真源」另案） |
 | N1 | NIT | `docs/model-fallback-usage.md` 示例链过时 | 登记（文中已标「以 `model-fallback.json` 为准」） |
 | N2 | NIT | ADR `:161` 仍断言「整串前缀匹配」 | 登记（在册 v2.99 ③ / v2.103 ③） |
 | N3 | NIT | `ORCH` 的「最后更新」未随本批更新 | ✅ 已修（2026-12-07） |
 | N4 | NIT | `proving` 无时效判据（本批再叠加一个同类态） | 登记（若 commit #2 拖延，另案加陈旧度可见性） |
+
+### 4.3 第 4 轮（oracle 恢复后 · 治理面补审：BLOCK ⇒ 逐条处置）
+
+| # | finding | 处置 |
+|---|---|---|
+| **BC1** | oracle 的 `1,048,576†` **无来源**：`kimi-code` 是自建 provider（models.dev 目录只有 `kimi-code-plan-cn/global`），其 `k3.1-pro` 未声明 `limit` ⇒ 运行时按未知名模型兜底 **200,000**（官方 Models 文档原文） | ✅ **修源头**：`opencode.jsonc.opencode-go` 的 `kimi-code.models["k3.1-pro"]` 补 `limit.context: 1048576` + `capabilities`（目录同型值）；文档 oracle 行写 `1,048,576`（去 `†`） |
+| **BC2** | critic 的 `1,048,576†` 数值错：`models.dev` 的 `MiniMax-M4.limit.context = 1,000,000`（配置的 `models` 映射是 add-or-override，不删目录条目） | ✅ 改 `1,000,000†`；动机句理由改为「配置未定义该模型 ⇒ 取目录值」 |
+| S-a | `†` 口径缺前提（默认 provider id 必有目录条目） | ✅ `MAD §2.1` 补：`†` **仅当 provider id 在目录内**；自建 provider 无目录值 ⇒ 兜底 200,000 ⇒ 须配置声明 `limit` 或表中直写 200,000 |
+| S-b | `fallback_models` 不只是「零读者」——**opencode config schema 无此字段**（`opencode.ai/config.json` 全文无 `fallback`；`AgentConfig` 无该键且 `additionalProperties: false`） | 登记为「**可安全删除**」（比「零读者」更硬）；另立项清理 + 加「agent 块不得含 schema 外键」守卫（见 §6.1） |
+| S-c | critic 的 `temperature: 0.1` 与 `M4` 目录值 `temperature: false` 可能冲突 | **实跑已证伪风险**：本轮 critic（M4 + temperature 0.1）正常返回完整 4 段式 ⇒ 运行时不报 400（是否被剥离未逐层核，记作观察项） |
+| NIT-a | `†` 在本文件复用了两种含义（上下文来源 vs 权限表脚注） | 登记；下次动权限表时换 `‡`，本批不改 |
+| NIT-b | `docs/model-fallback-usage.md` 示例链过时 | 登记（文中已标「以 `model-fallback.json` 为准」） |
+| NIT-c | ADR `:161` 仍以断言形式写「整串前缀匹配」 | 登记（在册 v2.99 ③ / v2.103 ③） |
+
+**流程闭环（oracle 给的三条判据）**：① 逐条应答 → **本节**；② BC1/BC2 由**用户批准的 builder 代写** follow-up 提交落地 → **本批 commit #3**；③ 本记录的「oracle 不可用」口径改为「首轮不可用 + 恢复后实跑 BLOCK→已处置」→ **§1 / §1.1 已改**。
 
 ---
 
@@ -134,7 +151,7 @@
 
 ## 6. 遗留
 
-1. **`fallback_models` 死配置**（oracle / critic，`opencode.jsonc.opencode-go:708-711` / `:1103-1106`）：`lib/ plugins/ tests/ scripts/` 零读者，真实降级链只读 `model-fallback.json` ⇒ 两份不一致；本批不动，登记待清理。
+1. **`fallback_models` 死配置**（oracle / critic，`opencode.jsonc.opencode-go:708-711` / `:1103-1106`）：**opencode config schema 里没有这个字段**（`AgentConfig` 无该键且 `additionalProperties: false`），真实降级链只读 `model-fallback.json` ⇒ 可**安全删除**；另立项 `model-fallback-single-source`（删除 + 「agent 块不得含 schema 外键」守卫）。
 2. **`docs/model-fallback-usage.md`** 示例链仍含 `kimi-for-coding`（非真源，文中已声明）。
 3. **ADR `:161`** 仍以断言形式写「整串前缀匹配」（在册）。
 4. **长选项缩写 / `--patch` 交互式暂存**：既有 fail-open，另立项。
