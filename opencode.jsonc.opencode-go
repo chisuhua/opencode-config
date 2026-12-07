@@ -704,7 +704,11 @@
       "prompt": "{file:./prompts/librarian.md}"
     },
     "oracle": {
-      "model": "kimi-code/kimi-for-coding",
+      "model": "kimi-code/k3.1-pro",
+      "fallback_models": [
+        "opencode-go/deepseek-v4.1-flash",
+        "minimax-cn/MiniMax-M4"
+      ],
       "variant": "max",
       "mode": "subagent",
       "hidden": false,
@@ -848,7 +852,7 @@
       "prompt": "{file:./prompts/oracle.md}"
     },
     "metis": {
-      "model": "kimi-code/kimi-for-coding",
+      "model": "opencode-go/deepseek-v4.1-flash",
       "temperature": 0.3,
       "mode": "subagent",
       "hidden": false,
@@ -1096,7 +1100,11 @@
       "prompt": "{file:./prompts/general.md}"
     },
     "critic": {
-      "model": "kimi-code/kimi-for-coding",
+      "model": "minimax-cn/MiniMax-M4",
+      "fallback_models": [
+        "opencode-go/deepseek-v4.1-flash",
+        "minimax-cn/MiniMax-M4"
+      ],
       "temperature": 0.1,
       "mode": "subagent",
       "hidden": false,
@@ -1623,6 +1631,9 @@
         "apiKey": "{env:KIMI_API_KEY}"
       },
       "models": {
+        "k3.1-pro": {
+          "name": "k3.1-pro"
+        },
         "kimi-for-coding": {
           "name": "kimi-for-coding",
           "limit": { "context": 1048576 },

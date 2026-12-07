@@ -5,7 +5,7 @@
   "session": {
     "sidebar": "hide",
     "scrollbar": false,
-    "thinking": "show",
+    "thinking": "hide",
     "permissions": "autoaccept",
     "markdown": "rendered",
     "verbosity": "medium"

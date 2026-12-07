@@ -160,6 +160,10 @@
     ],
     "oracle": [
       {
+        "providerID": "opencode-go",
+        "id": "deepseek-v4.1-flash"
+      },
+      {
         "providerID": "minimax-cn",
         "id": "MiniMax-M4"
       },
@@ -168,8 +172,8 @@
         "id": "glm-5.3-flash"
       },
       {
-        "providerID": "opencode",
-        "id": "deepseek-v4.1-flash-free"
+        "providerID": "minimax-cn",
+        "id": "MiniMax-M3.1-Flash"
       },
       {
         "providerID": "kimi-code",
@@ -178,12 +182,12 @@
     ],
     "metis": [
       {
-        "providerID": "minimax-cn",
-        "id": "MiniMax-M4"
+        "providerID": "opencode-go",
+        "id": "deepseek-v4.1-flash"
       },
       {
-        "providerID": "opencode",
-        "id": "deepseek-v4.1-flash-free"
+        "providerID": "minimax-cn",
+        "id": "MiniMax-M3.1-Flash"
       },
       {
         "providerID": "kimi-code",
@@ -192,8 +196,12 @@
     ],
     "critic": [
       {
+        "providerID": "opencode-go",
+        "id": "deepseek-v4.1-flash"
+      },
+      {
         "providerID": "minimax-cn",
-        "id": "MiniMax-M4"
+        "id": "MiniMax-M3.1-Flash"
       },
       {
         "providerID": "opencode",
