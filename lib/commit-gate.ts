@@ -53,14 +53,18 @@ const GIT_VALUE_OPTIONS = new Set([
   "-C",
 ])
 
-/** `git commit` 自己**带值**的选项（跳过它们的值 ⇒ 免得把消息文本当成位置 pathspec）。 */
+/**
+ * `git commit` 自己**带值**的**长**选项（跳过它们的值 ⇒ 免得把消息文本当成位置 pathspec）。
+ *
+ * ⚠ **只收「必带值」的长选项**：`--untracked-files` / `--gpg-sign` 是**可选值**（值只认 `=` 形态）
+ *   ⇒ **不吃**下一个 argv（实测：`git commit --untracked-files no` ⇒ git 报 `pathspec 'no' did not match`
+ *   ⇒ git 同样把 `no` 当路径）⇒ **有意不在此集合** ⇒ 补进来会让那条真 pathspec 被吞掉 ⇒ **漏拒**。
+ */
 const COMMIT_VALUE_OPTIONS = new Set([
-  "-m",
   "--message",
-  "-F",
   "--file",
-  "-C",
   "--reuse-message",
+  "--reedit-message",
   "--author",
   "--date",
   "--cleanup",
@@ -69,6 +73,47 @@ const COMMIT_VALUE_OPTIONS = new Set([
   "--squash",
   "--trailer",
 ])
+
+/**
+ * `git commit` 的**带值短选项**（**必带值**：值可紧贴 `-mfoo` / `-m foo` 两种形态）。
+ *
+ * ⚠ **必须按 git 的真实解析走**（层 2 实测 2026-12-07，git ≥ 2.30）：
+ *   短选项簇**从左到右**扫；**遇到带值选项即止** —— 它**后面的字符就是它的值**（不是别的选项）：
+ *   `-ma` ⇒ message=`a`（**不是** `--all`；实测：只提交暂存区）；`-am x` ⇒ `--all` + message=`x`（实测：并入未暂存改动）。
+ *   ⇒ 值里的 `a` / `o` / `i` 是**数据** ⇒ **不得**当闭口标志扫（DF-009 误拒的根因）。
+ */
+const COMMIT_VALUE_SHORT = new Set(["m", "F", "c", "C", "t"])
+
+/**
+ * `git commit` 的**可选值短选项**（`-u[mode]` / `-S[keyid]`）：值**只认紧贴**形态。
+ *
+ * ⚠ **不吃下一个 token**（实测：`git commit -u no` ⇒ git 自己报 `pathspec 'no' did not match`
+ *   ⇒ git 同样把 `no` 当路径 ⇒ 门禁口径与 git 一致）。
+ */
+const COMMIT_OPTIONAL_VALUE_SHORT = new Set(["u", "S"])
+
+/**
+ * `git commit` 的**可选值长选项**（值只认 `=` 形态 ⇒ **不吃**下一个 argv）。
+ *
+ * ⚠ **显式登记**（与短选项侧的 `COMMIT_OPTIONAL_VALUE_SHORT` 对称）—— 目的**不是**用它判定，
+ *   而是**让「有意不吃下一个 argv」这件事在代码里可见** ⇒ 未来维护者不会把它们
+ *   顺手补进 `COMMIT_VALUE_OPTIONS`（那会让真 pathspec 被吞掉 ⇒ **漏拒**）。
+ */
+const COMMIT_OPTIONAL_VALUE_LONG = new Set(["--untracked-files", "--gpg-sign"])
+
+/**
+ * 「必带值」与「可选值」两个集合**必须不相交**（否则同一个选项会同时「吃下一个 argv」与「不吃」
+ * ⇒ 口径自相矛盾 ⇒ 真 pathspec 可能被吞掉 ⇒ **漏拒**）。
+ * ⚠ **模块加载时断言** ⇒ 未来有人把可选值选项补进 `COMMIT_VALUE_OPTIONS` ⇒ **立即炸**（而非静默漏拒）。
+ */
+for (const name of COMMIT_OPTIONAL_VALUE_LONG) {
+  if (COMMIT_VALUE_OPTIONS.has(name)) {
+    throw new Error(
+      `commit-gate: 可选值长选项 ${name} 不得同时出现在 COMMIT_VALUE_OPTIONS` +
+        `（否则会吃掉下一个 argv ⇒ 吞掉真 pathspec ⇒ 漏拒）`,
+    )
+  }
+}
 
 /** `git commit` 的**短选项簇**里必须闭口的字母（`-am` / `-ao` 这类组合写法也要抓到）。 */
 const COMMIT_CLOSED_SHORT = new Set(["a", "o", "i"])
@@ -712,16 +757,32 @@ export function checkCommitForm(tokens: Token[], subIndex: number): string | und
         return `提交形态 \`${name}\` ⇒ 实际提交内容集 ≠ 暂存区`
       }
       if (COMMIT_VALUE_OPTIONS.has(name) && !v.includes("=")) i += 1 // 跳过选项值
+      // ⚠ **可选值长选项**（`--untracked-files` / `--gpg-sign`）：值只认 `=` 形态 ⇒ **不吃**下一个 argv
+      //   （下一个 token 在 git 侧是 pathspec）⇒ 这里**显式登记**而非靠「不在集合里」达成，
+      //   避免未来维护者顺手把它们补进 `COMMIT_VALUE_OPTIONS` ⇒ 吞掉真 pathspec ⇒ 漏拒。
+      //   值缺省时**不跳过**任何 token ⇒ 下一个 argv 落到下面的「非选项 token ⇒ 位置 pathspec」分支。
       continue
     }
     if (v.startsWith("-") && v.length > 1) {
-      // 短选项簇：`-a` / `-o` / `-i` / `-am` / `-ao` 都必须抓到
-      for (const ch of v.slice(1)) {
+      // 短选项簇：**按 git 的真实解析**（从左到右，遇带值选项即止）—— 详见 `COMMIT_VALUE_SHORT`。
+      // ⚠ **不能逐字符盲扫**（DF-009）：值里的 `a` / `o` / `i` 是**数据**（`-m"add option"` 的消息文本），
+      //   当成标志 ⇒ 误拒合法提交且报错点名一个**根本不存在的形态** ⇒ agent 无从修正。
+      const letters = v.slice(1)
+      for (let k = 0; k < letters.length; k++) {
+        const ch = letters[k]!
         if (COMMIT_CLOSED_SHORT.has(ch)) {
           return `提交形态 \`-${ch}\`（含簇写法 \`${v}\`）⇒ 实际提交内容集 ≠ 暂存区`
         }
+        if (COMMIT_VALUE_SHORT.has(ch)) {
+          // **必带值**：簇内有余字符 ⇒ 值已附着（`-mfoo`）；簇已到尾 ⇒ 值取**下一个 argv**（`-m foo`）
+          if (k === letters.length - 1) i += 1
+          break // 其余字符是它的**值**，不是别的标志
+        }
+        if (COMMIT_OPTIONAL_VALUE_SHORT.has(ch)) {
+          // **可选值且只认紧贴**（`-uno` / `-Skey`）⇒ **不吃**下一个 argv（git 同款口径）
+          break
+        }
       }
-      if (COMMIT_VALUE_OPTIONS.has(v)) i += 1 // 跳过选项值（如 `-m`）
       continue
     }
     // 非选项 token ⇒ 位置 pathspec

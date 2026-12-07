@@ -351,6 +351,101 @@ describe("D5⑦ 提交形态闭口（实际内容集 ≠ 暂存区 ⇒ 拒）", 
   }
 })
 
+describe("D5⑦ 短选项簇：带值短选项的**附件值不算标志**（DF-009 误拒修正）", () => {
+  // ⚠ 判据来源 = **层 2 实测**（2026-12-07，真 git）：短选项簇**从左到右**解析，
+  //   **遇带值选项即止** —— 其后字符是**该选项的值**（数据），不是别的标志：
+  //   `-ma` ⇒ message=`a`（**不是** `--all`；实测只提交暂存区）；`-am x` ⇒ `--all` + message=`x`（实测并入未暂存改动）。
+  const allows = [
+    'git commit -m"fix: one"', // 值里含 i
+    'git commit -m"add option to parser"', // 值里含 a / o
+    "git commit -mshort", // 值里含 o
+    "git commit -mam", // 值里含 a / m
+    "git commit -ma", // ⇒ message=`a`（**不是** --all）
+    "git commit -mo", // ⇒ message=`o`
+    "git commit -mi", // ⇒ message=`i`
+    "git commit -uall", // `-u` 可选值（附着）
+    "git commit -uno", // ⇒ mode=`no`
+    "git commit -u", // `-u` 无值
+    "git commit -Sdummykey", // `-S` 可选值（附着）
+    "git commit -S", // `-S` 无值
+    "git commit -qm init", // 簇尾是带值选项 ⇒ 值取下一个 token
+    "git commit -c HEAD", // `-c` = --reedit-message
+    "git commit -cHEAD",
+    "git commit -t tmpl.txt", // `-t` = --template
+    "git commit -F msg.txt", // `-F` = --file
+    "git commit -C HEAD", // `-C` = --reuse-message
+    "git commit -CHEAD",
+    "git commit --reedit-message HEAD",
+    "git commit --reuse-message HEAD",
+    "git commit -m=x",
+  ]
+  for (const cmd of allows) {
+    test(`放行（带值选项的附件值不是标志）：${cmd}`, () => {
+      const r = detectCommitInvocation(cmd)
+      expect(r.isCommit, `应识别为 commit：${cmd}`).toBe(true)
+      expect(r.block, `被误拒（DF-009）：${cmd}`).toBeUndefined()
+    })
+  }
+
+  // ⚠ **不放宽**：真闭口形态必须继续拒（真簇 `-am` / `-ao` 里 `a`/`o` **在带值选项之前** ⇒ 仍是标志）
+  const stillBlocked = [
+    "git commit -am x", // 实测：`-a` 生效（并入未暂存改动）⇒ 真闭口
+    "git commit -ao", // `-a` + `-o` ⇒ git 自己报互斥
+    "git commit -a -m x",
+    "git commit -a",
+    "git commit -o src/a.ts",
+    "git commit -i src/a.ts",
+    "git commit --all",
+    "git commit --only src/a.ts",
+    "git commit --include src/a.ts",
+    "git commit -m x --all",
+    "git commit src/a.ts",
+    "git commit -- src/a.ts",
+  ]
+  for (const cmd of stillBlocked) {
+    test(`仍拒（真闭口形态）：${cmd}`, () => {
+      const r = detectCommitInvocation(cmd)
+      expect(r.isCommit, `应识别为 commit：${cmd}`).toBe(true)
+      expect(r.block, `漏拒：${cmd}`).toBeTruthy()
+    })
+  }
+
+  // ⚠ **「不该吃却吃」的漏拒方向防线**（oracle 审稿要求）：放宽方向的唯一护栏 ——
+  //   若有人给「可选值」分支误加 `i += 1`，或让带值选项吃掉下一个 argv，
+  //   下列三条会**静默漏拒**（真闭口被放行）⇒ 必须有用例变红。
+  const leakGuards = [
+    // `-u` / `-S` 是**可选值**（只认紧贴）⇒ **不吃**下一个 argv ⇒ `no` / `HEAD` 是位置 pathspec ⇒ 拒
+    "git commit -u no",
+    "git commit -S HEAD",
+    // `-c` 是**必带值** ⇒ 吃下一个 argv（`HEAD`）⇒ 但**后面**的 `-a` 仍必须抓到 ⇒ 拒
+    "git commit -c HEAD -a",
+  ]
+  for (const cmd of leakGuards) {
+    test(`漏拒防线（可选值不吃下一个 argv / 吃值后仍要抓后面的闭口）：${cmd}`, () => {
+      const r = detectCommitInvocation(cmd)
+      expect(r.isCommit, `应识别为 commit：${cmd}`).toBe(true)
+      expect(r.block, `漏拒：${cmd}`).toBeTruthy()
+    })
+  }
+
+  // ⚠ **承重前提钉住**（critic S3）：必带值选项**无条件**吃下一个 argv —— **即使它以 `-` 开头**。
+  //   层 2 实测（真 git）：`git commit -m --all` ⇒ message=`--all`、`--all` **不生效**（只提交暂存区）；
+  //   `-m -a` 同 ⇒ 门禁放行是**与 git 一致**的（不是漏拒）。
+  //   ⚠ 若将来有人改成「既吃下一个 argv、又不把它从扫描里排除」⇒ `--all` 会被漏拒 ⇒ 这三条会变红。
+  const attachedValueWins = [
+    "git commit -m --all",
+    "git commit -m -a",
+    "git commit -m --only",
+  ]
+  for (const cmd of attachedValueWins) {
+    test(`放行（必带值无条件吃下一个 argv，即使它以 - 开头）：${cmd}`, () => {
+      const r = detectCommitInvocation(cmd)
+      expect(r.isCommit, `应识别为 commit：${cmd}`).toBe(true)
+      expect(r.block, `被误拒（值以 - 开头时 git 同样把它当值）：${cmd}`).toBeUndefined()
+    })
+  }
+})
+
 describe("D5⑧ commit 必须单独成段（任一段是 commit ⇒ 拒）", () => {
   const compounds = [
     "git add -A && git commit -m 'x'",
