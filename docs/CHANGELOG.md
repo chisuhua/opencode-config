@@ -10,6 +10,16 @@
 
 ---
 
+> **v2.105 提示层调用形态措辞 + 模型表对齐配置真源（2026-12-07）**：
+> **起因**：① `prompts/build.md` §输出 D5⑧ 的归因句仍在断言**已登记过期**的前提（「shell 权限整串前缀匹配 ⇒ 其余任意段搭便车」，v2.99 ③ 实测为**按段判定**），且把「`cd 别的仓`」列为搭便车例（归因错位：真因是**判定对象错位**）；「拆成两次调用是唯一出路」对**换仓**情形不准确（换 `workdir` 后是一条命令）⇒ agent 被引向错误的修正方向、反复重试。② 用户提交 `f9cd766` 更换 oracle / metis / critic 的模型后，两份 tracked 文档的模型表未同步 ⇒ `config-guards` 红 ⇒ `bun test tests/` 红 ⇒ commit-gate D2① 拒绝本仓**任何** commit。③ 其中 oracle 配 `kimi-code/k3.1-pro` + `variant: max`，而该模型在 provider 定义里**没有 `variants`** ⇒ oracle 运行时必失败。
+> **改动**：① `prompts/build.md` §输出 的 3 行：删掉过期前提，换成 ADR D5⑧ 的**两类拒因**（权限档位面 / 判定对象错位面）+「这两类只解释**为什么**；**判定不变** —— 仍是『含 commit 段、去空段后段数 > 1 ⇒ 拒』」+「枚举不穷尽」；补「要换目录就换 `workdir`」；「拆成两次调用是唯一出路」→「一次调用一条命令是唯一出路（换目录用 `workdir`）」。**判定语义逐字不变**（规则句未动），守卫锚点全部保留。② 两份文档模型表 6 行对齐配置真源（oracle `kimi-code/k3.1-pro`、metis `opencode-go/deepseek-v4.1-flash`、critic `minimax-cn/MiniMax-M4`），并按 §2.1 的 `Context` 口径修正：metis `524,288`（deepseek 的 `limit.context`）、oracle / critic 加 `†`（前者未声明 limit、后者不在 `minimax-cn` 的 models 清单里）；同步 critic 卡片的「模型选择动机」句。③ 回滚清单 `edit #5` 的 `find` 同步为新文本（1722 字符，工作树命中恰好 1 次），按 ADR D5 撤 `last_drill`、`commit-gate` 条目转 `proving` ⇒ commit #1 → 隔离副本 drill → 回填并转回 `active`（commit #2）。
+> **不改**：ADR 决策（D5⑧ 判定标准与被拒形态清单）、`lib/**` / `plugins/**`、守卫断言、`docs/model-fallback-usage.md`（见残留）。
+> **验证**：`bun test tests/` **1572 pass / 1 skip / 0 fail**；`bash scripts/check-upstream-anchors.sh` **31/31**；`tests/rollback-manifests.test.ts` **48/48**；`tests/config-guards.test.ts` **163/163**。
+> **审稿**：oracle **不可用**（宿主加载的是会话启动时的配置，仍带 `variant: max`；工作树已由用户移除，需重启生效）⇒ 按降级纪律走内置自检清单（arch 四类 BLOCKER + 六类 SHOULD_FIX + 6 问，逐条落盘 `.rddf/reviews/build-md-workdir-prompt-review.md`）；critic（arch + build）**APPROVE_WITH_CONDITIONS / mergeable: yes / 无 BLOCKER**（`scope_exceeded: true`）⇒ 3 条 SHOULD_FIX（`Context` 列 / `†` / 同文档反证句）**本批已修**，其余登记为残留。⚠ 文档模型表属**治理面**，按纪律应由 architect 写盘；本批在用户明确要求「合并提交」且未切角色时由 builder 做**最小事实同步**，已登记流程偏差。
+> **已知残留**：① `docs/model-fallback-usage.md` 的示例链仍写 `kimi-code/kimi-for-coding`（文中已标「以 `model-fallback.json` 为准」）；② 配置里的 `fallback_models`（oracle / critic 两处）在 `lib/` `plugins/` `tests/` `scripts/` **零读者**（插件只读 `model-fallback.json`）⇒ 死配置且与真源链不一致，本批不动、登记待清理；③ ADR `:161` 仍以断言形式写「整串前缀匹配」（在册 v2.99 ③ / v2.103 ③）；④ 长选项缩写 / `--patch` 交互式暂存的既有 fail-open（另立项）。
+
+---
+
 > **v2.104 commit-gate：带值短选项的**附件值**不再当闭口标志（DF-009 误拒修正）（2026-12-07）**：
 > **起因**：`lib/commit-gate.ts::checkCommitForm` 的短选项簇扫描是**逐字符盲扫**（`for (const ch of v.slice(1))`）⇒ 把**带值短选项的值**（消息文本等**数据**）当成闭口标志。实测：`git commit -m"add option to parser"`（含 `a`/`o`/`i` 三个字母）被拒并点名 `-a`；`-m"fix: one"` 被点名 `-i`；`-mshort` 被点名 `-o` ⇒ **报错指向一个根本不存在的形态** ⇒ agent 无从修正（与 v2.102 修的「不可行动」同源）。本会话实施 DF-009 时**自伤命中**（`-m"补记…"` 漏空格 ⇒ 被拒）。DF-009 记录见 `rdd-workflow-e2e` 仓 `.rddf/roadmap/defect-findings-2026-12-06.md`。
 > **改动**（**只改短选项簇的解析口径，判定矩阵的其余部分与 `detail` 取值逐字不动**）：① 簇扫描改为**按 git 的真实解析**：**从左到右**、**遇带值选项即止** —— 其后字符是该选项的**值**（数据）⇒ 不当标志；② 新增两个集合：`COMMIT_VALUE_SHORT`（**必带值**：`m` / `F` / `c` / `C` / `t`，簇尾时**吃下一个 argv**）与 `COMMIT_OPTIONAL_VALUE_SHORT`（**可选值且只认紧贴**：`u` / `S`，**不吃**下一个 argv）；③ `COMMIT_VALUE_OPTIONS` 去掉短选项条目（`-m` / `-F` / `-C` —— 短选项不再走长选项分支）并**新增** `--reedit-message`（`-c` 的长形态）。

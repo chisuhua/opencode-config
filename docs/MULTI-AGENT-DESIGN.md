@@ -51,10 +51,10 @@
 | **plan** | primary | 设计者+只读规划 | `minimax-cn/MiniMax-M3.1-Flash` | —（未设） | 1,000,000 |
 | **explore** | subagent | 本地代码搜索 | `commandcode/stealth/glyph-cluster:free` | 0.1 | 256,000† |
 | **librarian** | subagent | 外部文档/依赖调研 | `opencode/hy4-flash-free` | 0.1 | 1,048,576† |
-| **oracle** | subagent | 架构咨询 | `kimi-code/kimi-for-coding`（`variant: max`） | —（未设） | 1,048,576 |
-| **metis** | subagent | 计划前差距分析 | `kimi-code/kimi-for-coding` | 0.3 | 1,048,576 |
+| **oracle** | subagent | 架构咨询 | `kimi-code/k3.1-pro` | —（未设） | 1,048,576† |
+| **metis** | subagent | 计划前差距分析 | `opencode-go/deepseek-v4.1-flash` | 0.3 | 524,288 |
 | **general** | subagent | 多面手 fallback | `opencode-go/deepseek-v4.1-flash` | 0.2 | 524,288 |
-| **critic** | subagent | 对抗式审稿 | `kimi-code/kimi-for-coding` | 0.1 | 1,048,576 |
+| **critic** | subagent | 对抗式审稿 | `minimax-cn/MiniMax-M4` | 0.1 | 1,048,576† |
 | **context-builder** | subagent | critic prompt 组装器 | `opencode/hy4-flash-free` | 0.1 | 1,048,576† |
 | **plan-worker** | subagent | plan 侧离线协作子会话（只推进自己 node 的 TODO/RESULT） | `opencode-go/deepseek-v4.1-flash` | 0.2 | 524,288 |
 | **front** | primary | 用户交互内核 / 委托出口 | `minimax-cn/MiniMax-M3.1-Flash` | 0.1 | 1,000,000 |
@@ -174,7 +174,7 @@ openspec/changes/*/proposal.md
 #### `critic` —— 架构与决策审稿 ⭐v1.2 新增 / v1.5 收窄
 - **核心 prompt**：`prompts/critic.md`（强制 4 段式输出 + `mergeable` / `scope_exceeded` 信号）
 - **职责**：审**架构方向与关键决策**——与 ADR 是否一致、决策是否有据、有没有会让 change 目标场景失败的设计缺陷。不审执行细节（文档计数、格式、测试边角、护栏绕过面）
-- **模型选择动机**：`kimi-code/kimi-for-coding`（长 diff 扫描 + 全仓文件读取，1M 上下文优先于单价；历史选型轨迹见 CHANGELOG）
+- **模型选择动机**：`minimax-cn/MiniMax-M4`（长 diff 扫描 + 全仓文件读取；配置未声明 `limit` ⇒ 见 §2.1 的 `†` 口径；历史选型轨迹见 CHANGELOG）
 - **权限**：**最严格 read-only**
   - `edit / webfetch / websearch / task / question` 全部 deny
   - MCP：**10 个只读图谱工具 allow**（`search_graph` / `get_code_snippet` / `trace_path` / `get_architecture` / `get_graph_schema` / `query_graph` / `search_code` / `detect_changes` / `list_projects` / `index_status`），4 个写工具 deny（§4.4.2）
