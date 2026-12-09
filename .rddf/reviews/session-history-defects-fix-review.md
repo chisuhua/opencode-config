@@ -32,7 +32,7 @@
 
 ### B3 治理留痕与预算投影未收口（中）
 
-- 处置：① 新增本记录 + `docs/CHANGELOG.md` v2.106（含用户直令授权出处、builder 写治理面的偏差、链差异、探针）；② `tests/config-guards.test.ts` 的旧预算注释（6s/20s）更新为 12s/45s，并同步回滚清单 `role-class-write-set` edits[113] 的 `find`；③ `bun scripts/rollback-drill.ts .rddf/rollback/role-class-write-set.json --dry-run` ⇒ **DRY-RUN OK**（完整 drill 在提交后执行）。
+- 处置：① 新增本记录 + `docs/CHANGELOG.md` v2.106（含用户直令授权出处、builder 写治理面的偏差、链差异、探针）；② `tests/config-guards.test.ts` 的旧预算注释（6s/20s）更新为 12s/45s，并同步回滚清单 `role-class-write-set` edits[113] 的 `find`；③ `bun scripts/rollback-drill.ts .rddf/rollback/role-class-write-set.json --dry-run` ⇒ **DRY-RUN OK**；④ 完整 drill 首轮暴露**清单既有漂移**（`verifierWriteSetBlock` / `VERIFIER_ALLOW_ROOTS` 的退役后测试未清理）⇒ 补 4 条 edit 后重跑 ⇒ **PASS（基线 `a354fdb`）**；`last_drill` 与 registry 状态已回填（`proving → active`）。
 
 ## 三、oracle 建议的其余处置
 
