@@ -10,6 +10,15 @@
 
 ---
 
+> **v2.106 会话历史缺陷修复批（2026-12-09）**：
+> **起因**：最近 3 天全机会话 / 日志审计确认 6 类缺陷：A1 文档模型表未同步（`config-guards` 红 ⇒ commit-gate 拒绝本仓提交）、A2 `model-fallback.json` 含 4 个 catalog 不存在的 commandcode 死 id（16 处）、A3 `VariantUnavailableError` 归为 client-error / `k3.1-pro` 未声明 variants、A4 commit-gate 误拒 `git --version` 一类只读命令、A5 契约注入文案无条件写「会被拒绝」而实际 warn、A6 真仓 git 守卫预算 6s/20s 在负载尖峰下假红。用户明确要求「切相应的角色进行修复」⇒ 本批由 **builder** 实施；**治理面文档由 builder 写盘属流程偏差，授权出处 = 用户直令（2026-12-09 本会话）**，如实留痕。
+> **改动**：① `lib/commit-gate.ts`：子命令解析为 `null` 时区分「**有参数但只含全局选项**」（`git --version` / `git --exec-path`）⇒ 不是 commit；**裸 `git` / 有子命令候选却不可解析（引号，D9⑯）仍 fail-closed**。同步 ADR D5⑥/V6 与 `tests/commit-gate.test.ts`。② `model-fallback.json`：删除 4 个死 id（16 处）；**另含用户在途改动**（critic 链 / metis 首候选，2026-12-09 17:18，非本批产物，已单独归因 + 多轮工具探针）。③ `lib/model-fallback-core.ts`：新增 variant 不可用分类（**仅请求期**；解析期仍接不住，见 §6.1）；`opencode.jsonc.opencode-go` 补 `k3.1-pro` variants。④ `lib/subagent-contract-core.ts`：注入文案按 mode 给真实强度（warn 只改处置、**契约要求不变**），并兼容旧 marker。⑤ 真仓 git 预算 6s/20s → 12s/45s（同步元守卫 / `docs/test-authoring.md` / 回滚清单 `role-class-write-set` edits[113] 的 `find`）。⑥ `.rddf/commit-gate.json` `timeout_ms` 600000 → 900000（全量实测：正常 87s，高负载 569s）。
+> **验证**：`bun test tests/` **1592 pass / 1 skip / 0 fail**（87.38s）；目标 5 文件 **461 pass**；多轮工具探针：`commandcode/minimax/minimax-m3.1-flash` / `commandcode/deepseek/deepseek-v4.1-flash` / `kimi-code/k3.1-pro#max` 均完成 glob + grep 工具调用并返回「可用」。
+> **审稿**：oracle（治理面）第 1 轮 **BLOCK**（3 条：A3 分类在解析期不可达 / 链 hunk 未归因 / 留痕与预算投影未收口）⇒ 逐条处置后第 2 轮复审 **PASS**；critic（arch + build）**APPROVE_WITH_CONDITIONS / mergeable: yes / 无 BLOCKER**（S1/S2/S5/S7 + N1/N2 已处置；S3/S4/S6 记入遗留）。记录 = `.rddf/reviews/session-history-defects-fix-review.md`。
+> **已知边界（入账）**：`VariantUnavailableError` / `ModelUnavailableError` 在**模型解析阶段**抛出，早于 retry 钩子 ⇒ 插件接不住；死 id / 未声明 variant 仍属配置侧硬失败。shell function / PATH wrapper 换掉 `git` 执行体属 D5 既有盲区。
+
+---
+
 > **v2.105 提示层调用形态措辞 + 模型表对齐配置真源（2026-12-07）**：
 > **起因**：① `prompts/build.md` §输出 D5⑧ 的归因句仍在断言**已登记过期**的前提（「shell 权限整串前缀匹配 ⇒ 其余任意段搭便车」，v2.99 ③ 实测为**按段判定**），且把「`cd 别的仓`」列为搭便车例（归因错位：真因是**判定对象错位**）；「拆成两次调用是唯一出路」对**换仓**情形不准确（换 `workdir` 后是一条命令）⇒ agent 被引向错误的修正方向、反复重试。② 用户提交 `f9cd766` 更换 oracle / metis / critic 的模型后，两份 tracked 文档的模型表未同步 ⇒ `config-guards` 红 ⇒ `bun test tests/` 红 ⇒ commit-gate D2① 拒绝本仓**任何** commit。③ 其中 oracle 配 `kimi-code/k3.1-pro` + `variant: max`，而该模型在 provider 定义里**没有 `variants`** ⇒ oracle 运行时必失败。
 > **改动**：① `prompts/build.md` §输出 的 3 行：删掉过期前提，换成 ADR D5⑧ 的**两类拒因**（权限档位面 / 判定对象错位面）+「这两类只解释**为什么**；**判定不变** —— 仍是『含 commit 段、去空段后段数 > 1 ⇒ 拒』」+「枚举不穷尽」；补「要换目录就换 `workdir`」；「拆成两次调用是唯一出路」→「一次调用一条命令是唯一出路（换目录用 `workdir`）」。**判定语义逐字不变**（规则句未动），守卫锚点全部保留。② 两份文档模型表 6 行对齐配置真源（oracle `kimi-code/k3.1-pro`、metis `opencode-go/deepseek-v4.1-flash`、critic `minimax-cn/MiniMax-M4`），并按 §2.1 的 `Context` 口径修正：metis `524,288`（deepseek 的 `limit.context`）、oracle / critic 加 `†`（前者未声明 limit、后者不在 `minimax-cn` 的 models 清单里）；同步 critic 卡片的「模型选择动机」句。③ 回滚清单 `edit #5` 的 `find` 同步为新文本（1722 字符，工作树命中恰好 1 次），按 ADR D5 撤 `last_drill`、`commit-gate` 条目转 `proving` ⇒ commit #1 → 隔离副本 drill → 回填并转回 `active`（commit #2）。

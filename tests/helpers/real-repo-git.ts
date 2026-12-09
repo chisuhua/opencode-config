@@ -12,17 +12,19 @@ import { execFileSync } from "node:child_process"
 import path from "node:path"
 
 /**
- * 用例级预算：守卫的 `{ timeout }` 取它。
- * ≈ 负载尾部观测上界（~5.1s）的 4 倍 ⇒ **慢执行不判红**，~20s 才红只可能是真挂死。
+ * 用例级预算：守卫的 `{ timeout }` 取它（45s）。
+ * 依据：per-call 12s × 3 次 = 36s < 45s；2026-12-09 负载尖峰实测单次 6039ms、全量 569s
+ * ⇒ **旧 6s per-call 已被 6039ms 越过**（旧失败面含 per-call 超时，不只是用例超时）。
+ * 45s 是给负载尖峰的余量 —— **不是「挂死判据」**（per-call 12s 超时同样会红）。
  */
-export const REAL_REPO_GIT_TEST_TIMEOUT_MS = 20_000
+export const REAL_REPO_GIT_TEST_TIMEOUT_MS = 45_000
 
 /**
- * 每次 git 调用预算。
- * 算式：**3 次 × 6s = 18s < 20s**（留 2s 余量）。这是**单次上限、不是总预算** ⇒ **禁重试**
+ * 每次 git 调用预算（12s）。
+ * 算式：**3 次 × 12s = 36s < 45s**（留 9s 余量）。这是**单次上限、不是总预算** ⇒ **禁重试**
  * （重试会放大占用，且把「一次慢」放大成「必然超用例」）。
  */
-export const REAL_REPO_GIT_CALL_TIMEOUT_MS = 6_000
+export const REAL_REPO_GIT_CALL_TIMEOUT_MS = 12_000
 
 /**
  * 仓根。按**测试文件位置**取 ⇒ **worktree 感知**（在 worktree 里跑测试就取 worktree 根）。

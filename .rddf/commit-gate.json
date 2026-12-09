@@ -3,5 +3,5 @@
     ["bun", "test", "tests/"],
     ["bash", "scripts/check-upstream-anchors.sh"]
   ],
-  "timeout_ms": 600000
+  "timeout_ms": 900000
 }

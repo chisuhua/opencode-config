@@ -10,7 +10,7 @@
  * ⚠ **D5 的命令识别口径**（窄口径，避免误伤）：
  *   ① 引号感知分词；② 跳过 `VAR=val` 前缀；③ 定位 `git` **命令词**（basename 必须是 `git`）；
  *   ④ 跳过全局选项（`-` 前缀 token）与**已知带值选项**的值（分离值与等号形态都要覆盖）；
- *   ⑤ 子命令**精确等于** `commit`；⑥ 解析不出 / 歧义 ⇒ **拒绝**（fail-closed，不静默放行）；
+ *   ⑤ 子命令**精确等于** `commit`；⑥ **有子命令候选却**解析不出 / 歧义 ⇒ **拒绝**（fail-closed，不静默放行）；
  *   ⑦ **提交形态闭口**：`-a` / `--all` / `--only` / `-o` / `--include` / `-i` / `--pathspec-from-file`
  *      / **位置 pathspec**（`git commit <path>` / `git commit -- <path>`）⇒ **拒**
  *      （这些形态的**实际提交内容集 ≠ 暂存区** ⇒ 门禁不可判定）；
@@ -38,7 +38,12 @@ export interface CommitInvocation {
   isCommit: boolean
   /** 需要**拒绝**时的原因（不可判定 / 闭口命中）；未命中则 undefined */
   block?: string
-  /** 判定依据（调试 / 错误文案） */
+  /**
+   * 判定依据（调试 / 错误文案）。**两套语义**：
+   * - `subcommand=<name>`：子命令名（用于「不是 commit」的解释）；
+   * - 类目值：`no-subcommand` / `unparsable` / `relocated` / `wrapper` / `interpreter` / `compound` / `background` 等。
+   *   消费方：tests / doctor（无 switch 穷举 ⇒ 新增类目安全）。
+   */
   detail?: string
 }
 
@@ -737,6 +742,26 @@ export function parseGitSubcommand(tokens: Token[], start: number): string | nul
 }
 
 /**
+ * `git` 之后是否还有**非选项 token**（跳过 `-` 开头的选项及其已知带值项）。
+ *
+ * 用途：区分「根本没有子命令」（`git --version` / `git --exec-path`）与
+ * 「有子命令但不可解析」（引号包住，D9⑯）—— 前者不是 commit，后者才走 fail-closed。
+ * 判定口径与 {@link parseGitSubcommandIndex} 的跳过逻辑逐字对齐。
+ */
+function hasNonOptionTokenAfter(tokens: Token[], start: number): boolean {
+  let i = start
+  while (i < tokens.length) {
+    const t = tokens[i]!
+    if (!t.value.startsWith("-")) return true
+    const eq = t.value.indexOf("=")
+    const name = eq >= 0 ? t.value.slice(0, eq) : t.value
+    if (GIT_VALUE_OPTIONS.has(name) && eq < 0) i += 1 // 跳过分离值
+    i += 1
+  }
+  return false
+}
+
+/**
  * `git commit` 的**提交形态**闭口检查（ADR D5⑦）。
  * @returns 命中闭口时的原因；未命中 ⇒ undefined
  */
@@ -916,7 +941,9 @@ function compoundBlock(
 /**
  * 判定一条 shell 命令是不是一次 **commit 调用**（ADR D5）。
  *
- * ⚠ **fail-closed**：解析不出子命令（但确实出现了 `git` 命令词）⇒ `block`（拒绝），不静默放行。
+ * ⚠ **fail-closed**：**有子命令候选却**解析不出（引号包住等）⇒ `block`（拒绝），不静默放行；
+ *   **有参数但只含全局选项**（`git --version` 一类）⇒ 不是 commit；**裸 `git` 保持 fail-closed**
+ *   （最小改动；shell function / PATH wrapper 属 ADR D9 既有盲区）。
  */
 export function detectCommitInvocation(command: string): CommitInvocation {
   if (typeof command !== "string" || command.trim() === "") {
@@ -1060,7 +1087,16 @@ function commitInSegment(tokens: Token[]): CommitInvocation {
   }
   const subIndex = parseGitSubcommandIndex(tokens, i + 1)
   if (subIndex === null) {
-    // ⑥ 解析不出子命令 ⇒ fail-closed（不得默认「不是 commit」而放行）
+    // ⚠ 两种 null 要分开：**有参数且全是全局选项**（`git --version` / `git --exec-path` /
+    //   `git -c k=v --version`）⇒ 在本门禁的 argv 语义内不会产生提交 ⇒ **不是 commit**
+    //   （2026-12-09 实测：这些只读命令曾被判成 commit 并拒）。**裸 `git`（无参数）保持
+    //   fail-closed**（既有行为，改动最小）；**有**非选项 token 但不可解析（引号包住的子命令，
+    //   D9⑯）⇒ 仍 fail-closed（不得默认「不是 commit」而放行）。
+    //   ⚠ 边界：shell function / PATH wrapper（如 `git() { command git commit … }`）属 ADR D9
+    //   既有盲区，不在本判定面内 —— 所以不写「不可能产生提交」这种绝对表述。
+    if (tokens.length > i + 1 && !hasNonOptionTokenAfter(tokens, i + 1)) {
+      return { isCommit: false, detail: "no-subcommand" }
+    }
     return {
       isCommit: true,
       block: "commit-gate: 无法解析 `git` 的子命令 ⇒ 拒绝（fail-closed，判定不可判定）",

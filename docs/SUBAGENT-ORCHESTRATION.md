@@ -24,7 +24,7 @@
 | `context-builder` | subagent | `opencode/hy4-flash-free` | **critic prompt 机械搬运工**（见「metis 与 context-builder」一节） | `prompts/context-builder.md` |
 | `plan-worker` | subagent | `opencode-go/deepseek-v4.1-flash` | plan 侧离线协作（只推进自己 node 的 TODO/RESULT，不派生） | `prompts/plan-worker.md` |
 | `oracle` | subagent | `kimi-code/k3.1-pro` | 顾问 + 对抗式审查（会怎么坏） | `prompts/oracle.md` |
-| `critic` | subagent | `minimax-cn/MiniMax-M4` | 第二审（与既有 ADR / 契约的冲突） | `prompts/critic.md` |
+| `critic` | subagent | `minimax-cn/MiniMax-M3.1-Flash` | 第二审（与既有 ADR / 契约的冲突） | `prompts/critic.md` |
 | `title` | primary(hidden) | `opencode/deepseek-v4.1-flash-free` | 会话标题生成 | — |
 
 **模型选型原则**（配置真源 = `opencode.jsonc`；降级链见 `docs/model-fallback-usage.md`）：轻量链路（检索 / 机械搬运 —— explore / librarian / context-builder / title）用免费档（explore 用 `commandcode`，librarian / context-builder / title 用 `opencode` 免费档；均为滚动额度窗，用光时由降级链接住）；审查链路（oracle / critic）用推理档。`hidden` 只保留给 `title`（不出现在用户手选列表）；**`context-builder` 的 `hidden` 已移除** —— 隐藏会把它从父模型的「Available subagents」清单里过滤掉（`packages/core/src/tool/plugin/subagent.ts` 按 `!agent.hidden` 过滤），可见性直接决定采纳率。

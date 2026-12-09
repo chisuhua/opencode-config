@@ -402,16 +402,26 @@ export function describeContract(rule: ContractRule): string {
       `- 复审轮可豁免小节要求（关键词需出现在开头 ${window} 字符内${inherit ? "；继承上一轮时本轮需引用上一轮" : ""}）`,
     )
   }
-  parts.push(`- 不满足时工具调用会被拒绝并返回缺失项；请按缺失项补齐后重发，不要原样重试。`)
-  return ["## Input contract（违反者调用会被拒绝）", ...parts].join("\n")
+  // ⚠ 文案**不内嵌当前档位**（长驻进程里 mode 可切换，而幂等靠 marker ⇒ 内嵌档位会与真实值不一致）。
+  //   只讲「处置由配置决定」+「契约要求不变」：warn 记录、enforce 拒绝（2026-12-09 oracle / critic）。
+  parts.push(
+    `- 不满足时的处置由配置档位决定（warn：记录 + 审计，只改变违例处置、**不改变契约要求**；enforce：拒绝并返回缺失项）；仍必须按缺失项补齐。`,
+  )
+  return ["## Input contract（子代理输入契约）", ...parts].join("\n")
 }
 
 /** 注入文本的幂等标记（避免同一请求重复追加） */
-export const CONTRACT_MARKER = "## Input contract（违反者调用会被拒绝）"
+export const CONTRACT_MARKER = "## Input contract（子代理输入契约）"
 
-/** 判断某段描述是否已包含契约注入（幂等检查） */
+/**
+ * 旧版标记（2026-12-09 之前注入的是「违反者调用会被拒绝」）。
+ * 热加载同一 tool 对象时，旧文本可能已存在 ⇒ 仍识别为「已注入」，避免过渡性重复注入。
+ */
+export const LEGACY_CONTRACT_MARKER = "## Input contract（违反者调用会被拒绝）"
+
+/** 判断某段描述是否已包含契约注入（幂等检查；兼容旧 marker） */
 export function hasContractMarker(description: string): boolean {
-  return description.includes(CONTRACT_MARKER)
+  return description.includes(CONTRACT_MARKER) || description.includes(LEGACY_CONTRACT_MARKER)
 }
 
 /**

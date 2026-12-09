@@ -187,6 +187,25 @@ describe("D9⑯ 引号包住的子命令 ⇒ fail-closed 误拒（已知误拒�
   }
 })
 
+describe("只有全局选项、没有子命令候选的 git ⇒ 不是 commit（2026-12-09 误拒修正）", () => {
+  // `git --version` / `--exec-path` 一类只读命令曾被 fail-closed 判成 commit 并拒绝；
+  // 它们**有参数但没有任何非选项 token** ⇒ 在本门禁的 argv 语义内不产生提交 ⇒ 必须放行。
+  // 裸 `git`（无参数）仍按 D5⑥ fail-closed；引号子命令（上面 D9⑯）仍 fail-closed。
+  for (const cmd of [
+    "git --version",
+    "git --exec-path",
+    "git -c foo=bar --version",
+    "git --no-pager --version",
+    "cd /x && git --version; echo hi",
+  ]) {
+    test(`不是 commit：${cmd}`, () => {
+      const r = detectCommitInvocation(cmd)
+      expect(r.isCommit).toBe(false)
+      expect(r.block).toBeUndefined()
+    })
+  }
+})
+
 describe("D5⑪ 解释器闭口（把 git 交给另一个解释器 ⇒ 拒）", () => {
   const interpreters = [
     'bash -c "git commit -m x"',
@@ -518,8 +537,8 @@ describe("D5⑧ commit 必须单独成段（任一段是 commit ⇒ 拒）", () 
   })
 })
 
-describe("D5⑥ fail-closed 兜底（解析不出子命令 ⇒ 拒，不静默放行）", () => {
-  test("只有 `git` 没有子命令 ⇒ 拒", () => {
+describe("D5⑥ fail-closed 兜底（裸 git / 子命令候选不可解析 ⇒ 拒；只带全局选项 ⇒ 不是 commit）", () => {
+  test("只有 `git` 没有子命令 ⇒ 拒（既有行为，最小改动）", () => {
     const r = detectCommitInvocation("git")
     expect(r.isCommit).toBe(true)
     expect(r.block).toContain("无法解析")

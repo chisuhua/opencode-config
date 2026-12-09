@@ -1095,7 +1095,7 @@
       "prompt": "{file:./prompts/general.md}"
     },
     "critic": {
-      "model": "minimax-cn/MiniMax-M4",
+      "model": "minimax-cn/MiniMax-M3.1-Flash",
       "temperature": 0.1,
       "mode": "subagent",
       "hidden": false,
@@ -1625,7 +1625,13 @@
         "k3.1-pro": {
           "name": "k3.1-pro",
           "limit": { "context": 1048576 },
-          "capabilities": {"tools":true,"temperature":false,"reasoning":{"supported":true}}
+          "capabilities": {"tools":true,"temperature":false,"reasoning":{"supported":true}},
+          "variants": [
+            { "id": "none", "body": { "reasoning_effort": "off" } },
+            { "id": "low", "body": { "reasoning_effort": "low" } },
+            { "id": "high", "body": { "reasoning_effort": "high" } },
+            { "id": "max", "body": { "reasoning_effort": "max" } }
+          ]
         },
         "kimi-for-coding": {
           "name": "kimi-for-coding",

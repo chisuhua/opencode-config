@@ -3464,7 +3464,8 @@ describe("能力面写集对齐（class-write-scope-alignment 投影守卫）", 
       //   pathspec 全历史 + 1× `git log -1 -S<锚点> --format=%H` + 1× `git merge-base --is-ancestor`）⇒
       //   常态 0.2–0.3s，但负载尾部实测 5.0–5.1s，会越过 bun 默认的 5000ms 每用例超时 ⇒ **假红**
       //   （且文案读起来像「父篇滞后」的真问题 ⇒ 把排查引向 ADR 提交顺序，而不是机器负载）。
-      //   显式超时取负载尾部上界的 ≈4 倍（20s）：慢不再判红，**超时 ≠ 父篇滞后**，~20s 才红只可能是真挂死。
+      //   显式超时取 helper 的用例级常量（45s；3×12s<45s），给负载尖峰留余量；**超时 ≠ 父篇滞后**。
+      //   （2026-12-09 实测：机器有负载时单次 `git log -S` 曾到 6039ms。）
       // 真实仓访问只经 `tests/helpers/real-repo-git.ts` 的两个 InRepo 包装（预算与错误语义在那边）
       //
       // ⚠ **父篇侧定位 = 决策锚点，不是父篇文件**（2026-11-23 精化）：文件级定位分不清
@@ -3480,7 +3481,7 @@ describe("能力面写集对齐（class-write-scope-alignment 投影守卫）", 
       // is-ancestor 退出码 0 ⇒ 父篇 commit 是代码 commit 的祖先或同一 commit（父篇滞后 ⇒ 退出码 1 ⇒ 红）
       expect(isAncestorInRepo(parentSha, codeSha)).toBe(true)
     },
-    // 用例级预算取 helper 的唯一常量：3 次 × 6s = 18s < 20s（见 `tests/helpers/real-repo-git.ts` 注释）
+    // 用例级预算取 helper 的唯一常量：3 次 × 12s = 36s < 45s（见 `tests/helpers/real-repo-git.ts` 注释）
     { timeout: REAL_REPO_GIT_TEST_TIMEOUT_MS },
   )
 

@@ -56,24 +56,8 @@
         "id": "flint-40b-free"
       },
       {
-        "providerID": "commandcode",
-        "id": "reflection/beam-contributor:free"
-      },
-      {
-        "providerID": "commandcode",
-        "id": "stealth/tinsel-alpha:free"
-      },
-      {
-        "providerID": "commandcode",
-        "id": "recursive/flint-v1.1:free"
-      },
-      {
         "providerID": "minimax-cn",
         "id": "MiniMax-M3.1-Flash"
-      },
-      {
-        "providerID": "commandcode",
-        "id": "tencent/hy4-flash"
       }
     ],
     "librarian": [
@@ -94,24 +78,8 @@
         "id": "flint-40b-free"
       },
       {
-        "providerID": "commandcode",
-        "id": "reflection/beam-contributor:free"
-      },
-      {
-        "providerID": "commandcode",
-        "id": "stealth/tinsel-alpha:free"
-      },
-      {
-        "providerID": "commandcode",
-        "id": "recursive/flint-v1.1:free"
-      },
-      {
         "providerID": "minimax-cn",
         "id": "MiniMax-M3.1-Flash"
-      },
-      {
-        "providerID": "commandcode",
-        "id": "tencent/hy4-flash"
       }
     ],
     "title": [
@@ -132,26 +100,10 @@
         "id": "flint-40b-free"
       },
       {
-        "providerID": "commandcode",
-        "id": "reflection/beam-contributor:free"
-      },
-      {
-        "providerID": "commandcode",
-        "id": "stealth/tinsel-alpha:free"
-      },
-      {
-        "providerID": "commandcode",
-        "id": "recursive/flint-v1.1:free"
-      },
-      {
         "providerID": "minimax-cn",
         "id": "MiniMax-M3.1-Flash"
-      },
-      {
-        "providerID": "commandcode",
-        "id": "tencent/hy4-flash"
       }
-     ],
+    ],
     "context-builder": [
       {
         "providerID": "commandcode",
@@ -170,24 +122,8 @@
         "id": "flint-40b-free"
       },
       {
-        "providerID": "commandcode",
-        "id": "reflection/beam-contributor:free"
-      },
-      {
-        "providerID": "commandcode",
-        "id": "stealth/tinsel-alpha:free"
-      },
-      {
-        "providerID": "commandcode",
-        "id": "recursive/flint-v1.1:free"
-      },
-      {
         "providerID": "minimax-cn",
         "id": "MiniMax-M3.1-Flash"
-      },
-      {
-        "providerID": "commandcode",
-        "id": "tencent/hy4-flash"
       }
     ],
     "oracle": [
@@ -214,6 +150,10 @@
     ],
     "metis": [
       {
+        "providerID": "commandcode",
+        "id": "deepseek/deepseek-v4.1-flash"
+      },
+      {
         "providerID": "opencode-go",
         "id": "deepseek-v4.1-flash"
       },
@@ -228,12 +168,8 @@
     ],
     "critic": [
       {
-        "providerID": "opencode-go",
-        "id": "deepseek-v4.1-flash"
-      },
-      {
-        "providerID": "minimax-cn",
-        "id": "MiniMax-M3.1-Flash"
+        "providerID": "commandcode",
+        "id": "minimax/minimax-m3.1-flash"
       },
       {
         "providerID": "opencode",

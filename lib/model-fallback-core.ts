@@ -201,6 +201,19 @@ const SUBSCRIPTION_PATTERN =
 /** 明确的模型级信号：只在文案直接点名"模型"时才命中，泛化的 forbidden/unauthorized 不算。 */
 const MODEL_UNAVAILABLE_PATTERN =
   /(model[ _-]?(not[ _-]?(found|available|supported|enabled|exist)|does not exist|unavailable)|no such model|unknown[ _-]?model|invalid[ _-]?model|unsupported[ _-]?model|model_not_found|model[ _-]?disabled)/i
+/**
+ * 变体不可用：宿主报 `VariantUnavailableError: Variant unavailable for <provider>/<model>: <variant>`。
+ * 文案里没有 "model unavailable"（中间隔着 `Variant`）⇒ 上面的 MODEL_UNAVAILABLE_PATTERN 不命中 ⇒
+ * 会被归成 client-error、不触发降级。
+ *
+ * ⚠ **作用域（2026-12-09 oracle 指出）**：本分类只在 `session.retry` 钩子收到的错误上生效。
+ *   `VariantUnavailableError` 若在**模型解析阶段**抛出（`SessionContext.load`，早于 retry 钩子）
+ *   ⇒ 这里**接不住**（与 `ModelUnavailableError` 同）。该情形的正确修法在配置侧：不要给未声明
+ *   `variants` 的模型 pin 变体（见 `docs/model-fallback-usage.md` §6.1）。保留本模式用于
+ *   **请求期** provider 返回的 variant 错误。
+ */
+const VARIANT_UNAVAILABLE_PATTERN =
+  /(variant[ _-]?(not[ _-]?(found|available|supported|enabled|exist)|does not exist|unavailable)|no such variant|unknown[ _-]?variant|invalid[ _-]?variant|unsupported[ _-]?variant)/i
 const RATE_LIMIT_PATTERN = /(rate[ _-]?limit|too many requests|quota exceeded|并发.{0,4}限|限流)/i
 const TRANSIENT_PATTERN =
   /(network|timeout|timed out|econn|socket|fetch failed|connection (reset|refused)|overloaded|service unavailable|internal server|bad gateway|gateway timeout)/i
@@ -222,6 +235,7 @@ export function classifyError(error: RetryError): ErrorClass {
   if (CONTEXT_LIMIT_PATTERN.test(text)) return "client-error"
   if (SUBSCRIPTION_PATTERN.test(text)) return "model-unavailable"
   if (MODEL_UNAVAILABLE_PATTERN.test(text)) return "model-unavailable"
+  if (VARIANT_UNAVAILABLE_PATTERN.test(text)) return "model-unavailable"
   if (RATE_LIMIT_PATTERN.test(text)) return "rate-limited"
 
   const status = error.status

@@ -68,6 +68,15 @@ describe("classifyError", () => {
     expect(classifyError(err({ status: 400, message: "invalid model id" }))).toBe("model-unavailable")
   })
 
+  test("VariantUnavailable 也是 model-unavailable（换不带变体的候选）", () => {
+    expect(
+      classifyError(
+        err({ type: "SessionRunnerModel.VariantUnavailableError", message: "Variant unavailable for kimi-code/k3.1-pro: max" }),
+      ),
+    ).toBe("model-unavailable")
+    expect(classifyError(err({ message: "variant not supported: high" }))).toBe("model-unavailable")
+  })
+
   test("上下文超长 / 参数错误 / 内容策略 都是 client-error（不降级）", () => {
     expect(classifyError(err({ status: 400, message: "context length exceeded" }))).toBe("client-error")
     expect(classifyError(err({ status: 422, message: "invalid tool schema" }))).toBe("client-error")

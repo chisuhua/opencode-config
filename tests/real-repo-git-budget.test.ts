@@ -296,10 +296,10 @@ describe("真实仓 git 预算守卫（元守卫）", () => {
 
   test("AC2：两层预算常量 + 每次调用都带 per-call 超时 + 禁重试（结构）", () => {
     const src = readFileSync(path.join(TESTS_DIR, "helpers", "real-repo-git.ts"), "utf8")
-    expect(src).toContain("REAL_REPO_GIT_TEST_TIMEOUT_MS = 20_000")
-    expect(src).toContain("REAL_REPO_GIT_CALL_TIMEOUT_MS = 6_000")
+    expect(src).toContain("REAL_REPO_GIT_TEST_TIMEOUT_MS = 45_000")
+    expect(src).toContain("REAL_REPO_GIT_CALL_TIMEOUT_MS = 12_000")
     // 算式必须写在注释里（预算的推导可复核，不是魔数）
-    expect(src).toContain("3 次 × 6s = 18s < 20s")
+    expect(src).toContain("3 次 × 12s = 36s < 45s")
     // 两次 git 调用都必须带 per-call 预算（漏一处 ⇒ 该调用无上限）
     expect((src.match(/timeout: REAL_REPO_GIT_CALL_TIMEOUT_MS/g) ?? []).length).toBe(3)
     // 禁重试：helper 里不得出现循环（重试会放大占用，把「一次慢」放大成「必然超用例」）

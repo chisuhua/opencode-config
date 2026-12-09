@@ -358,6 +358,20 @@ describe("L3：契约注入（幂等）", () => {
     expect(text).toContain(`开头 ${EXEMPT_KEYWORD_WINDOW_CHARS} 字符`)
     expect(text).toContain("继承上一轮时本轮需引用上一轮")
   })
+
+  test("describeContract 写清契约要求不随档位改变", () => {
+    const text = describeContract(CRITIC)
+    expect(text).toContain("只改变违例处置")
+    expect(text).toContain("不改变契约要求")
+    expect(text).toContain("enforce：拒绝")
+    // 不内嵌当前档位（长驻进程 mode 可切换，文案会与真实值不一致）
+    expect(text).not.toContain("当前为 warn")
+  })
+
+  test("旧 marker 仍被识别为已注入（热加载兼容）", () => {
+    const tool: { description?: string } = { description: "x\n\n## Input contract（违反者调用会被拒绝）" }
+    expect(applyContextInjection(tool, {})).toBe(false)
+  })
 })
 
 describe("L1 / L2 门：warn 只记录、enforce 才拦", () => {
