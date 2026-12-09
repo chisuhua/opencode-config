@@ -644,6 +644,26 @@
       "path": ".rddf/config/workspace.json",
       "find": "  \"checks\": [\n    {\n      \"id\": \"verifier-owns-parity\",\n      \"consumer\": \"opencode-config\",\n      \"producer\": \"rdd-workflow\",\n      \"consumer_cmd\": [\n        \"bun\",\n        \"-e\",\n        \"import {verifierWriteSetBlock} from \\\"./lib/delegate-core.ts\\\"; console.log(verifierWriteSetBlock())\"\n      ],\n      \"consumer_filter\": \"^owns:\",\n      \"producer_cmd\": [\n        \"python3\",\n        \"-B\",\n        \"-c\",\n        \"from _lib.verifier.state_paths import SKILL_OWNS_PATHS; print('owns: ' + ', '.join(SKILL_OWNS_PATHS))\"\n      ],\n      \"producer_filter\": \"^owns:\"\n    }\n  ]\n}",
       "replace": "  \"checks\": []\n}"
+    },
+    {
+      "path": "tests/config-guards.test.ts",
+      "find": "  const { ROLE_WRITE_POLICY } = await import(\"../lib/role-policy.ts\")\n  const { VERIFIER_ALLOW_ROOTS } = await import(\"../lib/delegate-core.ts\")\n",
+      "replace": "  const { ROLE_WRITE_POLICY } = await import(\"../lib/role-policy.ts\")\n"
+    },
+    {
+      "path": "tests/config-guards.test.ts",
+      "find": "  test(\"AC13③：ROLE_WRITE_POLICY.verifier.allow 与 VERIFIER_ALLOW_ROOTS 逐元素相等（两个真源各自演化会漂移）\", () => {\n    expect([...ROLE_WRITE_POLICY.verifier.allow].sort()).toEqual([...VERIFIER_ALLOW_ROOTS].sort())\n  })\n\n",
+      "replace": ""
+    },
+    {
+      "path": "tests/delegate-core.test.ts",
+      "find": "const { renderWriteSetBlock, verifierWriteSetBlock } = await import(\"../lib/delegate-core.ts\")\n",
+      "replace": "const { renderWriteSetBlock } = await import(\"../lib/delegate-core.ts\")\n"
+    },
+    {
+      "path": "tests/delegate-core.test.ts",
+      "find": "  test(\"既有 verifierWriteSetBlock() 输出逐字不变\", () => {\n    const block = verifierWriteSetBlock()\n    expect(block).toContain(\"<!-- role-class-write-set:verifier\")\n    expect(block).toContain(\"allow: .rddf/reviews, .rddf/state/verifier\")\n    expect(block).toContain(\"owns: .rddf/state/verifier/<name>.json\")\n    // ⚠ 新块不得取代旧块（两者是不同维度：主会话角色 vs 被派发后端）\n    expect(block).not.toContain(\"role-write-set:\")\n  })\n",
+      "replace": ""
     }
   ],
   "drill_env": {
