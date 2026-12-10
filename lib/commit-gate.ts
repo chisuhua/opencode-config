@@ -710,14 +710,15 @@ export function isGitCommandWord(token: Token): boolean {
 }
 
 /**
- * 从 `git` 之后解析**子命令**。
- * @returns 子命令名；解析不出 ⇒ `null`（⇒ 调用方 fail-closed）
+ * 跳过 `git` 之后的全局选项（含 `--opt value` 的分离值），返回**第一个非选项 token** 的下标。
+ * 没有非选项 token ⇒ 返回 **≥ `tokens.length`**（末尾带值选项的分离值会让下标越过末尾，
+ * 例如 `git --exec-path`：长度 2、返回 3）⇒ 调用方只能判 `< tokens.length`，**不得写成 `===`**。
+ *
+ * ⚠ **单一实现**：`parseGitSubcommandIndex`（commit / push 两侧解析子命令）与
+ *   `hasNonOptionTokenAfter`（区分「没子命令」与「有子命令但不可解析」）曾各写一份同样的
+ *   跳过循环 ⇒ 改一处漏一处（S3）。现在两处都走这里。
  */
-export function parseGitSubcommandIndex(
-  tokens: Token[],
-  start: number,
-  allowQuotedSub = false,
-): number | null {
+function skipGitOptions(tokens: Token[], start: number): number {
   let i = start
   while (i < tokens.length) {
     const t = tokens[i]!
@@ -728,6 +729,19 @@ export function parseGitSubcommandIndex(
     if (GIT_VALUE_OPTIONS.has(name) && eq < 0) i += 1 // 跳过分离值
     i += 1
   }
+  return i
+}
+
+/**
+ * 从 `git` 之后解析**子命令**。
+ * @returns 子命令名；解析不出 ⇒ `null`（⇒ 调用方 fail-closed）
+ */
+export function parseGitSubcommandIndex(
+  tokens: Token[],
+  start: number,
+  allowQuotedSub = false,
+): number | null {
+  const i = skipGitOptions(tokens, start)
   const sub = tokens[i]
   if (!sub) return null
   // ⚠ 默认**拒绝**引号包住的子命令（`git "commit"` ⇒ fail-closed 误拒，登记于 ADR D9 的残余面）；
@@ -746,19 +760,10 @@ export function parseGitSubcommand(tokens: Token[], start: number): string | nul
  *
  * 用途：区分「根本没有子命令」（`git --version` / `git --exec-path`）与
  * 「有子命令但不可解析」（引号包住，D9⑯）—— 前者不是 commit，后者才走 fail-closed。
- * 判定口径与 {@link parseGitSubcommandIndex} 的跳过逻辑逐字对齐。
+ * ⚠ 跳过逻辑与 {@link parseGitSubcommandIndex} **共用** {@link skipGitOptions}（S3）。
  */
 function hasNonOptionTokenAfter(tokens: Token[], start: number): boolean {
-  let i = start
-  while (i < tokens.length) {
-    const t = tokens[i]!
-    if (!t.value.startsWith("-")) return true
-    const eq = t.value.indexOf("=")
-    const name = eq >= 0 ? t.value.slice(0, eq) : t.value
-    if (GIT_VALUE_OPTIONS.has(name) && eq < 0) i += 1 // 跳过分离值
-    i += 1
-  }
-  return false
+  return skipGitOptions(tokens, start) < tokens.length
 }
 
 /**
