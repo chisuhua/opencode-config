@@ -11,6 +11,7 @@
 | `bun test tests/` | **1643 pass / 1 skip / 0 fail**（91.27s，exit 0） |
 | `bun tests/{config-guards,model-config-schema,rollback-registry}` | **197 pass / 0 fail** |
 | `bash scripts/check-upstream-anchors.sh` | `RESULT: OK（31/31 个语义锚点全部命中）` |
+| 退役演练（`bun scripts/rollback-drill.ts .rddf/rollback/model-fallback.json`） | 首次 3 fail（含本批引入的 `refs_digest` 断言）→ 修后只剩 2 条既有治理面缺口（见 §五·3） |
 | 判别力演练 | 清单缺一条 ⇒ 4 用例红；配置加未核验 id ⇒ 3 用例红；**已在清单里的 id 挪进另一条链 ⇒ 4 用例红（SF1 封洞）**；`--refresh` 自愈 ⇒ 50 pass |
 | `bun scripts/model-catalog-check.ts --mode live` | exit 0（判定引用数 57 = 链候选 40 + agent 主模型 13 + 内置链 4；live catalog 358 条） |
 | `bun scripts/model-catalog-check.ts --mode verified` | exit 0（当前引用均被清单覆盖） |
@@ -69,8 +70,9 @@
 2. **清单是「当前引用集」的派生副本**（`--refresh` **整份覆盖写** ⇒ 已不被引用的 id 会被清掉，**不会**单调膨胀）；
    真正无法自愈的是另一条：**上游下架后清单不会自己更新**（快照的本质）⇒ 需周期跑 `--mode live`。
    ⇒ 已由 critic SF1 补上**引用集摘要**（`refs_digest`）：引用集一变 ⇒ 清单失效 ⇒ 强制 refresh。
-3. **`model-fallback` 机制的退役演练当前 2 fail（既有缺口，非本批引入）**：
+3. **`model-fallback` 机制的退役演练当前仍是 2 fail（既有缺口，非本批引入；本批已消除自己引入的第 3 条）**：
    - ① `tests/config-guards.test.ts` 判 `docs/SUBAGENT-ORCHESTRATION.md` 引用的 `docs/model-fallback-usage.md` 存在，而退役清单会删该文档 ⇒ 悬空引用（与 registry 已登记的 v2.96 / v2.98 同款残留）；
    - ② `tests/model-config-schema.test.ts` 硬读 `model-fallback.json`，而该测试不在退役删除清单里。
-   ⇒ ⚠ 该演练克隆的是 **HEAD**（不含本批未提交改动）⇒ 两处失败在改动前即存在；本批守卫对这两个文件按「文件不存在 ⇒ 该面不参与判定」容错 ⇒ **不新增失败**。修它需动治理面文档 + 回滚清单 + registry 状态迁移 ⇒ 属另一件事。
+   - ⚠ **本批曾引入第 3 条（已修）**：守卫的 `refs_digest` 等价性断言在退役副本（可选面被删、引用集合法变小）下会与提交的快照摘要不等 ⇒ 判红 ⇒ **堵死该机制的退役演练**。首次 drill（HEAD `c879483`）实测 **3 fail**（含 `§3b … 清单带 refs_digest …`）⇒ 已改：可选面缺失时摘要等价性断言**不适用**（退役后守卫降级为「只守 agent 主模型面」，与 `.rddf/rollback/README.md` 的登记一致），改为断言「必需面仍被清单覆盖」。修复后 drill 只剩上面 2 条既有缺口。
+   - ①② 修它需动**治理面**（`tests/config-guards.test.ts` / `docs/SUBAGENT-ORCHESTRATION.md` 都在 `governance-paths.json` 内）⇒ 归 `architect`，属另一件事。
 4. **S3 / S6**（上一批登记的另两条）：`hasNonOptionTokenAfter` 与 `parseGitSubcommandIndex` 两份实现；模型表守卫只查第一张表 + 只查模型名 ⇒ 均**不在本批范围**。

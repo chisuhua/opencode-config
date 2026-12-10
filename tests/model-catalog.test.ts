@@ -92,6 +92,21 @@ function repoRefs() {
   return { chain, agent, builtin, all: [...chain, ...agent, ...builtin] }
 }
 
+/**
+ * 两个**可选面**是否都在（`model-fallback.json` + `lib/model-fallback-core.ts`）。
+ *
+ * ⚠ 任一缺失 = `model-fallback` 正在退役回滚（`.rddf/rollback/model-fallback.json` 的
+ *   `delete[]`）⇒ 引用集**合法**变小 ⇒ `refs_digest`（按当前引用集算）必然 ≠ 提交的
+ *   快照摘要 ⇒ 摘要等价性断言**不适用**（否则本守卫会堵死该机制的退役演练）。
+ *   退役后守卫降级为「只守 agent 主模型面」（见 `.rddf/rollback/README.md`）。
+ */
+function optionalFacesPresent(): boolean {
+  return (
+    existsSync(path.join(ROOT, "model-fallback.json")) &&
+    existsSync(path.join(ROOT, "lib", "model-fallback-core.ts"))
+  )
+}
+
 // ── §1 解析 ──────────────────────────────────────────────────────────────────
 
 describe("§1 解析：模型引用形态", () => {
@@ -412,6 +427,13 @@ describe("§3b 引用集摘要：清单是「当前引用集」的派生副本 �
   test("清单带 `refs_digest` 且与当前引用集一致 ⇒ 判定放行", () => {
     const { all } = repoRefs()
     const list = readVerified(path.join(ROOT, VERIFIED_REL))
+    if (!optionalFacesPresent()) {
+      // ⚠ 退役回滚副本（model-fallback 的 delete[] 删了可选面）⇒ 引用集合法变小
+      //   ⇒ 摘要等价性断言不适用；改为断言「必需面（agent 主模型）仍被清单覆盖」。
+      expect(list!.refs_digest, "清单仍须带 refs_digest（格式约束不随退役改变）").toBeTruthy()
+      expect(findUnverified(collectAgentRefs(opencodeConf), list!)).toEqual([])
+      return
+    }
     expect(list!.refs_digest, "清单必须带 refs_digest（否则引用集变化不可判）").toBe(refsDigest(all))
   })
 
