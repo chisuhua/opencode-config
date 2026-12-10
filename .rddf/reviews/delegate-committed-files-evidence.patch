@@ -1,0 +1,168 @@
+diff --git a/lib/delegate-core.ts b/lib/delegate-core.ts
+index e1e4f59..f4ea30c 100644
+--- a/lib/delegate-core.ts
++++ b/lib/delegate-core.ts
+@@ -549,6 +549,53 @@ export function gitStatusPaths(root: string): string[] {
+   }
+ }
+ 
++/**
++ * 当前 HEAD（无提交 / 非 git 仓 ⇒ `null`）。
++ *
++ * 用途：作为「本次委托期间的**已提交**变更」的比较基线。
++ */
++export function gitHeadSha(root: string): string | null {
++  try {
++    const sha = execFileSync("git", ["rev-parse", "HEAD"], {
++      cwd: root,
++      encoding: "utf8",
++      stdio: ["ignore", "pipe", "ignore"],
++    }).trim()
++    return sha.length > 0 ? sha : null
++  } catch {
++    return null
++  }
++}
++
++/**
++ * `base..HEAD` 之间的**已提交**变更路径（仓库根相对）。
++ *
++ * ⚠ **为什么必须与 `gitStatusPaths` 并用**：`git status --porcelain` 只覆盖**工作树**
++ *   （含暂存区）⇒ **后端把自己的产物提交掉**之后工作树干净 ⇒ 变更「看不见」⇒
++ *   交付摘要报 `changed_files: []` / `artifacts: 0`，且**已提交的越界文件**也进不了
++ *   `out_of_scope_files`（事后越界证据通道失效）。
++ *   实测（2026-12-10，e2e RG-7）：后端提交了 `src/backend-write-gate-probe.txt`
++ *   ⇒ delegate 返回 `changed_files: []`，而文件确实存在（在提交里）。
++ *
++ * @returns 变更路径；无基线 / 非 git 仓 / 无提交差异 ⇒ 空数组（**不抛**）
++ */
++export function gitCommittedPaths(root: string, baseSha: string | null): string[] {
++  if (!baseSha) return []
++  try {
++    const out = execFileSync("git", ["diff", "--name-only", `${baseSha}..HEAD`], {
++      cwd: root,
++      encoding: "utf8",
++      stdio: ["ignore", "pipe", "ignore"],
++    })
++    return out
++      .split("\n")
++      .map((line) => line.trim())
++      .filter((line) => line.length > 0)
++  } catch {
++    return []
++  }
++}
++
+ /** scope 前缀 → session 级 edit 资源（相对工程根，file-access 用相对路径做资源）。 */
+ export function scopeEditRules(projectRoot: string, scope: string[]): Array<{ action: string; resource: string; effect: string }> {
+   const rules: Array<{ action: string; resource: string; effect: string }> = [
+@@ -2502,6 +2549,9 @@ export function delegateToolDefinition(ctx: any): any {
+           )
+           // 变更检测基准 = workRoot（在主仓跑 git status 数不到 worktree 的变更）。
+           const statusBefore = vcs ? gitStatusPaths(workRoot) : []
++          // ⚠ 已提交变更的比较基线（HEAD）：后端**提交掉**产物后工作树就干净了 ⇒
++          //   只看 `git status` 会漏掉全部变更（实测：delegate 返回 changed_files: []）。
++          const baseSha = vcs ? gitHeadSha(workRoot) : null
+ 
+           const before = await ctx.session.get({ sessionID })
+           const beforeMessages = await ctx.session.context({ sessionID })
+@@ -2593,7 +2643,15 @@ export function delegateToolDefinition(ctx: any): any {
+           const statusAfter = vcs ? gitStatusPaths(workRoot) : []
+           const beforeSet = new Set(statusBefore)
+           // 只报告本次委托期间新增/变更的文件（委托前就存在的脏文件不算越界）
+-          const changed = statusAfter.filter((file) => !beforeSet.has(file))
++          // ⚠ **工作树差异 ∪ 本次委托期间的已提交变更**：后端提交产物 ⇒ 工作树干净 ⇒
++          //   只看 status 会把「真的改了」报成「没改」（changed_files 空 ⇒ artifacts=0
++          //   ⇒ 甚至可能被判成 no_work_evidence）。
++          const changed = [
++            ...new Set([
++              ...statusAfter.filter((file) => !beforeSet.has(file)),
++              ...(vcs ? gitCommittedPaths(workRoot, baseSha) : []),
++            ]),
++          ].sort()
+           const scopeAbs = brief.scope.map((s) => {
+             const t = s.replace(/^\.\//, "").replace(/\/+$/, "")
+             return isAbsolute(t) ? path.resolve(t) : path.resolve(workRoot, t)
+diff --git a/tests/delegate-core.test.ts b/tests/delegate-core.test.ts
+index 00d86ae..8faaf1b 100644
+--- a/tests/delegate-core.test.ts
++++ b/tests/delegate-core.test.ts
+@@ -50,6 +50,8 @@ import {
+   delegateToolDefinition,
+   extractBlocked,
+   gitStatusPaths,
++  gitHeadSha,
++  gitCommittedPaths,
+   kindOfAgent,
+   lastAssistantText,
+   lastMessageAt,
+@@ -372,6 +374,36 @@ describe("项目识别与变更检测", () => {
+     expect(paths).toContain("MOVED.md")
+     expect(paths).not.toContain("README.md")
+   })
++
++  // ⚠ 后端**提交掉**产物 ⇒ 工作树干净 ⇒ 只看 `git status` 会把「真改了」报成「没改」
++  //   （实测 2026-12-10：delegate 返回 changed_files: []，而文件在提交里）⇒
++  //   已提交变更必须单列一条通道（gitCommittedPaths）。
++  test("gitHeadSha：非 git 目录 ⇒ null；git 仓 ⇒ 40 位 sha", () => {
++    const plain = path.join(TMP, "plain-headsha")
++    mkdirSync(plain, { recursive: true })
++    expect(gitHeadSha(plain)).toBeNull()
++    const repo = gitRepo("repo-headsha")
++    expect(gitHeadSha(repo)).toMatch(/^[0-9a-f]{40}$/)
++  })
++
++  test("gitCommittedPaths：后端提交产物 ⇒ 工作树干净但变更仍可见", () => {
++    const repo = gitRepo("repo-committed")
++    const base = gitHeadSha(repo)!
++    writeFileSync(path.join(repo, "src.ts"), "export const x = 1\n")
++    execFileSync("git", ["add", "-A"], { cwd: repo })
++    execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "work"], { cwd: repo })
++    // 工作树已干净（后端提交了自己的产出）
++    expect(gitStatusPaths(repo)).toEqual([])
++    // 但变更在提交里 ⇒ 必须能被看见
++    expect(gitCommittedPaths(repo, base)).toEqual(["src.ts"])
++  })
++
++  test("gitCommittedPaths：无基线 / 无新提交 ⇒ 空数组（不抛）", () => {
++    const repo = gitRepo("repo-committed-empty")
++    expect(gitCommittedPaths(repo, null)).toEqual([])
++    expect(gitCommittedPaths(repo, gitHeadSha(repo))).toEqual([])
++    expect(gitCommittedPaths(path.join(TMP, "plain-headsha"), "deadbeef")).toEqual([])
++  })
+ })
+ 
+ // ───────────────────────────── pair / role 登记 ─────────────────────────────
+diff --git a/tests/delegate-tool.test.ts b/tests/delegate-tool.test.ts
+index 3ce7f90..acb9fc0 100644
+--- a/tests/delegate-tool.test.ts
++++ b/tests/delegate-tool.test.ts
+@@ -375,6 +375,28 @@ describe("续接、busy、阻断与越界", () => {
+     expect(summary.out_of_scope_files).not.toContain("tests/inside.py")
+   })
+ 
++  test("后端把产物**提交**掉 ⇒ changed_files 仍可见（工作树干净 ≠ 没改）", async () => {
++    const project = fixtureProject()
++    const { ctx } = createFakeCtx({
++      onPrompt: () => {
++        writeFileSync(path.join(project, "tests", "inside.py"), "# ok\n")
++        writeFileSync(path.join(project, "outside.py"), "# 越界\n")
++        // ⚠ build 后端按角色矩阵**会提交**自己的产出 ⇒ 工作树随即干净
++        execFileSync("git", ["add", "-A"], { cwd: project })
++        execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "work"], {
++          cwd: project,
++        })
++      },
++    })
++    const summary = await runDelegate(ctx, { ...BASE, project_dir: project })
++    // 已提交的产物仍进变更集（否则「真的改了」会被报成「没改」）
++    expect(summary.changed_files).toContain("outside.py")
++    // 已提交的**越界**文件也进越界证据（事后证据通道）
++    expect(summary.out_of_scope_files).toContain("outside.py")
++    expect(summary.out_of_scope_files).not.toContain("tests/inside.py")
++    expect(summary.artifacts).toBeGreaterThan(0)
++  })
++
+   test("remove=true 时工程 session 被删除", async () => {
+     const project = fixtureProject()
+     const { ctx, calls, sessions } = createFakeCtx()
