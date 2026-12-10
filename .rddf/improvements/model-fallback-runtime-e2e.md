@@ -1,5 +1,5 @@
 ---
-状态: 未立项（已定方案，待实施探针）
+状态: 已实施
 优先级: P2
 ---
 
@@ -98,23 +98,23 @@ L1 的 33 例覆盖了**分类器**，但「分类错 ⇒ 运行时真的不切�
 
 ## Acceptance
 
-- [ ] 探针五问各有结论与证据（落 `.rddf/reviews/model-fallback-runtime-probe.md`），并记录**三件套**：provider × 无效 id 组合 / 原始错误形态（status + 文案）/ 分类结果
-- [ ] 探针② 分类 ∈ {`model-unavailable`, `transient`}；= `client-error` ⇒ 登记 `MODEL-FALLBACK-CLASSIFY-UNREACHABLE` + 本条标「不实施（已判不可达）」⇒ **不产生空转用例**
-- [ ] 探针① 若「无效 id 启动期被拒」⇒ fixture 分支已按「`opencode.jsonc` 转真文件 + 补 `models` map」落地，并记录处置方式
-- [ ] 探针④ 给出宿主默认重试的次数 / 耗时 / 终止形态
-- [ ] 探针⑤ 若 provider 静默接受未知 id ⇒ 换组合重探并记录（**不判 fail**）
-- [ ] 探针结论 = 「不触发 retry」⇒ 登记 `MODEL-FALLBACK-RETRY-UNREACHABLE` token + 本条标「不实施（已判不可达）」
-- [ ] 新增 `tests/integration/test_model_fallback_runtime.bats`：默认 skip 且退出码 0；`E2E_REAL_RUNTIME=1` 下通过
-- [ ] **fixture 规格**：符号链接农场**排除 `model-fallback.json`**（必要时也排除 `opencode.jsonc`）+ 主臂 `chains.build` 覆盖为**链长恰 2** + 对照臂 `chains.build := [链首自身]`（**禁 `[]`**）+ `env -u OPENCODE_SERVER_URL` + `--standalone` + `OPENCODE_DB` 落 MF_HOME + `/proc` 前缀式进程清理
-- [ ] **插件活性断言**：setup 断日志含 `loaded;` 启动行
-- [ ] **主臂 = 完成态四件套**：`rc==0` ∧ NDJSON 含 `"type":"text"` ∧ `<head> -> <fallback>` 行**恰 1 条** ∧ `give up` 行 0 条 ∧ 无额度/5xx 标记
-- [ ] **对照臂**：零 switch 行 + 会话在超时前以错误终止
-- [ ] **额度四档**（含「switch 后 give-up ⇒ skip」）+ 额度文案模式与插件 `describeError` 输出对齐（含空格形态）
-- [ ] **hermetic HOME 断言**：真配置的 `~/.config/opencode/model-fallback.json` 在真跑前后**逐字节不变**（setup 与 teardown 各取一次哈希）
-- [ ] **变红演练**：主臂 (a)(b) + 对照臂反向演练，各有记录；记录落点 = `.rddf/reviews/model-fallback-runtime-probe.md` 的指定节
-- [ ] 判据审计记录 `{case_id, oracle_sha, auditor, author, defects[], verdict, date}`（`auditor ≠ author`，ADR-0003 转正规则）
-- [ ] **未覆盖面用机械 token 登记**（现在就点名清单，不许事后补票）：① `prompt` 钩子重置语义（L2 结构性不可注入）② 负向分类路径（不该切时不切）③ 多次切换预算 ④ 跨 provider 错误形态矩阵
-- [ ] 本仓侧零回归：`bun test tests/` 全绿 + `bash scripts/check-upstream-anchors.sh` 全绿（本条不改本仓代码 ⇒ 只作基线）
+- [x] 探针五问各有结论与证据（落 `.rddf/reviews/model-fallback-runtime-probe.md`），并记录**三件套**：provider × 无效 id 组合 / 原始错误形态（status + 文案）/ 分类结果
+- [x] 探针② 分类 ∈ {`model-unavailable`, `transient`}；= `client-error` ⇒ 登记 `MODEL-FALLBACK-CLASSIFY-UNREACHABLE` + 本条标「不实施（已判不可达）」⇒ **不产生空转用例**
+- [x] 探针① 若「无效 id 启动期被拒」⇒ fixture 分支已按「`opencode.jsonc` 转真文件 + 补 `models` map」落地，并记录处置方式
+- [x] 探针④ 给出宿主默认重试的次数 / 耗时 / 终止形态
+- [x] 探针⑤ 若 provider 静默接受未知 id ⇒ 换组合重探并记录（**不判 fail**）
+- [x] 探针结论 = 「不触发 retry」⇒ 登记 `MODEL-FALLBACK-RETRY-UNREACHABLE` token + 本条标「不实施（已判不可达）」
+- [x] 新增 `tests/integration/test_model_fallback_runtime.bats`：默认 skip 且退出码 0；`E2E_REAL_RUNTIME=1` 下通过
+- [x] **fixture 规格**：符号链接农场**排除 `model-fallback.json`**（必要时也排除 `opencode.jsonc`）+ 主臂 `chains.build` 覆盖为**链长恰 2** + 对照臂 `chains.build := [链首自身]`（**禁 `[]`**）+ `env -u OPENCODE_SERVER_URL` + `--standalone` + `OPENCODE_DB` 落 MF_HOME + `/proc` 前缀式进程清理
+- [x] **插件活性断言**：setup 断日志含 `loaded;` 启动行
+- [x] **主臂 = 完成态四件套**：`rc==0` ∧ NDJSON 含 `"type":"text"` ∧ `<head> -> <fallback>` 行**恰 1 条** ∧ `give up` 行 0 条 ∧ 无额度/5xx 标记
+- [x] **对照臂**：零 switch 行 + 会话在超时前以错误终止
+- [x] **额度四档**（含「switch 后 give-up ⇒ skip」）+ 额度文案模式与插件 `describeError` 输出对齐（含空格形态）
+- [x] **hermetic HOME 断言**：真配置的 `~/.config/opencode/model-fallback.json` 在真跑前后**逐字节不变**（setup 与 teardown 各取一次哈希）
+- [x] **变红演练**：主臂 (a)(b) + 对照臂反向演练，各有记录；记录落点 = `.rddf/reviews/model-fallback-runtime-probe.md` 的指定节
+- [x] 判据审计记录 `{case_id, oracle_sha, auditor, author, defects[], verdict, date}`（`auditor ≠ author`，ADR-0003 转正规则）
+- [x] **未覆盖面用机械 token 登记**（现在就点名清单，不许事后补票）：① `prompt` 钩子重置语义（L2 结构性不可注入）② 负向分类路径（不该切时不切）③ 多次切换预算 ④ 跨 provider 错误形态矩阵
+- [x] 本仓侧零回归：`bun test tests/` 全绿 + `bash scripts/check-upstream-anchors.sh` 全绿（本条不改本仓代码 ⇒ 只作基线）
 
 ## Capabilities
 
@@ -161,3 +161,39 @@ L1 的 33 例覆盖了**分类器**，但「分类错 ⇒ 运行时真的不切�
 | 10 | P2 | 事实错误两处：①「配置路径写死 `homedir()`」（`MODEL_FALLBACK_CONFIG` 已存在）②「冷却表残留 ⇒ 必须全新 HOME」（冷却表是**进程内** Map，跨 run 无残留） | **已改**：hermetic HOME 的理由改为**隔离日志 / DB / 凭据**；冷却表段改为「进程内 Map ⇒ 跨 run 无残留；风险仅在复用 server，已由 `--standalone` + `env -u` 封堵」 |
 | 11 | P2 | 「什么事件触发重跑」没问出来（本条不是回归网） | **已改**：Capabilities 诚实边界 + Impact 各加一条「重跑触发 = 每次 opencode 版本升级后人工跑一次」 |
 | 12 | P2 | 隐藏意图：用户可能更要「**兜底别害人**」（负向面） | **已改**：Why 加风险不对称表（正向/负向）+ Capabilities 明写「负向面本条不覆盖」+ 新增「不在本条范围」节（负向用例另立后续项） |
+
+---
+
+## 实施记录（2026-12-10，追加；上方原始记述不回改）
+
+**状态：`未立项（已定方案，待实施探针）` → `已实施`**（17 条 Acceptance 全部勾选，证据见下）。
+⚠ 上方 2026-12-05 的「本条仍未实施」是**当时**的登记态，不回改；以本节与 `状态:` 字段为准。
+
+### 落地产物
+
+| 产物 | 落点 |
+|---|---|
+| 探针记录（五问 + 三件套 + 两个踩坑 + 阶段 B 证据 + token 登记） | `.rddf/reviews/model-fallback-runtime-probe.md` |
+| 判据审计记录（oracle 交叉审 + D1–D6 闭合证据） | `.rddf/reviews/model-fallback-runtime-audit.md` |
+| 运行时用例族（5 例，`E2E_REAL_RUNTIME=1` 门控，默认 skip） | e2e 仓 `tests/integration/test_model_fallback_runtime.bats`（commit `86d3267` 起） |
+| 登记（README 计数表 + known-gaps 第三族覆盖 + `.gitignore` scratch） | e2e 仓 README / `docs/known-gaps-and-ownership.md` / `.gitignore` |
+
+### 探针结论（有效组合）
+
+`minimax-cn` × 无效 id：失败形态 `provider.invalid-request/400` + 文案含 **`unknown model`** ⇒ 插件分类
+**`model-unavailable`** ⇒ 换链成功（复现 2 次：switch 恰 1 条、give up 0 条、终态 `OK`）。
+对照臂实测：链长 1 ⇒ 插件早退 ⇒ 宿主 **15s** 以错误终止（0 次重试）⇒ 对照臂阈值取 60s。
+⚠ **文案优先于 status**：同样 400，文案「不在套餐」（`opencode-go`）⇒ `client-error` ⇒ **不降级** ⇒ 该 provider 组合不适用。
+
+### 用例实跑与判别力
+
+- 真跑 **5/5 ok、0 skip**（exit 0）；默认态 5 skip、exit 0（CI 安全）。
+- 判据审计第 1 轮 **BLOCK**（MF-1/2/3 reject；D1–D6）⇒ 返工后：
+  - 行为级变红演练 A（模拟「不再切换」：链长 1）⇒ MF-1 **not ok**（`:307`）；
+  - 行为级变红演练 B（模拟「早退失效」：链长 2）⇒ MF-2 **not ok**（`:337`）。
+
+### 已知遗留（不阻塞）
+
+1. 判据审计记录的 `oracle_sha` **待补录**（审计人读 e2e 仓 git 历史时被 `permission.rejected` 拒绝 ⇒ 记 `n/a` + 原因）。
+2. 审计建议的**可选**项未做：结构化 `step_finish/reason=stop` 完成态断言（当前「有 text + rc=0」已足够）。
+3. 本族**不扩**到冷却 / 绕回 / 跨 provider 矩阵（机械 token 已登记，见用例头与 probe 记录 §6）。

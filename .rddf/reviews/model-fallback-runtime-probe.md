@@ -49,3 +49,40 @@
 - **额度四档**：`ib_skip_if_out_of_quota` 的现有模式表（`provider.rate-limit|rate_limit|insufficient_quota`）
   **不含** `insufficient quota`（带空格）与本仓实测的 `provider.quota` ⇒ 阶段 B 须按插件 `describeError`
   的实际输出补齐模式，否则该 skip 的会假红（improvement 第 3 条已预警，本探针再次确认）。
+
+## 5. 阶段 B 落地后的证据（2026-12-10 补记）
+
+| 项 | 结果 |
+|---|---|
+| 真跑（`E2E_REAL_RUNTIME=1`） | **5/5 ok、0 skip**（exit 0）⇒ 主臂 / 对照臂 / 3 条负向臂全部真跑通过 |
+| 默认态（不带 env） | 5 skip、exit 0（CI 安全） |
+| **变红演练**（判据自身坏掉必红） | 把 MF-1 的 switch 行期望由 `1` 改成 `2` ⇒ **not ok**，失败点正是该断言（`tests/integration/test_model_fallback_runtime.bats:261`）⇒ 已还原 |
+| 负向臂（变红 a/b/c） | MF-3 = 链次也无效 ⇒ switch + give up + 无完成态；MF-4/MF-5 = 链首可用 ⇒ 零 switch + 完成态（**「不该切时就不切」面**） |
+| hermetic 自证 | 每例真跑前后比对活配置 `~/.config/opencode/model-fallback.json` 的 sha256 ⇒ 测试链**不可能**写进真环境 |
+
+### 本轮修掉的两处判据缺陷（记录在案，防复发）
+
+1. **5xx 标记用裸 `5[0-9][0-9]` ⇒ 假 skip**：NDJSON 的**时间戳**里就有 `508`（`1796911508634`）
+   ⇒ 把「模型不可用」误判成「5xx ⇒ 未判定」⇒ 4/5 用例被 skip（假绿）。
+   ⇒ 改为 `provider.<kind>/5xx` + 网关类文案（`internal server error|bad gateway|service unavailable`）。
+2. **档①「宿主未发起 retry ⇒ skip」全局套用 ⇒ 假绿**：MF-2/MF-4/MF-5 的前提本就是
+   「不该有 retry」（链长 1 ⇒ 插件早退；链首可用 ⇒ 宿主不重试）⇒ 档①**只**对
+   「失败应到达 retry 钩子」的 MF-1/MF-3 生效。
+
+### 两个踩坑（已写进用例注释）
+
+- **bash 同句 local 展开**：`local tag="$1" home="$MF_ROOT/home-$tag"` 里 `$tag` 在赋值**前**展开
+  ⇒ home 变成 `home-` ⇒ 5 个用例共用一个 HOME ⇒ 配置互相覆盖 + 插件日志累加 ⇒ 前 3 条全红（后 2 条侥幸绿）。
+  ⇒ 必须拆成两条 `local`。
+- **链条目必须是对象**：`parseConfig` 只接受 `{providerID, id}` ⇒ 写成字符串会被**静默丢弃**
+  ⇒ `chains.build` 不存在 ⇒ 插件落回**内置链**（首候选 `opencode-go/deepseek-v4.1-flash`）
+  ⇒ 断言看着「切了」，其实切的是别人的链。
+
+## 6. 未覆盖面（机械 token 登记，已写进用例头）
+
+| token | 内容 |
+|---|---|
+| `MODEL-FALLBACK-PROMPT-HOOK-UNOBSERVABLE` | `prompt` 钩子（重置降级状态）的 L2 语义**结构性不可注入**（真实 provider 无法确定性注入「恰好一次瞬时失败」） |
+| `MODEL-FALLBACK-NEGATIVE-CLASS-PATH` | 负向**分类矩阵**未覆盖（MF-4/MF-5 只证明「链首可用 ⇒ 不切」这一条路径） |
+| `MODEL-FALLBACK-SWITCH-BUDGET` | 多次切换预算（`maxSameModelRetries` / 冷却 / 绕回链首）未覆盖（MF-3 只到 give up 一层） |
+| `MODEL-FALLBACK-CROSS-PROVIDER-ERROR-MATRIX` | 跨 provider 错误形态矩阵未覆盖（只覆盖 `minimax-cn`；`opencode-go` 的 400「不在套餐」⇒ `client-error` ⇒ 不降级 ⇒ 组合不适用） |
