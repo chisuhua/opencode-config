@@ -148,6 +148,16 @@ bun scripts/rollback-registry.ts --json     # 机读
 `tests/helpers/real-repo-git.ts::trackedFilesInRepo`（第 3 个真实仓 git helper）——
 它们是**新增件**（不是「可回退到某个过去状态」的机制）⇒ **不进清单**（退役 = 直接删文件）。
 
+**2026-12-10 登记**（catalog 存活守卫批）：`scripts/model-catalog-check.ts`（模型 id 的 **catalog 存活判据** CLI）、
+`tests/model-catalog.test.ts`（它的守卫用例）、`tests/fixtures/model-catalog.verified.json`（**已核验清单**快照）——
+同为**新增件** ⇒ 不进清单（退役 = 直接删文件）。
+
+⚠ **与 `model-fallback` 清单的耦合（登记）**：`docs/model-fallback-usage.md` 在
+`model-fallback.json` 清单的 `delete[]` 内 ⇒ 该机制退役后**文档被删、守卫脚本留存**。
+⇒ 本守卫**刻意不随 `model-fallback` 退役**（它还覆盖 agent 主模型与内置链面；且对
+`model-fallback.json` / `lib/model-fallback-core.ts` 缺失做了「该面不参与判定」容错）
+⇒ 退役后它**降级为「只守 agent 主模型面」并继续可用**（不是孤儿载体）。
+
 ⚠ **已知耦合（登记为残留）**：`role-class-write-set.json` 清单回滚会把
 `tests/real-repo-git-budget.test.ts` 的 `REAL_REPO_GUARDS` 还原成**空数组**
 ⇒ 上述守卫的**预算登记**随之消失（守卫本身仍会跑，但不再被元守卫校验预算/超时下限）

@@ -52,10 +52,6 @@
         "id": "hy4-flash-free"
       },
       {
-        "providerID": "opencode",
-        "id": "flint-40b-free"
-      },
-      {
         "providerID": "minimax-cn",
         "id": "MiniMax-M3.1-Flash"
       }
@@ -72,10 +68,6 @@
       {
         "providerID": "opencode",
         "id": "hy4-flash-free"
-      },
-      {
-        "providerID": "opencode",
-        "id": "flint-40b-free"
       },
       {
         "providerID": "minimax-cn",
@@ -96,10 +88,6 @@
         "id": "hy4-flash-free"
       },
       {
-        "providerID": "opencode",
-        "id": "flint-40b-free"
-      },
-      {
         "providerID": "minimax-cn",
         "id": "MiniMax-M3.1-Flash"
       }
@@ -116,10 +104,6 @@
       {
         "providerID": "opencode",
         "id": "hy4-flash-free"
-      },
-      {
-        "providerID": "opencode",
-        "id": "flint-40b-free"
       },
       {
         "providerID": "minimax-cn",

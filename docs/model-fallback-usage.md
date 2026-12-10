@@ -74,6 +74,9 @@ alibaba-token-plan-cn/qwen3.8-flash（链头 = build 的默认模型）
 > ① `opencode models` 列的是 **catalog**，不含「本账号能不能用」——`opencode-go` 的 `deepseek-v4.1-flash-free` /
 >    `big-pickle` / `flint-40b-free` 在清单里，但本账号返回 **400「不在 OpenCode Go 套餐」**；
 >    `opencode-go/qwen3.8-flash` / `gemini-4-argon` 等返回 **404**；`commandcode/deepseek/*` 返回 **429 额度耗尽**。
+>    ⚠ **时效（2026-12-10 实测）**：上面这三个 `opencode-go/*-free` id **也已从 catalog 下架**
+>    ⇒ 这段是**当时的历史记录**，**不是当前可用的候选清单** ⇒ 现在的候选一律以
+>    `opencode models` 的**实时输出**为准（`scripts/model-catalog-check.ts --mode live` 会查它）。
 > ② **死链不受降级保护**：模型 ID 不存在时报 `Model unavailable`，发生在**模型解析阶段、早于 retry 钩子**
 >    ⇒ 插件**接不到** ⇒ 直接硬失败（实测让 4 个 agent 整体哑火）⇒ 死链比没有链更糟。
 > ③ 逐个实跑确认后再写进链 —— **用 `scripts/probe-models.sh`**（本仓自带的实跑探针，2026-12-04 起）：
@@ -83,6 +86,40 @@ alibaba-token-plan-cn/qwen3.8-flash（链头 = build 的默认模型）
 >    「第 2 轮才撞额度」的形态 —— 实测 `alibaba-token-plan-cn/qwen3.8-flash` 单轮通过、工具回传后第 2 轮即
 >    `provider.quota/429 Allocated quota exceeded` ⇒ 只看单轮会把「半可用」判成「可用」。
 >    （`--simple` 是单轮退化形态，**只用于**「这个模型能不能起对话」这种最浅的问题。）
+
+#### 改链 / 换模型后必跑：catalog 存活检查
+
+> ①（catalog 有）与 ③（实跑可用）是**两件事**：① 只需 0.5s、零额度；③ 要真跑、耗额度。
+> ⇒ **每次改链 / 换 agent 主模型后，先跑 ①**（秒级、零额度），再跑 ③。
+> ⚠ **只有 `--refresh` 能让提交门转绿**（它写回「已核验清单」）；`--mode live` 只查、**不写**。
+
+```bash
+bun scripts/model-catalog-check.ts --refresh   # 查 live catalog ⇒ 写回「已核验清单」（有死 id ⇒ 退 1 且不写）
+bun scripts/model-catalog-check.ts --mode live # 只查 live catalog（周期体检用）
+```
+
+- **死 id 判据**：链候选 / agent 主模型 / 内置默认链里的每个 `provider/id` 都得在 provider 目录里。
+  不在 ⇒ **解析期硬失败**（早于 retry 钩子 ⇒ 降级接不住 ⇒ 整条 agent 链路死掉）。
+  实测代价：2026-12-08/09 两天 7 个 critic 会话因 `commandcode/minimax/minimax-m4` 失败；
+  12-07 一个 oracle 会话因 `kimi-code/k3.1-pro: max`（未声明变体）失败。
+- **仓内守卫**：`tests/model-catalog.test.ts`（进 `bun test tests/` ⇒ 进提交门）用
+  `tests/fixtures/model-catalog.verified.json`（**已核验清单**）判定 ⇒ **未被核验**的 id 进不了配置。
+  ⚠ 清单是**快照** ⇒ 上游把某个 id 下架这件事**离线看不见** ⇒ 由 `--mode live` 负责（周期跑）。
+  ⚠ `--mode verified` 报的是「**未被核验**」（不是「死 id」）：快照只证明「当时在目录里」，
+  不能证明「现在还活着」⇒ 死 id 的确认权在 `--mode live`。
+- ⚠ **换 id 后必须 `--refresh`**（只有它能让提交门转绿）：清单带 `refs_digest`（**当前引用集的摘要**）
+  ⇒ **引用集一变**（哪怕只是把某个已在清单里的 id 挪到另一条链）⇒ 摘要不等 ⇒ 清单过期 ⇒ 门红
+  ⇒ 强制重新核验。只跑 `--mode live` **不会**让门转绿。
+- ⚠ **`--refresh` 有死 id 时不写清单**（写了就把死 id 登记成「已核验」⇒ 守卫失效）⇒ 退 1 并点名。
+- ⚠ **catalog 有 ≠ 能用**：目录只证明 ID **存在**；404 / 不在套餐 / 额度耗尽 / 工具调用丢键都查不出来
+  ⇒ 那部分仍由上面的 ③（`scripts/probe-models.sh`）负责。
+- ⚠ **上游会下架免费档模型**（实测：`opencode/flint-40b-free`（**provider 是 `opencode`**，与上面 ① 段的
+  `opencode-go/flint-40b-free` **不是同一个**）在 2026-12-09 还在目录里且实测可跑，
+  2026-12-10 已下架 ⇒ 实跑报 `Model unavailable`）⇒ **免费档候选要定期重测**，不能只查目录。
+- ⚠ **判死 id 前建议实跑复核**：live 判据的两次采样相隔约 0.5s、**同一缓存源** ⇒ 高相关 ⇒
+  **同源截断**（两次都只返回半截目录）仍可能把好 id 判死 ⇒ 判死 id 会驱动**不可逆的删 id 编辑**
+  ⇒ 删之前用 ③ 的实跑探针复核一次。
+- ⚠ **覆盖面不包含 plan 侧**：`plan-models.json`（合成模型 + 兜底）由 `scripts/plan-models-check.sh` 覆盖 ⇒ 本守卫不管它。
 
 ### 改完要不要重启：按版本区分
 
@@ -185,7 +222,7 @@ opencode service restart
 | 日志里连 `loaded;` 都没有 | 插件没加载：改了配置没重启 / 插件文件不在 `plugins/` 目录 | `opencode plugin list` 里有没有 `model-fallback`；有就 `opencode service restart` |
 | 有 `loaded;` 但没有换链记录 | 错误属**不降级类**（内容策略 / 上下文超限 / 400 / 413 / 422 / 认不出来的错误） | 看报错原文，对照 §3 的表 |
 | 有 `loaded;` 但没有换链记录 | 链上没有第二个候选（链长 1） | 对照配置文件里 `chains.<agent>` 的候选数 |
-| 报的是 `Model unavailable: provider/model` | 失败发生在**模型解析阶段**，早于 retry 钩子，插件接不到 ⇒ **死链 = 硬失败，降级接不住** | 这个 **ID 在本账号不存在**（catalog 里有 ≠ 能用）⇒ 改用实测可用的模型：`scripts/probe-models.sh <provider/model>` 先跑一次（**多轮工具形态**，见上） |
+| 报的是 `Model unavailable: provider/model` | 失败发生在**模型解析阶段**，早于 retry 钩子，插件接不到 ⇒ **死链 = 硬失败，降级接不住** | 这个 **ID 在本账号不存在**（catalog 里有 ≠ 能用）⇒ 先跑 `bun scripts/model-catalog-check.ts --mode live` 确认它在不在目录里（秒级、零额度），再改用实测可用的模型：`scripts/probe-models.sh <provider/model>` 跑一次（**多轮工具形态**，见上） |
 | 反复切来切去 | 该 provider 真的在抖（5xx 反复），或多个 provider 同时在限流 | 看日志里每次的错误类型；把不稳的候选从 `chains` 里去掉 |
 | 切了之后没切回来 | 降级是会话级粘滞的 | `/model` 手动切回，或重开会话 |
 
@@ -204,6 +241,7 @@ opencode service restart
 3. **`decision.delay` 的单位、`variant` 透传是否跨轮沿用、`give-up` 后错误是否一定直接暴露** —— 三项构造困难，尚未专项实测（单测覆盖了决策层，宿主层行为属推断）。
 4. **没有显式的开关字段**：想停用得靠"移走插件文件"或"把链配成长度 1"，见 §5。
 5. **`safety` 词条偏宽**：provider 若把瞬时错误写成 `safety check timeout` 之类，会被判成不降级（少降级一次，方向安全）。
+6. **「id 在目录里」不等于「id 还能用」**：catalog 存活检查（§2 的「改链 / 换模型后必跑」）只判**存在性**；provider 404 / 不在套餐 / 额度耗尽 / 工具调用丢键都查不出来 ⇒ 仍需 `scripts/probe-models.sh` 的**多轮工具形态**实跑探针（§2 的 ③）。
 
 ## 7. 相关文件
 
@@ -213,6 +251,9 @@ opencode service restart
 | `lib/model-fallback-core.ts` | 纯逻辑（错误分类、链推进、冷却、组链、配置解析） |
 | `model-fallback.json` | 降级链与策略配置 |
 | `tests/model-fallback-core.test.ts` | 单测（`bun test tests/model-fallback-core.test.ts`） |
+| `scripts/model-catalog-check.ts` | **catalog 存活判据**（死 id / 未声明变体）：`--mode live` 查 live catalog · `--mode verified` 查仓内清单 · `--refresh` 写回清单 |
+| `tests/model-catalog.test.ts` | catalog 存活守卫（进 `bun test tests/` ⇒ 进提交门） |
+| `tests/fixtures/model-catalog.verified.json` | **已核验清单**（快照：`captured_at` + live catalog 条数 + 已核验 id 列表） |
 | `.rddf/reviews/model-fallback-verify.md` | 验收报告（判据 + 证据 + 已知边界） |
 
 ## 8. 运行时证据与重跑触发
