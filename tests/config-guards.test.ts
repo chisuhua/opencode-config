@@ -2091,30 +2091,233 @@ describe("subagent 输入契约：规则真源 ↔ prompt / description 一致",
     }
   })
 
-  test("agent 模型清单：配置（真源）与两份文档一致", () => {
-    const designMd = readFileSync(path.join(ROOT, "docs", "MULTI-AGENT-DESIGN.md"), "utf8")
-    const orchMd = readFileSync(path.join(ROOT, "docs", "SUBAGENT-ORCHESTRATION.md"), "utf8")
-    for (const [id, agent] of Object.entries(config.agent)) {
-      const model = (agent as { model?: string }).model
-      if (!model) continue
-      // 按**该 agent 所在行**定位（整篇 contains 会漏检「只改了其中一行」）
-      for (const [label, text] of [
-        ["MULTI-AGENT-DESIGN.md", designMd],
-        ["SUBAGENT-ORCHESTRATION.md", orchMd],
-      ] as const) {
-        // 必须落在**模型表**的行上（正文里提到 agent 名的行不算；表头之前也不行）
-        const lines = text.split("\n")
-        const headerIdx = lines.findIndex(
-          (l) => l.trim().startsWith("|") && /agent/i.test(l) && /(model|模型)/i.test(l),
-        )
-        expect(headerIdx, `${label} 找不到含「模型」的表头`).toBeGreaterThan(-1)
-        const row = lines
-          .slice(headerIdx)
-          .find((l) => l.trim().startsWith("|") && (l.includes("`" + id + "`") || l.includes("**" + id + "**")))
-        expect(row, `${label} 找不到 ${id} 所在的行`).toBeTruthy()
-        expect(row as string, `${label} 的 ${id} 行未写模型「${model}」`).toContain(model)
+  /**
+   * 「agent × 模型」表的**纯校验**（真实文档与合成反例走同一条路径 ⇒ 判别力可证）。
+   *
+   * ## 口径（S6 收紧后的边界）
+   *
+   * - **只扫代码围栏外**的表（``` / ~~~ 内的示例表不是投影 ⇒ 不许把示例判红）。
+   *   围栏**未闭合** ⇒ 产出一条 issue（否则其后全文被静默跳过 ⇒ 守卫悄悄失效）。
+   * - 表头识别是**子串匹配**（去 `*`/反引号后 `/agent/i`、`/(model|模型)/i`），且
+   *   **下一行必须是 Markdown 分隔行**（防把正文里含「agent」的数据行误当表头）。
+   *   ⇒ `**Agent**` / `Agent Name` / `Model ID` / `当前模型` 都能识别；代价是「模型族」
+   *   这类词也会命中，同表多列含 model 时**只取第一列**（当前文档无此形态，已知边界）。
+   * - 只识别**首尾带 `|` 的标准管道表**；省略首尾竖线的表格 ⇒ 判「找不到表」（已知边界）。
+   * - **每篇文档的第一张**同形表 = **全量投影**（`ti === 0` 是**文档内**表序 —— 函数按文档
+   *   分别调用，所以是「每篇各自的第一张」）：必须含全部有 model 的 config agent。
+   *   其余同形表 = 只校验它**实际列出**的 agent（合法子集表 / 审查链表不报缺行）。
+   *   ⚠ 因为要求「首表齐全」，把全量表挪到第二篇反而会红（不是绕过通道）。
+   * - agent 列匹配：单元格去 `*`/反引号后按 **id token 边界**匹配（`[A-Za-z0-9_-]` 视为
+   *   id 词内字符）⇒ `[build](url)` / `**build**（工程）` 可识别，`context-builder` 不会误配 `build`。
+   * - 模型列**精确等于**配置值（去反引号 + trim）—— 不做大小写 / `#variant` 归一化：
+   *   变体不同就是不同模型，不得洗绿；同前缀更长的 id（`p/model` vs `p/model-legacy`）必红。
+   * - 同表内同一 agent **重复出行为歧义** ⇒ 报错（否则无法判断哪行是投影）。
+   *
+   * ## 已知残留（如实登记，本守卫不覆盖）
+   *
+   * - **散文卡片形态**的 agent 模型行（如 `- **模型**：\`p/m\``）不是表格 ⇒ 不在覆盖面内
+   *   （S6 原登记的另一半；2026-12-03 体检实测抓到过卡片漂移 ⇒ 需人工核对）。
+   * - config agent **去掉 `model` 改继承顶层** `model` 时，该 agent 既不进缺行检查也不进
+   *   模型值检查 ⇒ 文档对应行的旧值不红。
+   * - `splitRow` 按 `|` 切分 ⇒ 单元格内容含 `|` 时列位错位（当前文档无此形态）。
+   */
+  interface ModelTableIssue {
+    doc: string
+    line: number
+    detail: string
+  }
+
+  function modelTableIssues(
+    doc: string,
+    text: string,
+    agents: Record<string, { model?: string }>,
+  ): ModelTableIssue[] {
+    const splitRow = (line: string) =>
+      line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim())
+    const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    /** 单元格是否是该 agent id（id token 边界；`-` 视为 id 词内字符）。 */
+    const matchesId = (cell: string, id: string) =>
+      new RegExp(`(^|[^A-Za-z0-9_-])${escapeRe(id)}([^A-Za-z0-9_-]|$)`).test(
+        cell.replace(/[*`]/g, "").trim(),
+      )
+    const lines = text.split("\n")
+    const issues: ModelTableIssue[] = []
+    // 代码围栏内的表格不是投影
+    const fenced: boolean[] = new Array(lines.length).fill(false)
+    let inFence = false
+    lines.forEach((l, i) => {
+      if (/^\s*(```|~~~)/.test(l)) {
+        fenced[i] = true
+        inFence = !inFence
+        return
       }
+      fenced[i] = inFence
+    })
+    if (inFence) {
+      issues.push({ doc, line: lines.length, detail: "代码围栏未闭合 ⇒ 其后全文未被校验（守卫会静默失效）" })
     }
+    const isSep = (l: string | undefined) => /^\|[\s:|-]+\|$/.test((l ?? "").trim())
+    const tables: Array<{ headerIdx: number; agentCol: number; modelCol: number }> = []
+    lines.forEach((line, i) => {
+      if (fenced[i] || !line.trim().startsWith("|") || !isSep(lines[i + 1])) return
+      const cells = splitRow(line).map((c) => c.replace(/[*`]/g, ""))
+      const agentCol = cells.findIndex((c) => /agent/i.test(c))
+      const modelCol = cells.findIndex((c) => /(model|模型)/i.test(c))
+      if (agentCol >= 0 && modelCol >= 0 && agentCol !== modelCol) tables.push({ headerIdx: i, agentCol, modelCol })
+    })
+    if (tables.length === 0) {
+      issues.push({ doc, line: 0, detail: "找不到 agent × 模型表" })
+      return issues
+    }
+    const agentIds = Object.keys(agents)
+    tables.forEach((t, ti) => {
+      const rows = new Map<string, Array<{ line: number; cells: string[] }>>()
+      for (let i = t.headerIdx + 2; i < lines.length; i++) {
+        const line = lines[i]!
+        if (!line.trim().startsWith("|")) break
+        const cells = splitRow(line)
+        const cell = cells[t.agentCol] ?? ""
+        const matched = agentIds.filter((id) => matchesId(cell, id))
+        if (matched.length === 0) continue
+        if (matched.length > 1) {
+          issues.push({
+            doc,
+            line: i + 1,
+            detail: `agent 列「${cell.replace(/[*`]/g, "").trim()}」同时匹配多个 agent（${matched.join(", ")}）⇒ 歧义`,
+          })
+          continue
+        }
+        const id = matched[0]!
+        if (!rows.has(id)) rows.set(id, [])
+        rows.get(id)!.push({ line: i + 1, cells })
+      }
+      for (const [id, list] of rows) {
+        if (list.length > 1) {
+          issues.push({
+            doc,
+            line: list[1]!.line,
+            detail: `第 ${t.headerIdx + 1} 行起的表内 ${id} 出现 ${list.length} 行（歧义）`,
+          })
+        }
+      }
+      for (const [id, spec] of Object.entries(agents)) {
+        const model = spec.model
+        if (!model) continue
+        const present = rows.get(id)
+        if (!present) {
+          // 只有**每篇的第一张**（全量投影）要求齐全；其余同形表是合法子集
+          if (ti === 0) issues.push({ doc, line: t.headerIdx + 1, detail: `全量投影表缺 ${id} 行` })
+          continue
+        }
+        const cell = (present[0]!.cells[t.modelCol] ?? "").replace(/[`*]/g, "").trim()
+        if (cell !== model) {
+          issues.push({ doc, line: present[0]!.line, detail: `${id} 行模型列应为「${model}」（实际「${cell}」）` })
+        }
+      }
+    })
+    return issues
+  }
+
+  test("agent 模型清单：配置（真源）与两份文档一致", () => {
+    const agents = config.agent as Record<string, { model?: string }>
+    const issues = [
+      ...modelTableIssues(
+        "MULTI-AGENT-DESIGN.md",
+        readFileSync(path.join(ROOT, "docs", "MULTI-AGENT-DESIGN.md"), "utf8"),
+        agents,
+      ),
+      ...modelTableIssues(
+        "SUBAGENT-ORCHESTRATION.md",
+        readFileSync(path.join(ROOT, "docs", "SUBAGENT-ORCHESTRATION.md"), "utf8"),
+        agents,
+      ),
+    ]
+    expect(issues.map((i) => `${i.doc}:${i.line} ${i.detail}`), "文档模型表与配置真源不一致").toEqual([])
+  })
+
+  test("模型表判据的判别力：合成反例必须报错、合法形态必须绿（走同一校验路径）", () => {
+    const agents = { build: { model: "p/new" }, oracle: { model: "p/oracle" } }
+    const table = (rows: string[]) => ["| Agent | Model |", "|---|---|", ...rows].join("\n")
+    const full = table(["| **build** | `p/new` |", "| `oracle` | `p/oracle` |"])
+    // 绿：单张全量投影表
+    expect(modelTableIssues("d.md", full, agents)).toEqual([])
+    // 绿：第二张表是**合法子集**（只列 oracle，模型正确）—— 不得要求补齐全量 roster
+    expect(modelTableIssues("d.md", full + "\n\n" + table(["| `oracle` | `p/oracle` |"]), agents)).toEqual([])
+    // 红：**第二张**表模型陈旧（S6①）—— 旧实现只看第一张 ⇒ 恒绿
+    const e1 = modelTableIssues("d.md", full + "\n\n" + table(["| `oracle` | `p/stale` |"]), agents)
+    expect(e1).toHaveLength(1)
+    expect(e1[0]!.detail).toContain("oracle")
+    expect(e1[0]!.line).toBeGreaterThan(0)
+    // 红：首表缺某个有 model 的 agent（全量投影不齐）—— 该分支必须有变红演练
+    expect(
+      modelTableIssues("d.md", table(["| `oracle` | `p/oracle` |"]), agents)
+        .map((i) => i.detail)
+        .join(" "),
+    ).toContain("全量投影表缺 build 行")
+    // 红：代码围栏未闭合 ⇒ 其后全文未被校验（不得静默失效）
+    expect(modelTableIssues("d.md", "```md\n" + full, agents).map((i) => i.detail).join(" ")).toContain("围栏未闭合")
+    // 绿：agent 列的合法人类写法（链接 / 带尾注）仍可识别
+    expect(
+      modelTableIssues(
+        "d.md",
+        ["| Agent | Model |", "|---|---|", "| [build](https://x) | `p/new` |", "| `oracle` | `p/oracle` |"].join("\n"),
+        agents,
+      ),
+    ).toEqual([])
+    expect(
+      modelTableIssues(
+        "d.md",
+        ["| Agent | Model |", "|---|---|", "| **build**（工程） | `p/new` |", "| `oracle` | `p/oracle` |"].join("\n"),
+        agents,
+      ),
+    ).toEqual([])
+    // 绿：`context-builder` 不得被误配成 `build`（id token 边界）
+    expect(
+      modelTableIssues(
+        "d.md",
+        ["| Agent | Model |", "|---|---|", "| **context-builder** | `p/new` |", "| `oracle` | `p/oracle` |"].join("\n"),
+        agents,
+      )
+        .map((i) => i.detail)
+        .join(" "),
+    ).toContain("全量投影表缺 build 行")
+    // 红：同前缀更长的 id（S6②）—— `toContain` 会放过
+    const prefix = modelTableIssues("d.md", table(["| **build** | `p/new-legacy` |", "| `oracle` | `p/oracle` |"]), agents)
+    expect(prefix.map((i) => i.detail).join(" ")).toContain("p/new-legacy")
+    // 红：模型串只出现在别的列（模型列不是它）
+    const wrongCol = modelTableIssues(
+      "d.md",
+      ["| Agent | 说明 | Model |", "|---|---|---|", "| **build** | `p/new` | `other` |", "| `oracle` | — | `p/oracle` |"].join("\n"),
+      agents,
+    )
+    expect(wrongCol.map((i) => i.detail).join(" ")).toContain("build")
+    // 红：同表内重复 agent 行（歧义）
+    const dup = modelTableIssues(
+      "d.md",
+      table(["| **build** | `p/new` |", "| **build** | `p/new` |", "| `oracle` | `p/oracle` |"]),
+      agents,
+    )
+    expect(dup.map((i) => i.detail).join(" ")).toContain("2 行")
+    // 绿：代码围栏内的示例表不算投影
+    const fenced = full + "\n\n```md\n| Agent | Model |\n|---|---|\n| **build** | `p/stale` |\n```\n"
+    expect(modelTableIssues("d.md", fenced, agents)).toEqual([])
+    // 绿：表头别名（Agent Name / Model ID / 当前模型）也能识别
+    expect(
+      modelTableIssues(
+        "d.md",
+        ["| Agent Name | Model ID |", "|---|---|", "| **build** | `p/new` |", "| `oracle` | `p/oracle` |"].join("\n"),
+        agents,
+      ),
+    ).toEqual([])
+    expect(
+      modelTableIssues(
+        "d.md",
+        ["| agent | 当前模型 |", "|---|---|", "| `build` | `p/new` |", "| `oracle` | `p/oracle` |"].join("\n"),
+        agents,
+      ),
+    ).toEqual([])
+    // 红：连表都找不到
+    expect(modelTableIssues("d.md", "no tables here", agents).map((i) => i.detail).join(" ")).toContain("找不到")
   })
 
   test("汇总文档不得用编号式章节引用（§x.y 会随真源演进而漂）", () => {
