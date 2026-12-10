@@ -5,14 +5,17 @@
   "adr_related": [
     "docs/adr/ADR-delegate-delivery-evidence.md"
   ],
-  "notes": "退役 **G2 `delegate-knowledge-delivery`**（2 个机制一份清单 —— 内核耦合）：`front-knowledge-capability` /\n`delegate-delivery-evidence`。\n**退役面**：① 撤掉**只读后端（`kind=knowledge`）**这一路 —— `delegate` 的 `agent` 白名单收窄为 `build`；\n`kind` 字段（pair / ledger / 简报 / 返回值）整体退役；`validateBrief` 的 knowledge×role_class / ×grants /\n×base 互斥、scope 可省略、grants 必须为空等分支、简报的只读执行要求、登记的「只写 pair 不写 role.json」\n分支、`classPermissions` 的只读分支全部撤销；② 撤掉**交付证据（DE）** —— `outcome` 不再降级为 `unverified`，\n`host_outcome` / `no_work_evidence` / `tool_calls` / `write_tool_calls` / `artifacts` /\n`final_is_role_opening` / `model_switched` 与 `summarizeDelivery` 整体退役。\n**为什么两件事一份清单**：DE 的判定式里含 `kind == \"engineering\"`（知识 session 的产物本就是「回答」，\n不做交付证据判定）⇒ 两者共用同一处分支 ⇒ 拆开退役 ⇒ 另一方的 find 锚点失效。\n**保留**：front **直调**五个只读 subagent 的能力（D2/D3 的白名单与 shell 加固）—— 它**不是** `kind=knowledge`\n后端派发，本组退役不动它；同步 `delegate` 的主链（建 / 复用 / 投递 / 等 / 返回）保留。\n**退役的机械通道**：`retire[]`（ADR 第 7 轮 / V16）把这 2 条 registry 条目转 `retired`，清单**同批自删**。\n⚠ **退役后**：派发方**拿不到**「宿主报成功但无交付证据」的机读信号 ⇒ 「静默失败」只能靠人读\n`last_assistant_text` 与 `changed_files` 判断。这是**语义后果**，如实登记（不是遗漏）。\n⚠ **刻意保留的残留**：`kind` 字段（brief / pair / ledger / summary）**保留**且恒为 `engineering` ——\n退役的是**能力**（白名单只留 `build` + 只读分支全撤），不是字段本身；保留它是为了让**同步与异步两条派发面\n共用同一份数据 schema**（否则 `lib/delegate-async.ts` 也要改 ⇒ G2 与 G1 两份清单会互相耦合）。\n⚠ **G1 / G2 的耦合**：G1 的清单会**整份删除** `lib/delegate-async.ts`；本清单**不碰**该文件 ⇒ 两份清单\n互不依赖（可任意顺序执行）。\n⚠ **与 `plan-delegate` / G3 的**措辞**耦合**（不是文件耦合）：本清单改了 `prompts/plan.md` 等**共享文件** ⇒\n若先执行本清单，别家清单的 `find` 锚点会失效（漂移守卫红）⇒ **执行顺序敏感**（先执行面更窄的那份，\n或执行后同步别家清单）。⚠ 这是**回滚单向性**的既有性质（README「清单之间会耦合」），不是本清单的缺陷。",
+  "notes": "退役 **G2 `delegate-knowledge-delivery`**（2 个机制一份清单 —— 内核耦合）：`front-knowledge-capability` /\n`delegate-delivery-evidence`。\n**退役面**：① 撤掉**只读后端（`kind=knowledge`）**这一路 —— `delegate` 的 `agent` 白名单收窄为 `build`；\n`kind` 字段（pair / ledger / 简报 / 返回值）整体退役；`validateBrief` 的 knowledge×role_class / ×grants /\n×base 互斥、scope 可省略、grants 必须为空等分支、简报的只读执行要求、登记的「只写 pair 不写 role.json」\n分支、`classPermissions` 的只读分支全部撤销；② 撤掉**交付证据（DE）** —— `outcome` 不再降级为 `unverified`，\n`host_outcome` / `no_work_evidence` / `tool_calls` / `write_tool_calls` / `artifacts` /\n`final_is_role_opening` / `model_switched` 与 `summarizeDelivery` 整体退役。\n**为什么两件事一份清单**：DE 的判定式里含 `kind == \"engineering\"`（知识 session 的产物本就是「回答」，\n不做交付证据判定）⇒ 两者共用同一处分支 ⇒ 拆开退役 ⇒ 另一方的 find 锚点失效。\n**保留**：front **直调**五个只读 subagent 的能力（D2/D3 的白名单与 shell 加固）—— 它**不是** `kind=knowledge`\n后端派发，本组退役不动它；同步 `delegate` 的主链（建 / 复用 / 投递 / 等 / 返回）保留。\n**退役的机械通道**：`retire[]`（ADR 第 7 轮 / V16）把这 2 条 registry 条目转 `retired`，清单**同批自删**。\n⚠ **退役后**：派发方**拿不到**「宿主报成功但无交付证据」的机读信号 ⇒ 「静默失败」只能靠人读\n`last_assistant_text` 与 `changed_files` 判断。这是**语义后果**，如实登记（不是遗漏）。\n⚠ **刻意保留的残留**：`kind` 字段（brief / pair / ledger / summary）**保留**且恒为 `engineering` ——\n退役的是**能力**（白名单只留 `build` + 只读分支全撤），不是字段本身；保留它是为了让**同步与异步两条派发面\n共用同一份数据 schema**（否则 `lib/delegate-async.ts` 也要改 ⇒ G2 与 G1 两份清单会互相耦合）。\n⚠ **G1 / G2 的耦合**：G1 的清单会**整份删除** `lib/delegate-async.ts`；本清单**不碰**该文件 ⇒ 两份清单\n互不依赖（可任意顺序执行）。\n⚠ **与 `plan-delegate` / G3 的**措辞**耦合**（不是文件耦合）：本清单改了 `prompts/plan.md` 等**共享文件** ⇒\n若先执行本清单，别家清单的 `find` 锚点会失效（漂移守卫红）⇒ **执行顺序敏感**（先执行面更窄的那份，\n或执行后同步别家清单）。⚠ 这是**回滚单向性**的既有性质（README「清单之间会耦合」），不是本清单的缺陷。 **2026-12-10（交付证据归因批）**：本清单 pin 的文件随该批改动（`lib/delegate-core.ts` 的字段契约与接线、`prompts/plan.md`·`prompts/build.md`·`prompts/front.md` 的复核口径、`docs/front-delegate-architecture.md`·`docs/front-delegate-usage.md`、`tests/config-guards.test.ts` 的文件登记）⇒ `find` 锚点同步刷新 ⇒ **清单内容实质改动** ⇒ 按 ADR D5 撤 `last_drill` 并退 `proving`；下一步：同批 drill（隔离副本）→ 回填 `last_drill` 并转回 `active`。 同一批另把**本批新增件**纳入退役面（`lib/delegate-commit-attribution.ts` / `plugins/commit-observer.ts` / `tests/delegate-commit-attribution.test.ts`）—— 否则回滚后它们仍在仓里 ⇒ `tests/config-guards.test.ts` 的「新增文件闸门」会判红（`lib/` 多一个未登记文件）⇒ 回滚不可用。",
   "retire": [
     "front-knowledge-capability",
     "delegate-delivery-evidence"
   ],
   "delete": [
     "tests/fixtures/real-no-work-session.json",
-    ".rddf/rollback/delegate-knowledge-delivery.json"
+    ".rddf/rollback/delegate-knowledge-delivery.json",
+    "lib/delegate-commit-attribution.ts",
+    "plugins/commit-observer.ts",
+    "tests/delegate-commit-attribution.test.ts"
   ],
   "edits": [
     {
@@ -87,7 +90,7 @@
     },
     {
       "path": "lib/delegate-core.ts",
-      "find": "  \"agent\",\n  \"kind\",\n  \"resumed\",\n  \"resumed_by_other_front\",\n  \"outcome\",\n  \"new_activity\",\n  \"host_outcome\",\n  \"blocked_reason\",\n  \"blocked_action\",\n  \"blocked_all\",\n  \"out_of_scope_files\",\n  \"changed_files\",\n  \"scope_check\",\n  \"last_assistant_text\",\n  \"tool_calls\",\n  \"write_tool_calls\",\n  \"artifacts\",\n  \"final_is_role_opening\",\n  \"model_switched\",\n  \"no_work_evidence\",\n  \"still_running\",",
+      "find": "  \"agent\",\n  \"kind\",\n  \"resumed\",\n  \"resumed_by_other_front\",\n  \"outcome\",\n  \"new_activity\",\n  \"host_outcome\",\n  \"blocked_reason\",\n  \"blocked_action\",\n  \"blocked_all\",\n  \"out_of_scope_files\",\n  \"changed_files\",\n  \"changed_files_unattributed\",\n  \"evidence_base\",\n  \"evidence_head\",\n  \"scope_check\",\n  \"last_assistant_text\",\n  \"tool_calls\",\n  \"write_tool_calls\",\n  \"artifacts\",\n  \"final_is_role_opening\",\n  \"model_switched\",\n  \"no_work_evidence\",\n  \"still_running\",",
       "replace": "  \"agent\",\n  \"kind\",\n  \"resumed\",\n  \"resumed_by_other_front\",\n  \"outcome\",\n  \"new_activity\",\n  \"blocked_reason\",\n  \"blocked_action\",\n  \"blocked_all\",\n  \"out_of_scope_files\",\n  \"changed_files\",\n  \"scope_check\",\n  \"last_assistant_text\",\n  \"still_running\","
     },
     {
@@ -287,7 +290,7 @@
     },
     {
       "path": "docs/front-delegate-usage.md",
-      "find": "| `no_work_evidence` | **没有交付证据**（`true`）——工程 session 可能只输出了角色开场白就结束，而宿主仍记为 succeeded。此时 front **不会**说\"已完成\" |\n| `tool_calls` / `write_tool_calls` / `artifacts` | 交付证据的三个数：工具调用总数 / 写盘类调用数 / 本次产生的文件变更数（**git 可见口径**：被忽略、工程根外、worktree 内的改动数不到） |\n| `final_is_role_opening` / `model_switched` | 最后一条文本是不是角色开场白 / 本轮是否中途换过模型（\"停住\"的两个信号） |\n",
+      "find": "| `no_work_evidence` | **没有交付证据**（`true`）——工程 session 可能只输出了角色开场白就结束，而宿主仍记为 succeeded。此时 front **不会**说\"已完成\" |\n| `tool_calls` / `write_tool_calls` / `artifacts` | 交付证据的三个数：工具调用总数 / 写盘类调用数 / **可归因**的文件变更数（**git 可见口径**：被忽略、工程根外、worktree 内的改动数不到；**后端提交过产物时也算进去**） |\n| `final_is_role_opening` / `model_switched` | 最后一条文本是不是角色开场白 / 本轮是否中途换过模型（\"停住\"的两个信号） |\n",
       "replace": ""
     },
     {
@@ -372,7 +375,7 @@
     },
     {
       "path": "lib/delegate-core.ts",
-      "find": "            agent: effectiveAgent,\n            kind,\n            resumed: Boolean(brief.resume_session),\n            resumed_by_other_front: resumedByOtherFront,\n            outcome,\n            new_activity: newActivity,\n            host_outcome: hostOutcome,\n            blocked_reason,\n            blocked_action,\n            blocked_all,\n            out_of_scope_files: outOfScope,\n            changed_files: changed,\n            scope_check: vcs ? \"ok\" : \"unavailable\",\n            last_assistant_text: assistantText,\n            // 交付面证据（静默失败）：no_work_evidence=true 时 outcome 仍可能是 succeeded，\n            // 调用方**不得**把它转述成\"已完成\"。\n            tool_calls: delivery.tool_calls,\n            write_tool_calls: delivery.write_tool_calls,\n            artifacts: delivery.artifacts,\n            final_is_role_opening: delivery.final_is_role_opening,\n            model_switched: delivery.model_switched,\n            no_work_evidence: noWorkEvidence,\n            still_running: runStillRunning,\n",
+      "find": "            agent: effectiveAgent,\n            kind,\n            resumed: Boolean(brief.resume_session),\n            resumed_by_other_front: resumedByOtherFront,\n            outcome,\n            new_activity: newActivity,\n            host_outcome: hostOutcome,\n            blocked_reason,\n            blocked_action,\n            blocked_all,\n            out_of_scope_files: outOfScope,\n            changed_files: changed,\n            changed_files_unattributed: changedUnattributed,\n            evidence_base: baseHead,\n            evidence_head: vcs ? gitHeadSha(workRoot) : null,\n            scope_check: vcs ? \"ok\" : \"unavailable\",\n            last_assistant_text: assistantText,\n            // 交付面证据（静默失败）：no_work_evidence=true 时 outcome 仍可能是 succeeded，\n            // 调用方**不得**把它转述成\"已完成\"。\n            tool_calls: delivery.tool_calls,\n            write_tool_calls: delivery.write_tool_calls,\n            artifacts: delivery.artifacts,\n            final_is_role_opening: delivery.final_is_role_opening,\n            model_switched: delivery.model_switched,\n            no_work_evidence: noWorkEvidence,\n            still_running: runStillRunning,\n",
       "replace": "            agent: effectiveAgent,\n            kind,\n            resumed: Boolean(brief.resume_session),\n            resumed_by_other_front: resumedByOtherFront,\n            outcome,\n            new_activity: newActivity,\n            blocked_reason,\n            blocked_action,\n            blocked_all,\n            out_of_scope_files: outOfScope,\n            changed_files: changed,\n            scope_check: vcs ? \"ok\" : \"unavailable\",\n            last_assistant_text: assistantText,\n            still_running: waitTimedOut || outcome == null,\n"
     },
     {
@@ -407,11 +410,5 @@
         "tests/"
       ]
     ]
-  },
-  "last_drill": {
-    "sha": "7914084193c13c2124ec1f6ef2410a89ef46cfe5",
-    "at": "2026-12-05",
-    "result": "pass",
-    "content_hash": "aa266354035b3562763dadd72c2fc4f3dc2825c4365a397ffdb85001a535bef0"
   }
 }

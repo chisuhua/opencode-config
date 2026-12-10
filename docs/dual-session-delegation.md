@@ -122,7 +122,9 @@ opencode run --agent front "帮我看看 X 模块是怎么设计的"
 | `goal_key` / `work_root` | 目标判等键（`{repo, intent}`）与工作树根（**槽位键**）。⚠️ `work_root` 缺失 ⇒ 该条目**不参与**槽位判定（存量条目由 `backfillPairEntry` 回填后才进入槽位表） |
 | `blocked_reason` | 被权限拦住了 —— **不要换写法绕过**，把被拒操作报给用户，问是否追加 grant |
 | `out_of_scope_files` | 本次改了 scope 外的文件 —— 必须点名告知用户 |
-| `changed_files` | 本次委托期间新增/变更的文件（前后 `git status` 差集） |
+| `changed_files` | 本次委托期间**可归因**的变更文件（工作树差集 ∪ **本后端 session 观测到的提交**；委托前就脏的路径不回流） |
+| `changed_files_unattributed` | 窗口内另有**不可归因**的路径（他人提交 / 切到既有分支 / rebase 带入）⇒ **只报告**：不归责后端、不据此判越界、不据此回滚 |
+| `evidence_base` / `evidence_head` | 委托窗口两端的 `HEAD`（**复核用的唯一基线** ⇒ 派发方不要自己猜基线） |
 | `last_assistant_text` | 工程 session 的最终说明，原样转述 |
 | `resumed_by_other_front` | 续接的 session 属于另一个 front 会话（正常：隔天回来继续） |
 

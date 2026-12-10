@@ -40,8 +40,8 @@
     {
       "mechanism": "plan-delegate",
       "adr_primary": "docs/adr/ADR-plan-delegate-engineering-session.md",
-      "state": "active",
-      "notes": "plan 侧工程派发的**能力面**退役（内核保留、惰性）。",
+      "state": "proving",
+      "notes": "plan 侧工程派发的**能力面**退役（内核保留、惰性）。 **2026-12-10**：所属清单内容实质改动（交付证据归因批：pin 的 `lib/delegate-core.ts` / `prompts/*` / 消费文档 / config-guards 改动 ⇒ find 锚点刷新）⇒ 按 ADR D5 撤 `last_drill` 退 `proving`；同批 drill 后回填并转回 `active`。",
       "manifest_ref": "plan-delegate",
       "watch": [
         "opencode.jsonc.opencode-go",
@@ -116,21 +116,21 @@
     {
       "mechanism": "front-knowledge-capability",
       "adr_primary": "docs/adr/ADR-front-knowledge-capability.md",
-      "state": "active",
+      "state": "proving",
       "watch": [
         "lib/delegate-core.ts"
       ],
-      "notes": "**G2 delegate-knowledge-delivery** 的成员之一 —— 与同组机制**不可拆**（内核耦合）⇒ 退役必然连带同组 ⇒ 一份**组清单**覆盖全组（registry 条目用 `manifest_ref` 指向该清单）。组边界证据与评审 rubric 见 ADR 的 U11。 **2026-12-05（MULTI-AGENT-DESIGN.md 去实施化）**：清单移除落在已删节（§5/§6/§7）的 edit（这些 edit 的 `find` 随文档删除而失效）⇒ 清单内容实质改动 ⇒ 按 ADR D5 撤 `last_drill` 并退 proving；演练（隔离副本）后回填并转回 active。 演练（隔离副本，基线 `7914084`）PASS（`bun test tests/` exit 0）⇒ 已回填 `last_drill` 并转回 active。",
+      "notes": "**G2 delegate-knowledge-delivery** 的成员之一 —— 与同组机制**不可拆**（内核耦合）⇒ 退役必然连带同组 ⇒ 一份**组清单**覆盖全组（registry 条目用 `manifest_ref` 指向该清单）。组边界证据与评审 rubric 见 ADR 的 U11。 **2026-12-05（MULTI-AGENT-DESIGN.md 去实施化）**：清单移除落在已删节（§5/§6/§7）的 edit（这些 edit 的 `find` 随文档删除而失效）⇒ 清单内容实质改动 ⇒ 按 ADR D5 撤 `last_drill` 并退 proving；演练（隔离副本）后回填并转回 active。 演练（隔离副本，基线 `7914084`）PASS（`bun test tests/` exit 0）⇒ 已回填 `last_drill` 并转回 active。 **2026-12-10**：所属清单内容实质改动（交付证据归因批：pin 的 `lib/delegate-core.ts` / `prompts/*` / 消费文档 / config-guards 改动 ⇒ find 锚点刷新）⇒ 按 ADR D5 撤 `last_drill` 退 `proving`；同批 drill 后回填并转回 `active`。",
       "manifest_ref": "delegate-knowledge-delivery"
     },
     {
       "mechanism": "delegate-delivery-evidence",
       "adr_primary": "docs/adr/ADR-delegate-delivery-evidence.md",
-      "state": "active",
+      "state": "proving",
       "watch": [
         "lib/delegate-core.ts"
       ],
-      "notes": "**G2 delegate-knowledge-delivery** 的成员之一 —— 与同组机制**不可拆**（内核耦合）⇒ 退役必然连带同组 ⇒ 一份**组清单**覆盖全组（registry 条目用 `manifest_ref` 指向该清单）。组边界证据与评审 rubric 见 ADR 的 U11。 **2026-12-05（MULTI-AGENT-DESIGN.md 去实施化）**：清单移除落在已删节（§5/§6/§7）的 edit（这些 edit 的 `find` 随文档删除而失效）⇒ 清单内容实质改动 ⇒ 按 ADR D5 撤 `last_drill` 并退 proving；演练（隔离副本）后回填并转回 active。 演练（隔离副本，基线 `7914084`）PASS（`bun test tests/` exit 0）⇒ 已回填 `last_drill` 并转回 active。",
+      "notes": "**G2 delegate-knowledge-delivery** 的成员之一 —— 与同组机制**不可拆**（内核耦合）⇒ 退役必然连带同组 ⇒ 一份**组清单**覆盖全组（registry 条目用 `manifest_ref` 指向该清单）。组边界证据与评审 rubric 见 ADR 的 U11。 **2026-12-05（MULTI-AGENT-DESIGN.md 去实施化）**：清单移除落在已删节（§5/§6/§7）的 edit（这些 edit 的 `find` 随文档删除而失效）⇒ 清单内容实质改动 ⇒ 按 ADR D5 撤 `last_drill` 并退 proving；演练（隔离副本）后回填并转回 active。 演练（隔离副本，基线 `7914084`）PASS（`bun test tests/` exit 0）⇒ 已回填 `last_drill` 并转回 active。 **2026-12-10**：所属清单内容实质改动（交付证据归因批：pin 的 `lib/delegate-core.ts` / `prompts/*` / 消费文档 / config-guards 改动 ⇒ find 锚点刷新）⇒ 按 ADR D5 撤 `last_drill` 退 `proving`；同批 drill 后回填并转回 `active`。",
       "manifest_ref": "delegate-knowledge-delivery"
     },
     {
@@ -144,21 +144,21 @@
     {
       "mechanism": "backend-handoff-role-class",
       "adr_primary": "docs/adr/ADR-backend-handoff-role-class.md",
-      "state": "active",
+      "state": "proving",
       "watch": [
         "lib/role-policy.ts"
       ],
-      "notes": "**G3 role-class-write-set** 的成员之一 —— 与同组机制**不可拆**（内核耦合）⇒ 退役必然连带同组 ⇒ 一份**组清单**覆盖全组（registry 条目用 `manifest_ref` 指向该清单）。组边界证据与评审 rubric 见 ADR 的 U11。 ⚠ 2026-11-23：AC10④ 判据对象由「父篇 ADR 文件」收窄到「父篇 D3 决策锚点」（`openspec/changes/archive/2026-11-23-ac10-four-decision-anchor/`）⇒ 组清单 `role-class-write-set` 的 edits[113]/[114]/[115] 的 `find` 随实现更新 ⇒ 清单内容实质改动 ⇒ 按 ADR D5 撤 `last_drill` 并退 `proving`；演练证据下一提交回填（drill PASS 后转回 `active`）。 演练（隔离副本）PASS（基线 d4e1c9d）⇒ 回填 `last_drill` 并转回 `active`。 **2026-12-04（v2.98）**：清单内容实质改动（`model-fallback`：`delete` 增 `tests/model-fallback-chains.test.ts` + 2 处 `find` 重锚；`role-class-write-set`：`tests/real-repo-git-budget.test.ts` 的 `REAL_REPO_GUARDS` 锚点重锚 + 新增第 3 个真实仓 git helper `trackedFilesInRepo`）⇒ 按 ADR D5 撤 `last_drill` 并退 `proving`；下一步 commit #1 → 演练（隔离副本）→ 回填 `last_drill` 并转回 `active`（commit #2）。",
+      "notes": "**G3 role-class-write-set** 的成员之一 —— 与同组机制**不可拆**（内核耦合）⇒ 退役必然连带同组 ⇒ 一份**组清单**覆盖全组（registry 条目用 `manifest_ref` 指向该清单）。组边界证据与评审 rubric 见 ADR 的 U11。 ⚠ 2026-11-23：AC10④ 判据对象由「父篇 ADR 文件」收窄到「父篇 D3 决策锚点」（`openspec/changes/archive/2026-11-23-ac10-four-decision-anchor/`）⇒ 组清单 `role-class-write-set` 的 edits[113]/[114]/[115] 的 `find` 随实现更新 ⇒ 清单内容实质改动 ⇒ 按 ADR D5 撤 `last_drill` 并退 `proving`；演练证据下一提交回填（drill PASS 后转回 `active`）。 演练（隔离副本）PASS（基线 d4e1c9d）⇒ 回填 `last_drill` 并转回 `active`。 **2026-12-04（v2.98）**：清单内容实质改动（`model-fallback`：`delete` 增 `tests/model-fallback-chains.test.ts` + 2 处 `find` 重锚；`role-class-write-set`：`tests/real-repo-git-budget.test.ts` 的 `REAL_REPO_GUARDS` 锚点重锚 + 新增第 3 个真实仓 git helper `trackedFilesInRepo`）⇒ 按 ADR D5 撤 `last_drill` 并退 `proving`；下一步 commit #1 → 演练（隔离副本）→ 回填 `last_drill` 并转回 `active`（commit #2）。 **2026-12-10**：所属清单内容实质改动（交付证据归因批：pin 的 `lib/delegate-core.ts` / `prompts/*` / 消费文档 / config-guards 改动 ⇒ find 锚点刷新）⇒ 按 ADR D5 撤 `last_drill` 退 `proving`；同批 drill 后回填并转回 `active`。",
       "manifest_ref": "role-class-write-set"
     },
     {
       "mechanism": "class-write-scope-alignment",
       "adr_primary": "docs/adr/ADR-class-write-scope-alignment.md",
-      "state": "active",
+      "state": "proving",
       "watch": [
         "lib/role-policy.ts"
       ],
-      "notes": "**G3 role-class-write-set** 的成员之一 —— 与同组机制**不可拆**（内核耦合）⇒ 退役必然连带同组 ⇒ 一份**组清单**覆盖全组（registry 条目用 `manifest_ref` 指向该清单）。组边界证据与评审 rubric 见 ADR 的 U11。 ⚠ 2026-11-23：AC10④ 判据对象由「父篇 ADR 文件」收窄到「父篇 D3 决策锚点」（`openspec/changes/archive/2026-11-23-ac10-four-decision-anchor/`）⇒ 组清单 `role-class-write-set` 的 edits[113]/[114]/[115] 的 `find` 随实现更新 ⇒ 清单内容实质改动 ⇒ 按 ADR D5 撤 `last_drill` 并退 `proving`；演练证据下一提交回填（drill PASS 后转回 `active`）。 演练（隔离副本）PASS（基线 d4e1c9d）⇒ 回填 `last_drill` 并转回 `active`。 **2026-12-04（v2.98）**：清单内容实质改动（`model-fallback`：`delete` 增 `tests/model-fallback-chains.test.ts` + 2 处 `find` 重锚；`role-class-write-set`：`tests/real-repo-git-budget.test.ts` 的 `REAL_REPO_GUARDS` 锚点重锚 + 新增第 3 个真实仓 git helper `trackedFilesInRepo`）⇒ 按 ADR D5 撤 `last_drill` 并退 `proving`；下一步 commit #1 → 演练（隔离副本）→ 回填 `last_drill` 并转回 `active`（commit #2）。",
+      "notes": "**G3 role-class-write-set** 的成员之一 —— 与同组机制**不可拆**（内核耦合）⇒ 退役必然连带同组 ⇒ 一份**组清单**覆盖全组（registry 条目用 `manifest_ref` 指向该清单）。组边界证据与评审 rubric 见 ADR 的 U11。 ⚠ 2026-11-23：AC10④ 判据对象由「父篇 ADR 文件」收窄到「父篇 D3 决策锚点」（`openspec/changes/archive/2026-11-23-ac10-four-decision-anchor/`）⇒ 组清单 `role-class-write-set` 的 edits[113]/[114]/[115] 的 `find` 随实现更新 ⇒ 清单内容实质改动 ⇒ 按 ADR D5 撤 `last_drill` 并退 `proving`；演练证据下一提交回填（drill PASS 后转回 `active`）。 演练（隔离副本）PASS（基线 d4e1c9d）⇒ 回填 `last_drill` 并转回 `active`。 **2026-12-04（v2.98）**：清单内容实质改动（`model-fallback`：`delete` 增 `tests/model-fallback-chains.test.ts` + 2 处 `find` 重锚；`role-class-write-set`：`tests/real-repo-git-budget.test.ts` 的 `REAL_REPO_GUARDS` 锚点重锚 + 新增第 3 个真实仓 git helper `trackedFilesInRepo`）⇒ 按 ADR D5 撤 `last_drill` 并退 `proving`；下一步 commit #1 → 演练（隔离副本）→ 回填 `last_drill` 并转回 `active`（commit #2）。 **2026-12-10**：所属清单内容实质改动（交付证据归因批：pin 的 `lib/delegate-core.ts` / `prompts/*` / 消费文档 / config-guards 改动 ⇒ find 锚点刷新）⇒ 按 ADR D5 撤 `last_drill` 退 `proving`；同批 drill 后回填并转回 `active`。",
       "manifest_ref": "role-class-write-set"
     },
     {

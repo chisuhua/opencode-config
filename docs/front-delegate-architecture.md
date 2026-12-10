@@ -464,6 +464,10 @@ await ctx.tool.transform((editor: any) => {
     - 写盘类工具口径：`edit` / `write` / `patch` / `apply_patch` / `multiedit`；**shell 不算**（无法从命令文本判定是否落盘），shell 写出的产物由 `artifacts` 兜底。
     - ⚠ **判定只看本轮消息**（`sliceRoundMessages(messages, baselineMessageID)`）：resume 时历史轮次的写盘调用会掩盖本轮零交付。找不到 baseline 时退回全量（宁可漏报不误报）。
     - ⚠ `artifacts` 是 **git 可见口径**：`.gitignore` 内、工程根外、worktree 内的改动都数不到 → `artifacts=0` 不是"什么都没改"的证明。
+  - ⚠ **已提交产物的可见性（2026-12-10 修订）**：`git status` 只覆盖**工作树 + 暂存区** ⇒ 后端**提交**自己的产出后工作树干净 ⇒ 「真的改了」会被报成「没改」（实测见 `ADR` 草案与 `.rddf/reviews/adr-delegate-committed-change-evidence-draft.md`）。
+    - ⇒ 变更集分两层：**可归因集 A**（`changed_files`：工作树差集 ∪ **本后端 session 观测到的提交**）与**不可归因集 U**（`changed_files_unattributed`：他人提交 / 切到既有分支 / rebase 带入）。
+    - ⇒ **归因键 = sessionID**（插件在提交**成功**时观测；git 不记录写入者 ⇒ 作者/提交者/消息都不可作凭据）。
+    - ⇒ **U 只报告**：不归责后端、不据此判越界、不据此回滚；复核基线用 `evidence_base` / `evidence_head`（派发方不要自己猜基线）。
 
 ### 6.8 完成判据（DoD）
 
@@ -615,7 +619,7 @@ cd ~/.config/opencode && git checkout <上一个 commit>
 | 12 | **首次运行中的 session 无 idle** | busy 判不出来 | 用「最后消息时间 > 最后 idle」 |
 | 13 | **文件型 scope 的 `x/*` 匹配不到 `x`** | 写入被拒 | 同时产出 `x` 与 `x/*` |
 | 14 | **登记晚于 prompt** | 工程 session 角色退化为 `general` | registerSession 必须在 prompt 之前 |
-| 15 | **单次 `git status` 误报越界** | 委托前就存在的脏文件被算成越界 | 前后差集 |
+| 15 | **单次 `git status` 误报越界** | 委托前就存在的脏文件被算成越界 | 前后差集（**已提交通道同样套 `before` 过滤** ⇒ 旧脏路径不回流） |
 | 16 | **git 对象文件只读** | 复制 fixture 报 EACCES | 只复制工作树，重新 `git init` |
 
 ---
@@ -678,7 +682,7 @@ python3 -c "import json,re;json.loads(re.sub(r'^\s*//.*$','',open('opencode.json
 | **grants** | 用户预批的特殊操作，随 session permissions 一次性定型 |
 | **pair** | front session ↔ 工程 session 的登记（pair.json） |
 | **scope 强制点** | scope → edit 规则，使 scope 外改不动（权限层） |
-| **scope 检测点** | 前后 `git status` 差集 + scope 过滤（事后可见） |
+| **scope 检测点** | **可归因**变更集（工作树差集 ∪ 本 session 观测到的提交）+ scope 过滤（事后可见）；**不可归因**集只报告、不判越界 |
 | **门控** | `options.permission` 独立 action + 顶层全 deny + `front` / `plan` 各 allow（各五项） |
 
 ### 10.2 上游源码索引（`/workspace/project/opencode`，只读参考）

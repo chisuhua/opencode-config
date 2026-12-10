@@ -141,10 +141,12 @@ grant `edit` 会让 `scope` 的强制点失效）。
 | `outcome` | 见下表 |
 | `blocked_reason` / `blocked_action` | **被权限拦了**。front 会原样告诉你被拒的是什么，并问你要不要追加一条 grant |
 | `out_of_scope_files` | **改了 scope 外的文件**。front 必须点名告知 |
-| `changed_files` | 本次实际新增/变更的文件 |
+| `changed_files` | 本次**可归因**的新增/变更文件（工作树差集 ∪ 本后端 session 观测到的提交；委托前就脏的路径不回流） |
+| `changed_files_unattributed` | 窗口内另有**不可归因**的路径（他人提交 / 切到既有分支 / rebase 带入）⇒ **只报告**：不归责后端、不据此判越界、不据此回滚 |
+| `evidence_base` / `evidence_head` | 委托窗口两端的 `HEAD`（**复核用的唯一基线**，不要自己猜基线） |
 | `last_assistant_text` | 工程 session 的最终说明 |
 | `no_work_evidence` | **没有交付证据**（`true`）——工程 session 可能只输出了角色开场白就结束，而宿主仍记为 succeeded。此时 front **不会**说"已完成" |
-| `tool_calls` / `write_tool_calls` / `artifacts` | 交付证据的三个数：工具调用总数 / 写盘类调用数 / 本次产生的文件变更数（**git 可见口径**：被忽略、工程根外、worktree 内的改动数不到） |
+| `tool_calls` / `write_tool_calls` / `artifacts` | 交付证据的三个数：工具调用总数 / 写盘类调用数 / **可归因**的文件变更数（**git 可见口径**：被忽略、工程根外、worktree 内的改动数不到；**后端提交过产物时也算进去**） |
 | `final_is_role_opening` / `model_switched` | 最后一条文本是不是角色开场白 / 本轮是否中途换过模型（"停住"的两个信号） |
 | `resumed_by_other_front` | 续接的是上次那个 session（正常：隔天回来继续） |
 

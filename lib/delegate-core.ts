@@ -1,5 +1,12 @@
 import { execFileSync } from "node:child_process"
 import {
+  attributeChanges,
+  gitHeadSha,
+  gitStatusPathsZ,
+  gitTreeDiffPaths,
+  readObservations,
+} from "./delegate-commit-attribution.ts"
+import {
   existsSync,
   mkdirSync,
   readFileSync,
@@ -707,6 +714,9 @@ export const DELEGATE_RESULT_FIELDS: readonly string[] = [
   "blocked_all",
   "out_of_scope_files",
   "changed_files",
+  "changed_files_unattributed",
+  "evidence_base",
+  "evidence_head",
   "scope_check",
   "last_assistant_text",
   "tool_calls",
@@ -2501,7 +2511,11 @@ export function delegateToolDefinition(ctx: any): any {
             { bumpClaim: true }, // 认领 ⇒ 归属变更 ⇒ claim_gen +1
           )
           // 变更检测基准 = workRoot（在主仓跑 git status 数不到 worktree 的变更）。
-          const statusBefore = vcs ? gitStatusPaths(workRoot) : []
+          // ⚠ 路径统一用 `-z` 归一（与 `lib/delegate-commit-attribution.ts` 的采集口径一致 ⇒
+          //   before/after 两套集合不会因引号 / rename 形态不同而错配）。
+          const statusBefore = vcs ? gitStatusPathsZ(workRoot) : []
+          // ⚠ 窗口基线（HEAD）：用于算「窗口内树差分」⇒ 不可归因集 U 的来源。
+          const baseHead = vcs ? gitHeadSha(workRoot) : null
 
           const before = await ctx.session.get({ sessionID })
           const beforeMessages = await ctx.session.context({ sessionID })
@@ -2590,10 +2604,21 @@ export function delegateToolDefinition(ctx: any): any {
           const { blocked_reason, blocked_action, blocked_all } = extractBlocked(messages)
           const assistantText = lastAssistantText(messages)
 
-          const statusAfter = vcs ? gitStatusPaths(workRoot) : []
-          const beforeSet = new Set(statusBefore)
-          // 只报告本次委托期间新增/变更的文件（委托前就存在的脏文件不算越界）
-          const changed = statusAfter.filter((file) => !beforeSet.has(file))
+          const statusAfter = vcs ? gitStatusPathsZ(workRoot) : []
+          // ⚠ **归因**（ADR 草案 B′ 路径，`lib/delegate-commit-attribution.ts`）：
+          //   **可归因集 A** = 工作树差集 ∪ **本后端 session 观测到的提交**（插件在提交**成功**时记）；
+          //   其余窗口内变化（他人提交 / 切到既有分支 / rebase 带入）只进 **U（不可归因）**：
+          //   **只报告，不归责后端、不据此判越界、不据此回滚**。
+          const observations = vcs ? readObservations(workRoot) : []
+          const attribution = attributeChanges({
+            sessionID,
+            beforePaths: statusBefore,
+            afterPaths: statusAfter,
+            observed: observations,
+            treeDiffPaths: vcs ? gitTreeDiffPaths(workRoot, baseHead) : [],
+          })
+          const changed = attribution.attributable
+          const changedUnattributed = attribution.unattributable
           const scopeAbs = brief.scope.map((s) => {
             const t = s.replace(/^\.\//, "").replace(/\/+$/, "")
             return isAbsolute(t) ? path.resolve(t) : path.resolve(workRoot, t)
@@ -2663,6 +2688,9 @@ export function delegateToolDefinition(ctx: any): any {
             blocked_all,
             out_of_scope_files: outOfScope,
             changed_files: changed,
+            changed_files_unattributed: changedUnattributed,
+            evidence_base: baseHead,
+            evidence_head: vcs ? gitHeadSha(workRoot) : null,
             scope_check: vcs ? "ok" : "unavailable",
             last_assistant_text: assistantText,
             // 交付面证据（静默失败）：no_work_evidence=true 时 outcome 仍可能是 succeeded，

@@ -390,7 +390,13 @@ const FIND_SHAPE_BASELINE: Record<string, { sep: number; pipe: number; maxLen: n
   //   —— 拆它们会破坏 JS 语法 ⇒ 该清单**留在表内**，登记当前实测值（只减不增）。
   "governance-paths-config.json": { sep: 1, pipe: 1, maxLen: 3541 },
   "model-fallback.json": { sep: 1, pipe: 2, maxLen: 3003 },
-  "plan-delegate.json": { sep: 1, pipe: 1, maxLen: 4849 },
+  // ⚠ 2026-12-10：`maxLen` 4849 → 5062（**+213**）。原因：本清单 pin 的
+  //   `prompts/plan.md` 「委派工程实施」整节里**新增了一行**「收回后复核」口径
+  //   （交付证据的归因：复核基线以 delegate 返回的 `evidence_base`/`evidence_head` 为准，
+  //   并区分「不可归因路径」）。⇒ 回滚该节必须把这一行一起回退 ⇒ find 合法变长。
+  //   ⚠ **违规类别未变**（sep/pipe 不变；maxLen 本就超 `MAX_FIND_LEN` ⇒ 已是登记在册的存量违规）
+  //   ⇒ 本次只是把**基线**重新实测对齐，不是新增违规面。
+  "plan-delegate.json": { sep: 1, pipe: 1, maxLen: 5062 },
   "plan-topics.json": { sep: 1, pipe: 1, maxLen: 5229 },
   "role-class-write-set.json": { sep: 3, pipe: 3, maxLen: 8844 },
   "rollback-manifest-enforcement.json": { sep: 0, pipe: 1, maxLen: 752 },

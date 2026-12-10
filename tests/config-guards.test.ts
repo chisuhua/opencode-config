@@ -1703,6 +1703,9 @@ describe("subagent 输入契约：规则真源 ↔ prompt / description 一致",
         "rollback-drill.ts",
         // L2 强制化（ADR-rollback-manifest-enforcement）：机制登记表的一致性判据（纯逻辑）
         "rollback-registry.ts",
+        // 交付证据的变更**归因**核心（ADR 草案「可归因已提交变更」B′ 路径）：
+        //   可归因集 A（工作树差集 ∪ 本后端 session 观测到的提交）/ 不可归因集 U + 观测存储
+        "delegate-commit-attribution.ts",
       ],
     }
     for (const [dir, expected] of Object.entries(EXPECTED)) {

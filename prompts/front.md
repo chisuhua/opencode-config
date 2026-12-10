@@ -136,7 +136,8 @@ grants: [{ "action": "shell", "resource": "git push *" }, { "action": "external_
 - `host_outcome`：宿主原始结果（`unverified` 时恒为 `succeeded`）。排障与如实转述时用它说明「宿主说成功，但没有交付证据」。
 - `blocked_reason` / `blocked_action`：工程 session 被权限拦了。**不要换写法绕过**——把被拒的操作原样告诉用户，问是否追加一条 `grants` 后重新委托。
 - `out_of_scope_files`：本次委托改了 scope 外的文件。**必须向用户点名**并说明。
-- **收回后复核**：后端返回后用 `git status` 复核实际改动是否都在 scope 内（`artifacts` / `out_of_scope_files` 只覆盖 git 视野内的部分，见下条 ⚠）。
+- **收回后复核**：后端返回后复核实际改动是否都在 scope 内。**以 delegate 返回的 `evidence_base` / `evidence_head` 为准**（不要自己猜基线）：`git status` **与** `git diff --name-only <evidence_base>..<evidence_head>`（**两条都要看** —— 后端提交过产物时 `git status` 会是空的）。`artifacts` / `out_of_scope_files` 只覆盖**可归因**的变更（git 视野内的部分），见下条 ⚠。
+  - ⚠ **`changed_files_unattributed`** = 窗口内另有**不可归因**的路径（他人提交 / 切到既有分支 / rebase 带入）⇒ **不归责后端、不据此判越界、不据此回滚**；需要时人工核对即可。
   - ⚠ **`role_class=verifier` 的额外复核**：若该后端走了 `rdd-verifier` skill，**状态机必须由它自己写**（verdict cache `.rddf/state/verifier/.ac-verdict-<change>.json` + 轮次 `.rddf/state/verifier/<change>.json`）—— 这些文件被 gitignore ⇒ **`git status` / `artifacts` 数不到**，必须**按路径直接查存在性**。缺 ⇒ **后端违约**（不是「没写不违规」）：查 `scope` 是否真含 `.rddf/state/verifier`（缺 ⇒ scope 问题 ⇒ **重派**；含却没写 ⇒ 记违约并按「交回后的收尾三问」处置）。**跨会话 resume** 时原 `scope` 不落盘 ⇒ 查不到就**视为缺 ⇒ 重派**。
 - `last_assistant_text`：工程 session 的最终说明，原样转述（可精简，但不得改写结论）。
   - ⚠ 若首行是 `HANDOFF: <kind>` ⇒ 这**不是完成，是交回** ⇒ 按「交回后的收尾三问」小节取证与分流（唯一真源在 `prompts/plan.md`）。

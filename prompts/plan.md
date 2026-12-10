@@ -91,7 +91,7 @@ owns: .rddf/state/verifier/<name>.json, .rddf/state/verifier/<name>.audit.jsonl,
     - 错误信息指向 `scripts/arch-docs-init.sh`（本工程没有架构文档目录）⇒ **先初始化**，不是改派（改派 builder 也写不了架构文档）。
   - ② **宽目标**（`scope` 是架构文档目录的祖先，如 `.`）⇒ 后端写越界路径被**权限拒** ⇒ 后端 `HANDOFF:` 交回 ⇒ 收到首行时先判「是类选错，还是计划缺信息」，再决定**重派**哪一类。
 - **scope 与类必须相容**：`scope` 的**每一项**都要 ⊆ 该类的允许集，**任一项越界即被硬拒**（不是「有交集即放行」）——派发前先自查，别等被拒。
-- **收回后复核**：后端返回后用 `git status` 复核是否改了 scope 外的文件（越界必须点名告知用户）。
+- **收回后复核**：后端返回后复核是否改了 scope 外的文件（越界必须点名告知用户）。**以 delegate 返回的 `evidence_base` / `evidence_head` 为准**（`git status` **与** `git diff --name-only <evidence_base>..<evidence_head>`；**后端提交过产物时 `git status` 会是空的**）。⚠ `changed_files_unattributed` 是**不可归因**路径 ⇒ **不归责后端、不据此判越界、不据此回滚**。
 - 该字段现在**始终生效**：缺省 `builder`；非法值（`null` / 空串 / 其它）直接抛；`kind=knowledge` 与它互斥。
 - 你自己**不写** ADR / 验收报告：`architect` / `verifier` 类也是**派发**出去的（写动作只发生在后端 session 内）。
 

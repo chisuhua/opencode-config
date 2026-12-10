@@ -1,0 +1,257 @@
+/**
+ * 交付证据的**变更归因**核心（ADR 草案 `adr-delegate-committed-change-evidence-draft.md` 的 B′ 路径）。
+ *
+ * ## 为什么需要它
+ *
+ * `delegate` 的交付证据原先只看 `git status --porcelain`（工作树 + 暂存区）⇒
+ * **build 后端按角色矩阵提交自己的产出后工作树干净** ⇒ 「真的改了」被报成「没改」
+ * （实测：e2e `RG-7` 后端提交了 `src/backend-write-gate-probe.txt`，delegate 返回
+ * `changed_files: []` / `artifacts: 0`）。
+ *
+ * ## 为什么不能用 git 历史做归因（**核心教训，勿重复踩**）
+ *
+ * `git rev-list <base>..HEAD` 是**可达性差集**，**不是**「窗口内新建的提交集合」——
+ * 它不含创建时间、也不含写入者。实测（`tests/delegate-commit-attribution.test.ts` §场景 ①）：
+ * 窗口内 checkout 到**既有**后代分支、**零新提交**时，它仍把两个**既有提交**列进来；
+ * 同分支的**他人提交**也会被列入 ⇒ 若据此当作「本后端的交付」⇒ 既会**假越界**，
+ * 又会**洗绿** `no_work_evidence`（`artifacts>0` 会清除该标志）。
+ *
+ * ⇒ **归因键只能是「观测」**：由插件在提交**成功**时记录（sessionID + commit sha + 路径），
+ *   归因键 = **sessionID**（不是 git 身份 —— 作者/提交者/消息都不可作凭据）。
+ *
+ * ## 本模块的职责边界
+ *
+ * - **纯函数** `attributeChanges`：输入已采集好的路径/观测，输出「可归因集 A」与「不可归因集 U」。
+ *   ⇒ 可单测、可穷举，不碰任何运行时。
+ * - **采集辅助**：`gitTreeDiffPaths` / `gitCommitPaths` / `gitCommitReachable` / `gitStatusPathsZ`。
+ *   ⚠ 路径一律用 **`-z`**（NUL 分隔）采集 ⇒ 统一归一（引号 / rename / 空格），
+ *   避免「不同 git 命令给出不同路径形态」造成的口径漂移。
+ */
+
+import { execFileSync } from "node:child_process"
+import { createHash } from "node:crypto"
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs"
+import { homedir } from "node:os"
+import path from "node:path"
+
+/** 一次**提交成功**的观测（由插件在 `execute.after` 记录）。 */
+export interface CommitObservation {
+  /** 执行该提交的**后端 session**（归因键）。 */
+  sessionID: string
+  /** 提交 sha。 */
+  sha: string
+  /** 该提交改动的路径（仓库根相对）。 */
+  paths: string[]
+  /** 观测时间（毫秒）。 */
+  at: number
+  /** 该 sha 是否仍可达（被 rebase / amend 改写后为 false）。 */
+  reachable: boolean
+}
+
+export interface AttributionInput {
+  /** 本次委托的**后端 sessionID**（= 归因键）。 */
+  sessionID: string
+  /** 委托**前**的工作树状态路径集（`git status`）。 */
+  beforePaths: string[]
+  /** 委托**后**的工作树状态路径集。 */
+  afterPaths: string[]
+  /** 窗口内**全部**提交观测（可能含其它 session 的）。 */
+  observed: CommitObservation[]
+  /** 窗口内的**树差分**路径集（T = `git diff <base>..HEAD`）。 */
+  treeDiffPaths: string[]
+}
+
+export interface AttributionResult {
+  /** 可归因集 A：能指认到「本后端 session 本轮」的变更。 */
+  attributable: string[]
+  /** 不可归因集 U：窗口内另有变化，但**指认不到**本后端（他人提交 / 既有分支切换 / rebase 带入）。 */
+  unattributable: string[]
+}
+
+const uniq = (xs: string[]): string[] => [...new Set(xs)].sort()
+
+/**
+ * 变更归因（纯函数）。
+ *
+ * 规则（与 ADR 草案 §7.3 的 B′ 路径一致）：
+ *
+ * - **A（可归因）** = ① 工作树差集（`after \ before`）② **本 session 观测到、且 sha 仍可达**的提交路径
+ *   （并同样套 `before` 过滤 ⇒ 委托前就脏的路径不回流）。
+ * - **U（不可归因）** = (T \ A) ∪ {其它 session 观测到的路径} ∪ {本 session 观测到但 sha 已不可达的路径}
+ *   ⇒ U **只报告**：不得据此判越界、不得据此归责后端、不得据此回滚。
+ *
+ * @returns `{ attributable, unattributable }`（各自已去重且有序）
+ */
+export function attributeChanges(input: AttributionInput): AttributionResult {
+  const beforeSet = new Set(input.beforePaths)
+  // ① 工作树差集
+  const worktreeDelta = input.afterPaths.filter((p) => !beforeSet.has(p))
+  // ② 本 session 的提交观测（可达 + 未被 before 过滤）
+  const ownAttributed = input.observed
+    .filter((o) => o.sessionID === input.sessionID && o.reachable)
+    .flatMap((o) => o.paths)
+    .filter((p) => !beforeSet.has(p))
+  const attributable = uniq([...worktreeDelta, ...ownAttributed])
+  // U：树差分里归因不到的 + 明确**不可归因**的观测
+  const aSet = new Set(attributable)
+  const treeDiffUnattributed = input.treeDiffPaths.filter((p) => !aSet.has(p))
+  const otherObserved = input.observed
+    .filter((o) => !(o.sessionID === input.sessionID && o.reachable))
+    .flatMap((o) => o.paths)
+  // ⚠ U 也套 `before` 过滤：委托前就脏的路径即便被窗口内的提交一并带入，也**不进** U
+  //   （否则用户会看到「窗口内另有变更」，而它其实是委托前就存在的脏文件）。
+  const unattributable = uniq([...treeDiffUnattributed, ...otherObserved]).filter((p) => !beforeSet.has(p))
+  return { attributable, unattributable }
+}
+
+// ── 采集辅助（真 git；路径一律 -z 归一）────────────────────────────────────
+
+/** 读 `git <args>` 的 NUL 分隔输出（`-z`）⇒ 路径数组。 */
+function readNullSeparated(root: string, args: string[]): string[] {
+  try {
+    const out = execFileSync("git", args, {
+      cwd: root,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    })
+    return out
+      .split("\0")
+      .map((p) => p.trim())
+      .filter((p) => p.length > 0)
+  } catch {
+    return []
+  }
+}
+
+/** 当前 HEAD（无提交 / 非 git 仓 ⇒ `null`）。 */
+export function gitHeadSha(root: string): string | null {
+  try {
+    const sha = execFileSync("git", ["rev-parse", "HEAD"], {
+      cwd: root,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim()
+    return sha.length > 0 ? sha : null
+  } catch {
+    return null
+  }
+}
+
+/** 窗口内的**树差分**路径集（T）。`baseHead` 为 null（unborn HEAD / 无基线）⇒ 空数组。 */
+export function gitTreeDiffPaths(root: string, baseHead: string | null): string[] {
+  if (!baseHead) return []
+  return readNullSeparated(root, ["diff", "--name-only", "-z", `${baseHead}..HEAD`])
+}
+
+/** 某个提交改动的路径（仓库根相对）。 */
+export function gitCommitPaths(root: string, sha: string): string[] {
+  return readNullSeparated(root, ["show", "--name-only", "--pretty=format:", "-z", sha])
+}
+
+/**
+ * 该 sha 是否仍是**当前历史里的祖先**（被 rebase / amend / reset 改写后为 false）。
+ *
+ * ⚠ **不能用 `cat-file -e` 判「可达」**：改写历史后**旧对象仍在对象库里**
+ *   （实测：`git reset --hard` 后 `cat-file -e` 仍为真）⇒ 那会把「已被改写的提交」
+ *   继续算作本后端的交付 ⇒ 必须判**是不是 HEAD 的祖先**。
+ */
+export function gitCommitReachable(root: string, sha: string): boolean {
+  try {
+    execFileSync("git", ["merge-base", "--is-ancestor", sha, "HEAD"], {
+      cwd: root,
+      stdio: ["ignore", "pipe", "ignore"],
+    })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** 工作树状态路径集（`-z` 归一；与 `gitStatusPaths` 的 porcelain 解析**并列存在**，迁移时统一）。 */
+export function gitStatusPathsZ(root: string): string[] {
+  try {
+    const out = execFileSync("git", ["status", "--porcelain", "-z"], {
+      cwd: root,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    })
+    const paths: string[] = []
+    // `-z` 下 rename 形态是「旧路径\0新路径\0」⇒ 解析时成对处理
+    const parts = out.split("\0").filter((p) => p.length > 0)
+    for (let i = 0; i < parts.length; i++) {
+      const entry = parts[i]!
+      const code = entry.slice(0, 2)
+      const path = entry.slice(3)
+      if (code[0] === "R" || code[0] === "C") {
+        // rename/copy：下一个 part 是新路径 ⇒ 两者都算变更
+        paths.push(path)
+        const next = parts[i + 1]
+        if (next) {
+          paths.push(next)
+          i++
+        }
+        continue
+      }
+      paths.push(path)
+    }
+    return paths.map((p) => p.trim()).filter((p) => p.length > 0)
+  } catch {
+    return []
+  }
+}
+
+// ── 观测存储（**仓外**，避免污染目标仓库）────────────────────────────────────
+//
+// ⚠ **为什么放仓外**：`~/.local/share/opencode/commit-observations/<workRoot 哈希>.jsonl`
+//   - 目标仓库的 `.gitignore` **不一定**忽略观测文件 ⇒ 写进仓内会**自己把自己变成变更**
+//     ⇒ 观测文件本身会被算进 diff ⇒ 自污染。
+//   - 仓外路径不依赖目标仓库的忽略规则 ⇒ 任何仓库都安全。
+const OBS_DIR = path.join(homedir(), ".local", "share", "opencode", "commit-observations")
+
+/** 观测文件路径（按 workRoot 哈希分桶）。 */
+export function observationStorePath(workRoot: string): string {
+  const key = createHash("sha1").update(path.resolve(workRoot)).digest("hex").slice(0, 16)
+  return path.join(OBS_DIR, `${key}.jsonl`)
+}
+
+/** 追加一条观测（append-only，一行一条 JSON）。 */
+export function appendObservation(obs: { workRoot: string; sessionID: string; sha: string; paths: string[]; at: number }): void {
+  try {
+    mkdirSync(OBS_DIR, { recursive: true })
+    const file = observationStorePath(obs.workRoot)
+    appendFileSync(file, JSON.stringify(obs) + "\n", "utf8")
+  } catch {
+    // 观测失败**不得**影响调用方（它只是证据，不是门禁）
+  }
+}
+
+/** 读该 workRoot 的全部观测（`reachable` 在**读时**重算 ⇒ 提交被改写后自动不可达）。 */
+export function readObservations(workRoot: string): CommitObservation[] {
+  const file = observationStorePath(workRoot)
+  if (!existsSync(file)) return []
+  let raw = ""
+  try {
+    raw = readFileSync(file, "utf8")
+  } catch {
+    return []
+  }
+  const out: CommitObservation[] = []
+  for (const line of raw.split("\n")) {
+    const t = line.trim()
+    if (!t) continue
+    try {
+      const o = JSON.parse(t) as { sessionID?: string; sha?: string; paths?: string[]; at?: number }
+      if (!o.sessionID || !o.sha) continue
+      out.push({
+        sessionID: o.sessionID,
+        sha: o.sha,
+        paths: Array.isArray(o.paths) ? o.paths.map(String) : [],
+        at: typeof o.at === "number" ? o.at : 0,
+        reachable: gitCommitReachable(workRoot, o.sha),
+      })
+    } catch {
+      // 坏行跳过（观测文件是 append-only ⇒ 半行可能来自崩溃）
+    }
+  }
+  return out
+}
