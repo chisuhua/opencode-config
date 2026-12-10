@@ -20,6 +20,8 @@
 # 环境变量：
 #   E2E_REPO        e2e 仓路径（默认 /workspace/main/rdd-workflow-e2e）
 #   OPENCODE_BIN    opencode 绝对路径（默认 `command -v opencode`）
+#   CASE_TIMEOUT    单个 bats 文件的超时上限（秒）；**默认空 = 按文件内用例数自适应**
+#                   （300s + 240s/条；真会话实测 ≈ 2.6~3 min/条 ⇒ 固定 900s 会截断大文件）
 #
 # ⚠ E2E-TRIGGER-COVERAGE-GAP：触发表只覆盖下列文件的映射；`test_role_class_runtime` /
 #   `test_independent_build_session` / `test_evidence_discipline` / `test_oracle_intent_gate`
@@ -34,7 +36,10 @@ LOG="$STATE_DIR/e2e-runtime.log"
 E2E_REPO="${E2E_REPO:-/workspace/main/rdd-workflow-e2e}"
 OPENCODE_BIN="${OPENCODE_BIN:-$(command -v opencode || true)}"
 LOCK_STALE_SECONDS="${LOCK_STALE_SECONDS:-21600}"   # 6h
-CASE_TIMEOUT="${CASE_TIMEOUT:-900}"
+# 单个 bats **文件**的超时上限。空 ⇒ 按该文件的用例数**自适应**（见 run_one 的 case_timeout_s）。
+# ⚠ 2026-12-10 实测：固定 900s 会把 8 条真会话的文件截断在第 7 条（exit 124）
+#   ⇒ 周期性「fail / undetermined」噪声（其中一半与被测代码无关）。
+CASE_TIMEOUT="${CASE_TIMEOUT:-}"
 MAX_RUNS=20
 
 MODE="run"
@@ -311,8 +316,19 @@ for c in "${CASES[@]}"; do
     continue
   fi
   echo "  - $c: running…"
+  # 单文件超时：**按用例数自适应**（真会话实测 ≈ 2.6~3 min/条）
+  #   ⇒ 固定值必然截断大文件（2026-12-10：8 条文件被 900s 截断在第 7 条 ⇒ 假 fail）。
+  #   ⇒ 300s 启动余量 + 每条 240s；`CASE_TIMEOUT` 环境变量可强制覆盖。
+  local case_timeout_s n_tests
+  if [[ -n "$CASE_TIMEOUT" ]]; then
+    case_timeout_s="$CASE_TIMEOUT"
+  else
+    n_tests="$(grep -c '^@test ' "$f" 2>/dev/null || echo 1)"
+    [[ "$n_tests" =~ ^[0-9]+$ ]] && [[ "$n_tests" -ge 1 ]] || n_tests=1
+    case_timeout_s=$(( 300 + 240 * n_tests ))
+  fi
   out="$(cd "$E2E_REPO" && E2E_REAL_RUNTIME=1 TMPDIR="$E2E_REPO/.tmp-rt" \
-        timeout "$CASE_TIMEOUT" bats --formatter tap "tests/integration/$c" 2>&1)"
+        timeout "$case_timeout_s" bats --formatter tap "tests/integration/$c" 2>&1)"
   rc=$?
   fail=0; und=0; okn=0
   while IFS= read -r line; do
