@@ -3,6 +3,12 @@
   "mechanism": "model-fallback",
   "adr": ".rddf/reviews/model-fallback-verify.md",
   "notes": "覆盖面 = 模型降级链（`model-fallback`）的退役：机制文件 5 件（`lib/model-fallback-core.ts` / `plugins/model-fallback.ts` / `tests/model-fallback-core.test.ts` / `docs/model-fallback-usage.md` / `model-fallback.json` 配置）+ 14 条 edits（新增文件闸门 EXPECTED 两项 / MAD 的 provider 表与选型表三处 §5.4 引用 / §5.4 整节 / 文件树三行（末位子项的 `└──` 标记同步改）/ 验证表三行 / 已知限制第 6 条 / tests/README 覆盖表行 / front-delegate-testing 两处清单 / subagent-contract 头注释的交叉引用）。⚠ **本机制无 ADR**（其验收报告自述「本仓库无 ADR」）⇒ 清单的 `adr` 字段指向**验收报告**（`.rddf/reviews/model-fallback-verify.md`，含 2026-11-06 architect 设计 + 用户选定的 D 方案 + 11 条判据），它**保留**（决策记录不是机制）。⚠ **实测发现（对 L2 ADR 的口径缺口）**：`ADR-rollback-manifest-enforcement` 的 M2 要求 `adr_primary` **必须落在 `docs/adr/`** ⇒ 本机制（无 ADR）**无法合法登记** ⇒ 待补口径（「机制 ⇒ ADR」并不成立）。⚠ `model-fallback.json`（仓库根的降级链配置）**一并删除** —— 它是本机制的配置面（插件退役后无读者）；预置链恢复为 `lib/model-fallback-core.ts` 的内置默认链。⚠ 插件由宿主**自动发现**（`plugins/` 目录）⇒ `opencode.jsonc` 无登记项 ⇒ 删文件即注销。 ⚠ 2026-11-23 补 `retire: [\"model-fallback\"]`：原清单只删机制文件、不动 registry ⇒ 回滚后条目悬空（`proving` + `watch` 路径已不存在 ⇒ M7 红，隔离副本实测 1 fail）。经结构化退役通道把条目转 `retired`（`retired_at`=执行日 / `retired_evidence`=本清单的 `adr`）。 ⚠ **2026-12-03（v2.96）登记的已登记残留**：`docs/MULTI-AGENT-DESIGN.md` §2.1 的 v2.96 订正注记里提到「同批同步 … / §5.4 生效链与 …」，而本清单的 `edits[5]` 回滚时**删除 §5.4 整段** ⇒ 回滚后该注记指向不存在的节（**悬空引用**）。按 `plan-topics` 清单的同款先例（「Doc Map 行悬空 = 已登记残留」）**登记为残留，不处置**（处置需在 §2.1 注记里删一个字 —— 与「不改机制相关散文」的回滚语义相悖，且该注记本身是 v2.96 的历史记录）。⚠ 同批还须**删本清单自身**：`retire[]` 把条目转 `retired` 后，若不删清单文件则是「孤儿清单」（M1 红，隔离副本实测 1 fail）——与其余组清单同形态。⚠ **2026-12-04（v2.97）登记的已登记残留**：§2.1 新增的 v2.97 订正注记同样提到「§5.4 生效链」，而本清单的 `edits[5]` 回滚时**删除 §5.4 整段** ⇒ 回滚后该注记同样指向不存在的节 ⇒ 按同款先例**登记为残留，不处置**。⚠ **2026-12-04（v2.98）新登记的已登记残留**：MAD §2.1 / §5.2 的 v2.98 订正块与 `docs/CHANGELOG.md` 把 `tests/model-fallback-chains.test.ts` 写成「机械判据」，而该文件在本清单的 `delete[]` 内 ⇒ 回滚后文档仍宣称一个已删的判据载体（= README 明令禁止的「绿但错 / 仍在宣称该能力」）。按 v2.96 / v2.97 同款先例**登记为残留，不处置**（处置需在订正块里删一句 —— 与「不改机制相关散文」的回滚语义相悖）。 ⚠ 2026-12-10（drill 2 fail 修复）：`delete` 增 `tests/model-config-schema.test.ts`（硬读已删的 `model-fallback.json`）；`edits` 增 `docs/SUBAGENT-ORCHESTRATION.md` 的降级链引用清理（退役后该引用悬空，`tests/config-guards.test.ts` 的「汇总文档引用路径都存在」判红）。",
+  "last_drill": {
+    "sha": "8fa1a43e6c294ab1f30d502a7f40c269506ff847",
+    "at": "2026-12-10",
+    "result": "pass",
+    "content_hash": "6001c112ad44e01ea8332d217ff4aa2fd819b53a4a227cd6cdc06f573fc0e78d"
+  },
   "delete": [
     "lib/model-fallback-core.ts",
     "plugins/model-fallback.ts",
