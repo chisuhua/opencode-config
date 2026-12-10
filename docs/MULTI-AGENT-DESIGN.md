@@ -60,7 +60,7 @@
 | **front** | primary | 用户交互内核 / 委托出口 | `minimax-cn/MiniMax-M3.1-Flash` | 0.1 | 1,000,000 |
 | **title** | primary（hidden） | 会话标题/摘要生成 | `opencode/deepseek-v4.1-flash-free` | —（未设） | 200,000† |
 
-> **本表是 `opencode.jsonc`（符号链接 → 当前生效变体）的投影**；改动配置后必须同步本表（**Model 列**不一致时守卫会红；`Temperature` / `Context` 两列无守卫，须人工同步）。
+> **本表是 `opencode.jsonc`（符号链接 → 当前生效变体）的投影**；改动配置后必须同步本表。守卫检查（`tests/config-guards.test.ts`，只覆盖**本文与 `docs/SUBAGENT-ORCHESTRATION.md`**）：**每篇的第一张** agent×模型表必须含全部有 `model` 的 agent，**其余同形表只校验实际列出的 agent**；两类表的 **Model 列都精确等于配置值**（缺行 / 同表重复行 / 表内模型列不一致 / 找不到表都会红）。`Temperature` / `Context` 两列**无守卫**，须人工同步。⚠ 散文卡片形态（`- **模型**：…`）不在守卫覆盖面内，须人工核对。
 >
 > **`temperature` 一栏为 `—` 的含义**：配置里**未设**该字段——`oracle` / `plan` / `title` 均为配置**主动不设**。
 >
