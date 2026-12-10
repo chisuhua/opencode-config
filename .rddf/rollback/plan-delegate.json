@@ -267,5 +267,11 @@
   },
   "retire": [
     "plan-delegate"
-  ]
+  ],
+  "last_drill": {
+    "sha": "7be47a03423b0f64813d96723ae6bdd10726dbb1",
+    "at": "2026-12-11",
+    "result": "pass",
+    "content_hash": "8c96c446c3914e1a7563668b7d28e6e1bcb0b2a00dc6f8e2309e46a81498c305"
+  }
 }
