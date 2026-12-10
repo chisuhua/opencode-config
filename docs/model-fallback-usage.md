@@ -121,6 +121,22 @@ bun scripts/model-catalog-check.ts --mode live # 只查 live catalog（周期体
   ⇒ 删之前用 ③ 的实跑探针复核一次。
 - ⚠ **覆盖面不包含 plan 侧**：`plan-models.json`（合成模型 + 兜底）由 `scripts/plan-models-check.sh` 覆盖 ⇒ 本守卫不管它。
 
+#### 周期复测（执行者）
+
+> 门内守卫只证明「快照里的 id **当时**在目录里」；上游下架 / 免费档轮换**离线看不见** ⇒ 必须有人定期跑。
+> 「有执行者」是本节的交付物 —— 不是「写一句周期跑」就算。
+
+| 频率 | 命令 | 抓什么 | 代价 |
+|---|---|---|---|
+| 每日 | `bun scripts/model-catalog-check.ts --mode live` | id 已不在目录（含免费档下架） | ~1s，**零额度** |
+| 每周 | `scripts/probe-models.sh` | 目录里还在但实际不可用（404 / 不在套餐 / 额度耗尽 / 免费档窗口用光 / 工具调用丢键） | 多轮真跑，**耗额度** |
+
+- 两者都**只查不写**（只有 `--refresh` 写清单，见上）。
+- 本机执行者 = OpenCode automation：每日 09:30 跑 live、每周一 09:40 跑探针，
+  输出追加到 `/tmp/opencode/model-health-periodic.log`；任务名 `model-health-live` / `model-health-probe`。
+- ⚠ 探针耗额度 ⇒ 额度紧张时当日可只跑 live，**下一周期补跑探针**，不要连跑两轮。
+- ⚠ 日志在 `/tmp/opencode` 下（重启会丢）⇒ 需要长期留痕时手工归档关键结论到 review 记录。
+
 ### 改完要不要重启：按版本区分
 
 **本机现为源码构建版**（2026-11-11 起从 `/workspace/main/opencode` 本地构建）：
