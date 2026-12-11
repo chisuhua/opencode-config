@@ -21,6 +21,60 @@
 >    （今日 `.rddf/state/.planner-handoff.json` 不存在 ⇒ P0 前置不满足、不会误启；但**不得**为此创建 handoff）。
 > 3. **残项承接载体**：AC1（真实链路复跑）与 e2e 13 条失败**各自外置**（见文末「已知未闭合」），不留在本条里当「隐式待办」。
 
+## metis 审查结论（planner 固定审查者 · 1 轮 · 2026-12-11）
+
+> ⚠ **本节是「审过没有」的唯一凭据**（planner 写集不含 `.rddf/reviews/` ⇒ metis 的六节**必须落在本文件**，
+> 否则按「无载体 = 未审」处理）。metis 的输出是**材料**（无判定行），以下为六节结论 + 本件的逐条处置。
+
+**① 隐藏意图**（metis）
+真实用途不只是「补登记 + 解悬空指针」：16 条验收要从 ADR（不可勾选、不在待办池）迁到**唯一能承载状态的载体**。
+而原稿选的 `已实施` 是**终态词** ⇒ 落盘即移出待办池 ⇒ 与「让 AC1 未验被看见」**恰好相反**（仓内已有同形教训：
+终态标记会连带遮蔽它自己的残留）。另：用户「接受 H2 残余」被写成与其余 15 条同级 ⇒ 读者会把「已接受」读成「已验证」。
+
+**② 歧义**（metis）
+`artifacts` 口径断点（差集 → |A|）在 16 条里**没有一条**要求写下来 ⇒ 盘上无处可查；U 的「只报告」缺**动作面**
+（6 面只写「不得…」，没写「该做什么」⇒ 要么 U 白建、要么变噪声告警）；`evidence_base`/`evidence_head`（HEAD 两端）
+与**归因水位**（观测文件字节偏移）是**两套刻度** ⇒ AC13 只验前者，复算不了「哪些观测属于本轮」；
+术语漂移（「6 处消费面」/「三份 prompt」/「三份消费文档」混用）；「已实施」vs「已闭合」未论证。
+
+**③ AI slop 风险**（metis）
+16 条 AC 原为 ADR Verification 的**逐字复述、零证据指针** ⇒ 典型「看起来完整但不可验证」；AC16（零回归）在本批动作里
+产生不了新证据（drill 是基线 `7efbaf2` 的历史记录）⇒ 写成 AC = 抄一遍旧绿；AC15「迁移面同 patch 完成」是**回溯**项
+（不可「做」只能「核」）；把审稿轮次写进 improvement 是**重复记账**（真源在审稿报告）。
+
+**④ 缺失的验收标准**（metis，10 条 —— 本件采纳 5 条为 AC17–21，其余落在 AC1/7/12/13 的补法与「已知未闭合」）
+① 落盘硬门槛（`状态:` + `优先级:` frontmatter + 散文状态行在前 15 行）；② ADR 元数据同步（删假陈述、AC 映射改指本件，
+且**无守卫会挡**）；③ 「残项外置」的落点名字；④ H2 残余的登记完整性（ADR 三处 + 本件 + **至少一处消费面**）；
+⑤ AC12/AC13 的机判；⑥ `artifacts` 去重口径；⑦ AC7 的**已提交形态**；⑧ AC1 的复跑规程与不通过时的处置；
+⑨ e2e 13 条失败的承接文件名；⑩ 观测目录生命周期（保留期 / 敏感路径 / 退役清单是否覆盖仓外）。
+
+**⑤ 边界情况**（metis）
+`已实施` ⇒ 移出池 ⇒ AC1 未验无人追（**本件最关键的一处**）；`已实施` ⇒ 前瞻扫描（AC14/AC20）**跳过本文件**
+⇒ 本件里的失效引用不会被守卫发现；builder P0 误启风险今日被半挡住（`.planner-handoff.json` 不存在），
+但**一旦有人为别的事创建 handoff**，本条就是唯一的类 proposal 载体 ⇒ 会被当 5 段草稿喂进 P0 重复实施；
+ADR 的 16 个 `- [ ]` 与本件 16 条是**镜像** ⇒ 两边都不勾会让读者看到「已实施但零勾选」的矛盾；
+frontmatter **只解析第一个 `---` 块**且必须闭合；用 `待实施` 表达「部分未验」会落 unknown 兜底（前例
+`model-fallback-runtime-e2e`）；ADR 新增**仓外**观测目录，但迁移面未覆盖「退役清单是否 delete 该目录」。
+
+**⑥ 建议修改**（metis）→ **本件逐条处置**
+
+| metis 建议 | 优先级 | 处置 |
+|---|---|---|
+| 补 frontmatter + 散文状态行在前 15 行 | P0 | ✅ 已做（`状态:` 在第 2 行；状态裁决引用块在前 15 行内） |
+| **状态取值 + 残项外置**作为明确决定 | P0 | ✅ 已做：取 `已闭合（…）`（**partial 桶**，留池可见）而非 terminal；理由见头部「状态裁决」 |
+| 加三条「不立项闸」 | P0 | ✅ 已做（不建 openspec change / 禁止按 P0 重新实施 / 残项各自外置） |
+| Acceptance 重写成**证据指针表** | P0 | ✅ 已做（8 条给 `文件::用例名`；5 条标未验 + 补法；AC16 改为引用既有证据不重跑） |
+| 加 ADR 元数据同步 AC（并注明 prose-only） | P0 | ✅ 已做 → 「已知未闭合」第 3 项（归属 architect/builder） |
+| 补 AC12 / AC13 机判 | P1 | ⏳ **未做**（属 builder 写测试）⇒ 已写进 AC12/AC13 的「补法」 |
+| 补 AC7 的「已提交越界」集成夹具 | P1 | ⏳ **未做**（同上）⇒ AC7 已扩成**三个子形态**并写明补法 |
+| AC16 改为引用既有 drill 证据 | P1 | ✅ 已做（基线 `7efbaf2`，不重跑） |
+| 加「口径断点」AC | P1 | ✅ 采纳为 **AC17**（状态：部分，断点句未逐字写） |
+| 定义 U 非空时派发方的唯一动作 | P1 | ✅ 采纳为 **AC18**（未落 ⇒ 需改 6 面 + `AC30`，须走 oracle→critic） |
+| 残余登记完整性 AC | P2 | ✅ 采纳为 **AC19**（ADR 三处 ✓ / 本件 ✓ / **消费面未落**） |
+| 统一「6 面 = 3 prompt + 3 doc」；删审稿轮次、改引 review 文件 | P2 | ✅ 已做（头部改为**指针**，不重复记账） |
+| 登记观测目录生命周期与退役清单覆盖 | P2 | ✅ 采纳为 **AC21**（未登记 ⇒ 补法见该条） |
+| 补 `artifacts` 去重口径 | （④⑥） | ✅ 采纳为 **AC20** |
+
 ## Why
 
 `delegate` 的交付面证据（`changed_files` / `artifacts` / `out_of_scope_files`）原先只基于 `git status --porcelain`
@@ -74,7 +128,7 @@ change 验收时勾（ADR 的 Verification 章是**前瞻判据**、不在本件
 | 4 | 反例 3：外部提交 + 后端停在角色开场白 ⇒ `no_work_evidence == true` 且 `outcome == "unverified"` | 部分：`tests/delegate-tool.test.ts` 有 `unverified` 路径；**「外部提交 + 开场白」的合取形态未验**（补法：复用 `tests/fixtures/` 的失败会话夹具 + 造一条外部提交） |
 | 5 | 反例 4：unborn HEAD 首个提交 ⇒ 可见 | `tests/commit-observer-plugin.test.ts::G1：unborn 仓的**首个提交**必须被观测` |
 | 6 | 反例 5：**resume** 第二轮零工作 ⇒ 不继承第一轮 `artifacts` / `changed_files` | `tests/commit-observer-plugin.test.ts::G2（插件级）：**第二轮零工作** ⇒ 本轮窗口**看不到**上一轮的观测` + `tests/delegate-commit-attribution.test.ts::窗口切片的**语义**：上一轮产物不进本轮 A ⇒ 本轮 artifacts 为 0` |
-| 7 | 反例 6：后端提交 scope 外文件 ⇒ 进 `out_of_scope_files` | **未验（已提交形态）**：`tests/delegate-tool.test.ts` 只覆盖**工作树**形态。补法：集成级夹具 —— 后端提交一个 scope 外文件，断言它出现在 `out_of_scope_files` |
+| 7 | 反例 6：后端提交 scope 外文件 ⇒ 进 `out_of_scope_files`；**普通 worktree 内提交与删除文件同样可见** | **未验（三个子形态全部未验）**：`tests/delegate-tool.test.ts` 只覆盖**工作树**形态。补法（**三条**，逐条断言）：① **已提交的 scope 外文件** ⇒ 出现在 `out_of_scope_files`（集成级夹具）；② **普通 worktree 内提交** ⇒ 出现在 `changed_files` / `artifacts ≥ 1`（区别于「worktree 子工作区」——后者数不到，见 `ADR-delegate-delivery-evidence` D2 的 git 可见口径）；③ **删除文件**的提交 ⇒ `git show --name-only` 会列出被删路径 ⇒ 出现在 `changed_files`（当前**无任何夹具**覆盖删除形态，`tests/delegate-commit-attribution.test.ts` 与 `tests/commit-observer-plugin.test.ts` 均无 `删除` 相关用例） |
 | 8 | 反例 7：命令含 `commit` 但只做 `checkout` / `reset` ⇒ 不产生观测 | `tests/commit-observer-plugin.test.ts::G4：\`checkout\` 到既有分支…` + `::G4：\`reset --hard\`…` + `::G4：**失败的提交**…` |
 | 9 | 反例 8：`merge --ff-only` ⇒ 不产生观测；`merge --no-ff` ⇒ 要产生，路径 = 与第一父的差分 | `tests/commit-observer-plugin.test.ts::G4：**fast-forward** 的 \`merge\`…` + `::G4：**真合并**（\`--no-ff\`…）` |
 | 10 | **残余登记**：外部进程恰在窗口内、以调用前 HEAD 为父创建的提交 ⇒ **会**被记到本 session（**当前行为，非「已防止」**） | `tests/commit-observer-plugin.test.ts::G4（残余登记）：**外部进程**在调用窗口内以调用前 HEAD 为父提交…` |
@@ -126,6 +180,6 @@ change 验收时勾（ADR 的 Verification 章是**前瞻判据**、不在本件
 |---|---|---|
 | 1 | **AC1 真实链路未验**（「delegate 摘要里出现已提交产物」） | 本件保持 `已闭合（partial）` ⇒ 留在池内；复跑规程见 AC1 补法 |
 | 2 | **e2e 仓 13 条运行时失败**（逐用例归因：过期断言 / fixture 只清 pair-role 不清 ledger / 解析器只匹配 `sessionID=` / `cs_prompt` 未传 verifier 必需的 `base` / CS-7 转述纪律） | **另开对齐批**（`rdd-workflow-e2e` 仓）；已登记于 CHANGELOG v2.109 与 ADR 审稿报告「收口记录」 |
-| 3 | **ADR 元数据回填**：`ADR-delegate-committed-change-evidence` 的「关联 change」行现写「该 improvement 草稿目前不存在」⇒ 本件落盘后**成假陈述**；「AC 映射」行需指向本件 AC1–21 | **归属 architect/builder**（`docs/adr/` 不在 planner 写集）⇒ 本件落盘后须同批回填；**prose-only，无守卫会挡** |
+| 3 | **ADR 元数据回填** —— **✅ 已闭合（2026-12-11，`6c51356`）**：`docs/adr/ADR-delegate-committed-change-evidence.md` 的「关联 change」行已删去「该 improvement 草稿目前不存在」的假陈述（改为「**improvement 草稿已落盘**（`0b0f56a`，只新增该文件、不含机制代码）」），「AC 映射」行已改为「本篇 Verification 共 **16 条** → 本件 AC1–16」，并**显式登记 V7 的映射缺口**（AC7 原缺「普通 worktree 内提交与删除文件同样可见」⇒ 本批已把 AC7 扩成三个子形态）。⚠ **遗留（历史判定原文不改写）**：回填过程中 oracle 判 REJECT 3 条（commit 归类 / V7 映射缺口 / 「经 metis 审查」缺载体），已逐条修正；**「经 metis 审查」现由本文件 `## metis 审查结论` 节承接**（ADR 侧已删该断言，不再无凭据断言）。见审稿报告第六轮 |
 | 4 | **AC18 / AC19 / AC21 的消费面落点**（U 的处置动作、H2 残余可见性、观测目录生命周期） | 消费面文档改动 ⇒ 须走 oracle→critic（治理面）；登记于此，不静默留 |
 | 5 | **`arch-docs-init.sh --check` 与 `.rddf/state/adr-front-agent-redesign.md` 的单文件例外** | ADR D7 #6 已登记为后续项 |
