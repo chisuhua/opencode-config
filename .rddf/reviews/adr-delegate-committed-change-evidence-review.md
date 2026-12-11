@@ -219,3 +219,41 @@ G2 会**洗绿** `no_work_evidence`（本篇要消除的静默失败）⇒ 不�
 3. **`ADR-canonical-root-normalization.md` 的分桶措辞**：HEAD 在**会话目录**取，但**分桶键必须显式 canonical 化**
    ⇒ 否则才会读写不同桶 ⇒ 已改该篇 D2 表的表述。
 
+---
+
+# 第五轮：critic（arch 档）—— **REJECT / mergeable: no / scope_exceeded: true** ⇒ BLOCKER 已闭合
+
+- **审查人**：critic（arch 档，只读）｜**作者**：builder｜**判定：REJECT**（1 条 BLOCKER + 2 条 SHOULD_FIX + 3 条 NITS）。
+- **预算**：critic 第 **1** 轮（每 change 2 轮）；BLOCKER 闭合后允许 1 次复审。
+
+## BLOCKER-1（已闭合）：消费面纪律未落盘，而 D6/Verification 把它记为「已满足」
+
+| 项 | 内容 |
+|---|---|
+| critic 的论断 | 本篇 D3 定「**越界结论只认 `out_of_scope_files`**」，但三份 prompt 与三份消费文档里**没有这句话**（实测：6 个文件 `grep` 命中 0）；而 D6 / Verification 把「迁移面已落」当事实 ⇒ **决策与自称已落的迁移面自相矛盾**。且树差分 T 里还有**第三类路径**（委托前就脏、窗口内被提交）——被 `before` 过滤**同时排除在 A 与 U 之外**、**只出现在 raw diff 里** ⇒ 按 prompt 逐字执行即**假越界**（正是 `adr-front-agent-redesign.md` 当年修掉的形态）。另：`ADR-canonical-root-normalization` D2 把树差分写进「越界检测」的来源而未限定用途 ⇒ 与 D3 冲突且未走修订流程 |
+| 核实 | **全部属实**（6 个文件的 grep 命中率 0；`lib/delegate-commit-attribution.ts` 的 attributable/unattributable 两条过滤确实让该类路径三类都不出现） |
+| 闭合 | ① **六处消费面**逐字写入两条纪律（`prompts/{front,plan,build}.md` + `docs/dual-session-delegation.md` + `docs/front-delegate-{usage,architecture}.md`）；② **机判守卫 `AC21c`**（`tests/config-guards.test.ts`）：6 个消费面 × 2 条纪律 ⇒ prose 纪律有了落点，下次改 prompt 再漂会红；③ `ADR-canonical-root-normalization` D2 的用途标签限定为「**采集**（`artifacts` 计数 + 越界**证据**采集）」+ 注明「不得直接据此判越界」；④ ADR 的 D3 在 Verification 里补消费面判据（第 14 条） |
+| 判据 | `bun test tests/config-guards.test.ts -t AC21c`（1 pass / 34 expect） |
+
+## SHOULD_FIX（已随本批做）
+
+1. **Status 行滞后**（仍写「审稿未闭合 —— oracle 判 REJECT（4 处机制面缺口，见「实现缺口」章）」，
+   而该章已在 `18ed8ee` 后删除 ⇒ 元数据与事实不自洽 + 悬空引用）⇒ 已改为 **Accepted**（含审稿轮次摘要，
+   版本史指针指向本审稿报告）。
+2. **后果 ⑤ 已失效**（原写「本篇暂不签批 ⇒ 口径不一致的窗口继续存在」）⇒ 改为「ADR 文本**不可回退**
+   ⇒ 退役时五篇已签批 ADR 的引用成为**悬空教学指针** ⇒ 按 `.rddf/rollback/README.md` 的「死教学」登记法留痕」。
+
+## NITS（处置）
+
+1. `registry` 的 `delegate-commit-attribution` notes 里「机制面有 7 处已知缺口…本条目保持 `proving`」已过期
+   （条目现为 `active`）⇒ **保留为留痕，但追加状态**（见本批 registry notes 更新；`notes` 不参与机判）。
+2. `Parent` 字段语义（该字段惯例是「上位决策记录」，本篇填的是「修订对象列表」）⇒ 维持现状并在
+   本篇 D7 表里以「修订对象」列表达（避免为一个字段语义引入新行而撑大元数据头）。
+3. `.rddf/state/adr-front-agent-redesign.md` 的单文件例外（`--check` 会报 STALE）⇒ 已在本篇 D7 #6 登记为后续项 ✓。
+
+## scope_exceeded: true（登记为 backlog，不返工）
+
+- `.rddf/rollback/governance-paths-config.json`（2 处 find 锚点陈旧）、
+  `role-class-write-set.json`（1 处）、e2e 仓 13 条运行时失败（已逐用例分类）⇒ **本批范围外的存量漂移**，
+  按 critic 的 `scope_exceeded` 规则**不进返工队列**。
+
