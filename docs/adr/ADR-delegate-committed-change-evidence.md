@@ -64,18 +64,34 @@
 `dir/`，而提交路径是 `dir/old.txt` ⇒ `before` 过滤（路径级）挡不住 ⇒ **委托前就存在的旧文件会被误收进 A**
 （可致假越界）。
 
-**D1.7 观测判据必须能识别「提交成功」**：「命令文本含 `commit`」+「HEAD 变了」**不是**充分判据 ——
-`checkout` / `reset` / `rebase` 会改 HEAD 但不产生提交（⇒ 误记），而 `merge` / `cherry-pick` / `am` / alias
-会产生提交但命令文本未必含 `commit`（⇒ 漏记）。⇒ 观测须以**结构化的提交事实**判定（提交对象存在且其父为前值等可判定条件），
-并且**宁可漏报、不可误归因**。
+**D1.7 观测判据必须能识别「本次调用新建了提交」**：「命令文本含 `commit`」+「HEAD 变了」**不是**充分判据 ——
+`checkout` / `reset` 会改 HEAD 但不产生提交（⇒ 误记），而 `merge` / `cherry-pick` / `am` / alias
+会产生提交但命令文本未必含 `commit`（⇒ 漏记）；`merge --ff-only` 只把 HEAD 移到**既有**提交（⇒ 又一种误记）。
+⇒ 观测须以**结构化的提交事实**判定，**四条同时成立**才记：
+① **动作** = HEAD 的**最后一条 reflog 动作**是提交类动作（`commit` / `merge` / `cherry-pick` / `pull` /
+`rebase` / `am` / `revert`），且**不是** `…: Fast-forward`（fast-forward **不新建提交** ⇒ 不记）；
+② **首父** = 新 HEAD 的**第一父提交**必须**就是调用前的 HEAD**（unborn 时：新 HEAD 必须是**根提交**）
+⇒ 只有「在我们看到的状态**之上新建**」的提交才算数；
+③ **时间窗** = 新 HEAD 的 **committer 时间**落在本次调用窗口内，且落在**调用末尾**的一段窗口内
+⇒ 排除「切到早就存在的提交」，并把「长耗时调用期间的外部提交」压出窗口；
+④ **路径非空** = 该提交的路径集非空（**merge commit 按「与第一父的差分」取** —— `git show` 对 merge 的
+合并 diff 默认为空 ⇒ 不特判则合并永远观测不到）。
+
+⚠ **仍不可判的残余（如实登记，不假装闭合）**：外部进程**恰在本次调用窗口内**、**以调用前 HEAD 为父**创建的提交，
+与「本次调用创建的提交」在 git 留下的痕迹上**完全同形**（git **不记录写入者/进程**）⇒ 可能被冒名归到本 session。
+缓解：delegate 的**单槽租约**（同工作树同时只有一个后端在写）+ 上述四重判据把残余压到极窄；
+代价与后果登记在「后果 / 代价」章。**该残余不可由观测通道消除** —— 要消除它必须换证据通道
+（例如由受管提交入口出具事实），属另案。
 
 **D1.8 观测分桶的根必须统一**：观测写入按**会话目录**取 HEAD 与分桶，而消费按 canonical `workRoot` 读 ⇒
 `project_dir` 是仓内子目录时**读写落在不同桶** ⇒ 提交不可见 ⇒ 须统一到 canonical `workRoot`。
 
 ### D2 观测面（插件 `plugins/commit-observer.ts`）
 
-- `execute.before`：命令含 `commit` 时记该调用所在**会话目录**的 `HEAD`（前值；**unborn 时记 null**）。
-- `execute.after`：调用成功（`status === "completed"`）且 `HEAD` 变了 ⇒ 记一笔 `{sessionID, sha, paths}`。
+- `execute.before`：**每个** shell 调用都记该调用所在**会话目录**的 `HEAD`（前值；**unborn 时记 null**）
+  与调用起始时刻（⚠ **不再按命令文本过滤** ⇒ `merge`/`cherry-pick`/`am` 不再漏记）。
+- `execute.after`：调用成功（`status === "completed"`）且 `HEAD` 变了 ⇒ 再判「这次 HEAD 移动**是不是一次提交动作**」
+  （D1.7）⇒ 记一笔 `{sessionID, sha, paths}`。
 - 观测落**仓外** `~/.local/share/opencode/commit-observations/<workRoot 哈希>.jsonl`
   （写进仓内会**自污染 diff**；仓外路径不依赖目标仓库的忽略规则 ⇒ 任何仓库都安全）。
 - 归因核心 = `lib/delegate-commit-attribution.ts::attributeChanges`（**纯函数**，可单测）。
@@ -94,8 +110,12 @@
 ### D4 已知边界（如实登记）
 
 shell 里 `cd` 到别处再提交 ⇒ 观测不到；一次调用提交多次 ⇒ 只记末次 `HEAD`（更早的提交路径会漏）；
-插件缺席 ⇒ 无观测 ⇒ 归因退化为「只有工作树差集」（= 原口径，不会更差）；
-「同一路径委托前脏、之后被真实修改」会被路径级过滤吞掉。
+一次调用里**先提交再跑很久** ⇒ 提交时刻离调用结束超过末尾窗口 ⇒ 不记（漏报）；
+一次调用里**先提交再切分支** ⇒ 最后一条 reflog 动作是 `checkout` ⇒ 不记（漏报）；
+reflog 不可用 ⇒ 退化为「首父 + 时间窗」兜底（更易漏报）；插件缺席 ⇒ 无观测 ⇒ 归因退化为「只有工作树差集」
+（= 原口径，不会更差）；「同一路径委托前脏、之后被真实修改」会被路径级过滤吞掉；
+观测文件**并发追加**时读到半行 ⇒ 该行被跳过（可能漏一条 U）；**session 被 move** ⇒ 观测按**新目录**取 HEAD 与分桶
+（目录**不缓存** ⇒ 与消费侧同口径），但 move 之前产生的观测仍在旧桶里（该路径不可见 ⇒ 漏报）。
 
 ### D5 判别力（6 形态，真 git 仓库，非 mock）
 
@@ -103,9 +123,15 @@ shell 里 `cd` 到别处再提交 ⇒ 观测不到；一次调用提交多次 �
 ⑤ unborn HEAD 首个提交 ⑥ 委托前脏路径被一并提交 ⇒ **A 为空 / U 正确 / 首个提交可见**；
 且同时断言「朴素 `rev-list` 在该形态下**会**误收」⇒ 证明夹具本身有判别力。
 
-⚠ **夹具的覆盖边界（oracle 指出，已采信）**：这 6 条覆盖的是**纯函数**（给定一条观测 ⇒ 归因是否正确），
-**没有覆盖观测插件本身**（`execute.before` / `execute.after` 的真实触发）⇒ 「首个提交可见」「resume 不继承上一轮」
-这类**端到端性质**必须另有**插件级**夹具（真实 hook 调用），不得由本节的夹具代证。
+⚠ **夹具的覆盖边界**：这 6 条覆盖的是**纯函数**（给定一条观测 ⇒ 归因是否正确），**不覆盖观测插件本身**
+⇒ 「首个提交可见」「resume 不继承上一轮」这类**端到端性质**另有**插件级**夹具
+（`tests/commit-observer-plugin.test.ts`：真 git 仓库 + 真 `execute.before`/`execute.after` 调用）：
+unborn 首个提交可见 / `checkout`、`reset`、fast-forward `merge`、失败提交**不**产生观测 /
+真合并（`--no-ff`）**要**产生观测 / 第二轮零工作**看不到**上一轮的观测 / Unicode 历史游标不漏本轮 /
+分桶落在 canonical workRoot / 含首尾空格的文件名原样保留 / `status=error` 不产生观测 /
+外部提交冒名（**残余登记**）。
+⚠ **本篇的审稿闭合记录在 `.rddf/reviews/adr-delegate-committed-change-evidence-review.md`**
+（过程日志不进决策正文）。
 
 ### D6 已落地的迁移面
 
@@ -115,33 +141,18 @@ shell 里 `cd` 到别处再提交 ⇒ 观测不到；一次调用提交多次 �
 `docs/dual-session-delegation.md` / `docs/front-delegate-architecture.md` / `docs/front-delegate-usage.md`（消费面）、
 `docs/CHANGELOG.md`（v2.108）。
 
-### D7 已签批口径的修订（**待机制对齐后同批落**）
+### D7 已签批口径的修订（**同批落**）
 
 | # | 决策记录 | 修订点 | 状态 |
 |---|---|---|---|
-| 1 | `ADR-delegate-delivery-evidence` D2 | `artifacts` 口径：差集 → **\|A\|**；`changed_files` 的定义同步指向 D1 | **待落**（D1.5 未实现前，落了会高估「本轮」语义） |
-| 2 | `ADR-plan-delegate-engineering-session` D6 | 不变式清单里的「委托前后 `git status` 差集」→「差集 ∪ 本轮观测到的提交」（= A） | **待落**（同上） |
-| 3 | 同篇 D4 | 单槽论证的前提「`scope` + `git status` 差集检测」→「`scope` + A 集检测」 | **待落**（同上） |
-| 4 | `ADR-canonical-root-normalization` D2 | 证据命令的根：`git status` 差集**与** `git diff <base>..<head>` 都以 **workRoot** 为根 | **待落**（同上；观测分桶的根见 D1.8） |
-| 5 | `ADR-front-knowledge-capability` D5 | ledger 字段契约：显式声明 `changed_files_unattributed` **不进 ledger** | **待落**（引用本篇 **D3**，不是 D5） |
-| 6 | `.rddf/state/adr-front-agent-redesign.md` D2 | 「委托前后 `git status --porcelain` 取差集」的检测定义 → 由本篇取代（该篇的「被取代条款」登记范式；⚠ 该文件在**状态目录**下 ⇒ 须先在 `.rddf/config/arch-docs.json` 显式登记该**单文件**例外，而 `arch-docs-init.sh --check` 对每条 `arch_paths` 强制要求是**目录**（`-d`）⇒ 该例外会让 `--check` 报 `STALE` ⇒ 需同时决定「让 init/check 支持文件条目」还是「把该文件迁入 `docs/adr/`」） | **待落**（连同写集例外一并决策） |
-| 7 | `.rddf/rollback/delegate-knowledge-delivery.json` | 本批 pin 的文件随本批改动 ⇒ `find` 锚点同步刷新；新增件纳入 `delete[]` ⇒ 按 ADR D5 撤 `last_drill` 并退 `proving`，同批 drill 后回填 | **已落** |
+| 1 | `ADR-delegate-delivery-evidence` D2 | `artifacts` 口径：差集 → **\|A\|**；`changed_files` 的定义同步指向 D1（另补 D2.3 变更集分层与元数据「后续修订」行） | **已落**（D1.5 已实现 ⇒ 「本轮」语义与实现一致） |
+| 2 | `ADR-plan-delegate-engineering-session` D6 | 不变式清单里的「委托前后 `git status` 差集」→「差集 ∪ **本轮窗口内**观测到的提交」（= A） | **已落** |
+| 3 | 同篇 D4 | 单槽论证的前提「`scope` + `git status` 差集检测」→「`scope` + A 集检测」 | **已落** |
+| 4 | `ADR-canonical-root-normalization` D2 | 证据命令的根：`git status` 差集**与** `git diff <base>..<head>` 都以 **workRoot** 为根（并补「不拆开的后果」段：观测分桶同样按 canonical 根） | **已落** |
+| 5 | `ADR-front-knowledge-capability` D5 | ledger 字段契约：显式声明 `changed_files_unattributed` **不进 ledger**（引用本篇 **D3**，不是 D5） | **已落** |
+| 6 | `.rddf/state/adr-front-agent-redesign.md` D2 | 「委托前后 `git status --porcelain` 取差集」的检测定义 → 由本篇取代（元数据「被取代条款（2026-12-11）」行 ⑥ + D2 检测子条款的就地取代标注；⚠ 该篇的 brief 契约在 **D3** 且是**九字段** ⇒ 取代声明里按此措辞） | **已落**（本批由 **builder** 落盘 —— 该文件在 `.rddf/state/` 下，不在 architect 的机器写集内 ⇒ architect 后续若要再改它，仍需在 `.rddf/config/arch-docs.json` 登记**单文件**例外，而 `arch-docs-init.sh --check` 对每条 `arch_paths` 强制要求是**目录**（`-d`）⇒ 该例外会让 `--check` 报 `STALE` ⇒ **留作后续项**） |
+| 7 | `.rddf/rollback/delegate-knowledge-delivery.json` | 本批 pin 的文件随本批改动 ⇒ `find` 锚点同步刷新；新增件纳入 `delete[]`；机制缺口修复批把 `lib/delegate-core.ts` 的 pin **整体重生成** ⇒ 按 ADR D5 撤 `last_drill` 并退 `proving`，同批 drill 后回填 | **已落** |
 | 8 | `.rddf/rollback/registry.json` | 新增本篇的机制条目（`delegate-commit-attribution`）⇒ 清单声明同步（M1/M2 双向） | **已落** |
-
-## 实现缺口（oracle 判 REJECT ⇒ 待 builder 修，**不在本篇范围内解决**）
-
-| # | 缺口 | 证据 | 触犯本篇 |
-|---|---|---|---|
-| G1 | **unborn 首提交在真实链路必然漏报**：插件 `execute.before` 取不到 HEAD 即返回 ⇒ 无前值 ⇒ `execute.after` 无 prev ⇒ 不记观测 | `plugins/commit-observer.ts:81-83, 86-90` | D1.3、Verification 5 |
-| G2 | **观测未按委托窗口切片**：`readObservations` 读该 workRoot 的**全部**观测，只按 sessionID + 可达性过滤，`at` 从不参与 ⇒ resume 时上一轮提交会再次进 A ⇒ 洗绿 `no_work_evidence` | `lib/delegate-commit-attribution.ts:228-251`；`lib/delegate-core.ts:2612-2618` | D1.5、Verification 4 |
-| G3 | **未跟踪目录折叠**：`gitStatusPathsZ` 用裸 `git status --porcelain -z`（无 `--untracked-files=all`）⇒ `dir/` vs `dir/old.txt` 不匹配 ⇒ 委托前的旧文件会被误收进 A | `lib/delegate-commit-attribution.ts:171-177` | D1.6、Verification 2 |
-| G4 | **观测判据不充分**：「文本含 `commit`」+「HEAD 变了」既会误记（`checkout`/`reset`/`rebase`）也会漏记（`merge`/`cherry-pick`/`am`/alias）；`status=completed` 只表示整个 shell 调用成功，不表示其中的 `git commit` 成功 | `plugins/commit-observer.ts:72-104` | D1.7 |
-| G5 | **观测分桶根不一致**：写入按会话目录、消费按 canonical `workRoot` ⇒ `project_dir` 为仓内子目录时读写不同桶 | `plugins/commit-observer.ts:55-60,98-100`；`lib/delegate-core.ts:2612` | D1.8 |
-| G6 | **陈旧注释**：`no_work_evidence=true` 时 outcome 可能是 succeeded —— 与紧邻的降级实现矛盾 | `lib/delegate-core.ts:2696-2697` | —（实现面清理） |
-| G7 | **路径 `.trim()`**：`readNullSeparated` 对每个路径 `trim()` ⇒ 合法首尾空白文件名会被改写 | `lib/delegate-commit-attribution.ts:117-120,197` | 低优先（可选） |
-
-⚠ **G1–G5 不是「报告噪声」**：G1 使 D1.3 的硬判据（首个提交可见）在真实链路失效，G2 使上一轮产物**洗绿**
-`no_work_evidence`（静默失败正是本篇要消除的那一类）⇒ 不得以「登记为已知边界」代替修复。
 
 ## 选项对比表
 
@@ -163,8 +174,9 @@ shell 里 `cd` 到别处再提交 ⇒ 观测不到；一次调用提交多次 �
 ⑤ 本篇**暂不签批**（oracle REJECT）⇒ 已签批 ADR 与实现的口径不一致的窗口**继续存在**（如实登记，不掩盖）。
 
 **风险**：① 同分支外部提交**若与本轮提交混在同一个 commit**（他人代提交）⇒ 归因到本轮 ⇒ **无法避免**（无写入者信息）；
-② 观测缺失（插件缺席 / shell 内 `cd`）⇒ 退化为原口径（漏报而非误报）；③ `before` 过滤是**路径级** ⇒ 同一路径的真实后续变更会被吞；
-④ **G1–G5 未修前**，真实链路存在漏报（首提交、resume）与误归因（未跟踪目录、分支切换）⇒ 见「实现缺口」章。
+② **外部进程在调用窗口内以调用前 HEAD 为父提交** ⇒ 与本调用创建的提交**同形** ⇒ 可能被冒名（D1.7 的残余，
+不可由观测通道消除 ⇒ 换证据通道属另案）；③ 观测缺失（插件缺席 / shell 内 `cd`）⇒ 退化为原口径（漏报而非误报）；
+④ `before` 过滤是**路径级** ⇒ 同一路径的真实后续变更会被吞；⑤ 观测文件并发追加读到半行 ⇒ 可能漏一条 U。
 
 ## Verification（可勾选验收判据，前瞻）
 

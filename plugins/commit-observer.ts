@@ -19,12 +19,18 @@
  *   ⚠ **不再按命令文本过滤**（旧口径 `/\bcommit\b/`）：`merge` / `cherry-pick` / `am` / `rebase`
  *   都会产生提交而文本未必含 "commit" ⇒ 旧口径**漏记**。
  * - `execute.after`：调用**成功**（`status === "completed"`）且 `HEAD` 变了 ⇒
- *   再判「这次 HEAD 移动**是不是一次提交动作**」：
- *   ① **主判据** = HEAD 的**最后一条 reflog 动作**是提交类动作
- *      （`commit` / `merge` / `cherry-pick` / `pull` / `rebase` / `am`）；
- *      `checkout` / `reset` / `revert` 等 ⇒ **不记**（它们改 HEAD 但不产生提交 ⇒ 旧口径会**误记**）。
- *   ② **兜底**（reflog 不可用，例如 `core.logAllRefUpdates=false`）= 新 HEAD 的
- *      **committer 时间**落在本次调用窗口内 ⇒ 宁可漏报，不误报。
+ *   再判「这次 HEAD 移动**是不是本次调用新建了一个提交**」—— **三条同时成立**才记：
+ *   ① **动作**（主判据）= HEAD 的**最后一条 reflog 动作**是提交类动作
+ *      （`commit` / `merge` / `cherry-pick` / `pull` / `rebase` / `am` / `revert`）；
+ *      `checkout` / `reset` 等 ⇒ **不记**（它们改 HEAD 但不产生提交 ⇒ 旧口径会**误记**）。
+ *   ② **首父**= 新 HEAD 的**第一父提交**必须**就是调用前的 HEAD**（unborn 时：新 HEAD 必须是**根提交**）
+ *      ⇒ 只有「在我们看到的状态**之上新建**」的提交才算数 ⇒ **排除 fast-forward 到既有提交**
+ *      （其父是更早的基点）与**分支切换**。
+ *   ③ **时间窗**= 新 HEAD 的 **committer 时间**落在本次调用窗口内 ⇒ 排除「切到早就存在的提交」。
+ *   ⚠ **仍不可判的残余**（如实登记）：外部进程**恰在本次调用窗口内**、**以调用前 HEAD 为父**创建的提交，
+ *   与「本次调用创建的提交」在 git 留下的痕迹上**完全同形**（git 不记录写入者/进程）
+ *   ⇒ 可能被冒名归到本 session。缓解：delegate 的**单槽租约**（同工作树同时只有一个后端在写）
+ *   + 该形态罕见；⇒ 登记为 ADR 的已知边界（**不假装闭合**）。
  * - 观测落**仓外** `~/.local/share/opencode/commit-observations/<canonical workRoot 哈希>.jsonl`。
  *   ⚠ 分桶键 = **canonical workRoot**（与消费侧一致）⇒ `project_dir` 是仓内子目录时
  *   写入与读取落在**同一个桶**（旧口径按会话目录分桶 ⇒ 读写不同桶 ⇒ 提交不可见）。
@@ -48,14 +54,28 @@ import {
   appendObservation,
   gitCommitPaths,
   gitCommitterTimeMs,
+  gitFirstParent,
   gitIsRepo,
+  gitIsRootCommit,
 } from "../lib/delegate-commit-attribution.ts"
 
 /** committer 时间（秒级）与调用起始时刻的**容差**（ms）—— 覆盖秒级取整误差。 */
 const COMMIT_TIME_SLACK_MS = 1000
 
-/** 提交类 reflog 动作（**主判据**）：这些动作会**产生提交**。 */
-const COMMIT_REFLOG_ACTION = /^(commit|merge|cherry-pick|pull|rebase|am)\b/
+/** 提交必须落在「调用结束前 N ms」之内（压窄「外部提交冒名」的残余面）。 */
+const COMMIT_TAIL_WINDOW_MS = 2000
+
+/**
+ * 提交类 reflog 动作（**主判据**）：这些动作会**产生提交**。
+ *
+ * ⚠ **fast-forward 要排除**：`git merge --ff-only` 的 reflog 动作是
+ * `merge <branch>: Fast-forward` ⇒ 它**只是把 HEAD 移到既有提交**（没有新建提交）
+ * ⇒ 若按 `^merge` 收 ⇒ 会把**既有侧线提交**记成本 session 的交付 ⇒ 假越界。
+ */
+const COMMIT_REFLOG_ACTION = /^(commit|merge|cherry-pick|pull|rebase|am|revert)\b/
+
+/** fast-forward 的 reflog 动作（**不产生提交** ⇒ 不记）。 */
+const FAST_FORWARD_REFLOG = /fast-forward/i
 
 /** 取某次调用的 `HEAD`（非仓库 / 无提交 ⇒ null）。 */
 function gitHead(dir: string): string | null {
@@ -104,19 +124,14 @@ export default Plugin.define({
   async setup(ctx) {
     /** callID → { dir, head, startedAt }（该调用的 HEAD 前值；head=null ⇒ unborn） */
     const heads = new Map<string, { dir: string; head: string | null; startedAt: number }>()
-    /** sessionID → 目录（**缓存**：每次 shell 调用都查一次 session 太贵；目录不会变） */
-    const dirs = new Map<string, string | null>()
-
     await ctx.tool.hook("execute.before", async (event: any) => {
       if (event?.tool !== "shell") return
       const sessionID = typeof event?.sessionID === "string" ? event.sessionID : ""
       const callID = typeof event?.id === "string" ? event.id : ""
       if (!sessionID || !callID) return
-      let dir = dirs.get(sessionID)
-      if (dir === undefined) {
-        dir = await sessionDirectory(ctx, sessionID)
-        dirs.set(sessionID, dir)
-      }
+      // ⚠ **不缓存目录**：session 可能被 move（目录会变）⇒ 缓存会写进**旧目录**的桶
+      //   ⇒ 与消费侧（按当前 `brief.project_dir` 归一）口径错位 ⇒ 提交不可见。
+      const dir = await sessionDirectory(ctx, sessionID)
       if (!dir) return
       const head = gitHead(dir)
       if (head === null) {
@@ -139,14 +154,28 @@ export default Plugin.define({
       if (!head || head === prev.head) return
       // ⚠ **HEAD 变了 ≠ 产生了提交**（G4）：`checkout` / `reset` 也会改 HEAD。
       //   ⇒ 判「这次 HEAD 移动是不是一次**提交动作**」。
+      // ① 动作（reflog 主判据；reflog 不可用时跳过这一条 ⇒ 靠 ②③ 兜底）
       const action = lastReflogAction(prev.dir)
       if (action !== null) {
         if (!COMMIT_REFLOG_ACTION.test(action)) return
-      } else {
-        // reflog 不可用 ⇒ 退化：要求新 HEAD 的 committer 时间落在本次调用窗口内（宁可漏报）
-        const committedAt = gitCommitterTimeMs(prev.dir, head)
-        if (committedAt === null || committedAt < prev.startedAt - COMMIT_TIME_SLACK_MS) return
+        if (FAST_FORWARD_REFLOG.test(action)) return
       }
+      // ② 首父：必须是**调用前 HEAD**（unborn ⇒ 必须是根提交）
+      //    ⇒ 只有「在我们看到的状态之上**新建**」的提交才算数 ⇒ 排除 fast-forward / 分支切换
+      if (prev.head === null) {
+        if (!gitIsRootCommit(prev.dir, head)) return
+      } else if (gitFirstParent(prev.dir, head) !== prev.head) {
+        return
+      }
+      // ③ 时间窗：新 HEAD 必须是**刚刚**产生的（排除「切到早就存在的提交」）
+      //    ⚠ 窗口取「调用**末尾**」而不是「调用全程」：外部进程若在一次**长耗时**调用期间提交，
+      //    那次提交离调用结束已远 ⇒ 被排除 ⇒ **外部提交冒名**这一残余面被压到最窄
+      //    （代价：一次调用里「先提交、后又跑很久」的复合命令 ⇒ 提交不被观测 ⇒ 漏报，宁可漏报）。
+      const committedAt = gitCommitterTimeMs(prev.dir, head)
+      const callEnd = Date.now()
+      if (committedAt === null) return
+      if (committedAt < prev.startedAt - COMMIT_TIME_SLACK_MS) return
+      if (committedAt < callEnd - COMMIT_TAIL_WINDOW_MS) return
       const paths = gitCommitPaths(prev.dir, head)
       if (paths.length === 0) return
       appendObservation({

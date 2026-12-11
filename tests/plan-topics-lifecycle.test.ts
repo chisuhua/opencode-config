@@ -275,6 +275,11 @@ describe("D10 在飞与 fence（V22–V29）", () => {
     expect(vs.length).toBe(0)
   })
 
+  // ⚠ **显式用例级超时（2026-12-11）**：本用例连续 spawn CLI **6 次**（`check` ×4 + `cancel` 路径的读写）
+  //   ⇒ 常态 ~1s，但**机器负载高时**（实测 load average 19，别的仓在编译）单次 spawn 可到 ~1s
+  //   ⇒ 累计越过 bun 默认的 5000ms/用例 ⇒ **假红**（2026-12-11 实测连续两轮 5.3s / 5.6s 超时）。
+  //   ⇒ 与 `tests/config-guards.test.ts` 的 AC10④ 同一处置：**只放宽时间预算，不改判据强度**
+  //   （断言集合、退出码语义、畸形 input 的 schema_invalid 判定全部不变）。
   test("V28 豁免与迁移：inputs_reviewed ⇒ final exit 0；缺 ⇒ 非 0；dispatch 不产生该码；畸形 input ⇒ schema_invalid", () => {
     const d = fixtureTopic()
     doneNode(d, "a1")
@@ -298,7 +303,7 @@ describe("D10 在飞与 fence（V22–V29）", () => {
     att.input = { deps: "nope" }
     writeGraph(d, g2.nodes)
     expect(cli(["check", d]).status).toBe(3)
-  })
+  }, { timeout: 30_000 })
 
   test("V28b cancel 后给 cancelled 节点 BRIEF 补写取消理由 ⇒ final exit 0（快照冻结生效）", () => {
     const d = fixtureTopic()

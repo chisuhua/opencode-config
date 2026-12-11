@@ -74,7 +74,7 @@
 ### D4 槽位保持 `workRoot` 全局单槽（plan 与 front 互斥）
 
 - 不变式：同一工作树同时只允许一个后端在跑，**与 owner 无关**。plan 与 front 派同一工作树时，后者被拒（错误信息含占槽者 id）。
-- 理由：单槽是写隔离的来源；按 owner 分槽会让两个后端同时写同一工作树，破坏 `scope` + `git status` 差集检测的前提。
+- 理由：单槽是写隔离的来源；按 owner 分槽会让两个后端同时写同一工作树，破坏 `scope` + 变更检测的前提（检测集合 = **可归因集 A** = `git status` 差集 ∪ 本后端 session 在本轮窗口内观测到的已提交变更，见 `docs/adr/ADR-delegate-committed-change-evidence.md` D1）。
 - **归属维度的补充规则见 D7**（plan 优先、但不抢占）：D4 决定"能不能占"，D7 决定"冲突时归谁、能不能接管"。
 
 ### D5 owner 字段语义化：`owner_agent` 显式化，`front_session_id` 保留兼容读
@@ -85,7 +85,7 @@
 
 ### D6 关闭范围（本篇**不改**的既有不变式）
 
-写隔离（scope 规则 + 委托前后 `git status` 差集）、`grants` 类目白名单与"question/form/edit/write 永不可 grant"、停机证据门控与亡主接管、消费确认语义（`dispatch` 返回 ≠ 任务完成）、`canonical_root` 归一口径、后端 session 的 `role.json` 写入语义（镜像翻转属**展示面**，权限判定以本 session 分区为准）—— **全部不动**。本篇只改"谁可以派发"及其归属可见性。
+写隔离（scope 规则 + 委托前后 `git status` 差集 **∪ 本后端 session 在本轮窗口内观测到的已提交变更**〔= 可归因集 A，见 `docs/adr/ADR-delegate-committed-change-evidence.md` D1〕）、`grants` 类目白名单与"question/form/edit/write 永不可 grant"、停机证据门控与亡主接管、消费确认语义（`dispatch` 返回 ≠ 任务完成）、`canonical_root` 归一口径、后端 session 的 `role.json` 写入语义（镜像翻转属**展示面**，权限判定以本 session 分区为准）—— **全部不动**。本篇只改"谁可以派发"及其归属可见性。
 
 ### D7 派发优先级：plan 优先、但不抢占
 

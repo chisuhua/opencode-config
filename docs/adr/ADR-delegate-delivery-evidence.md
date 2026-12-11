@@ -11,6 +11,7 @@
 | 关联 change | `openspec/changes/archive/2026-11-10-front-knowledge-capability/`（与 `ADR-front-knowledge-capability` 共用同一 change——同批交付、同批验收） |
 | AC 映射 | 本文件 Verification 1–8 → proposal 的 **AC21–AC30** 与 **Note N1**（逐条映射见 proposal 的「AC ↔ ADR Verification 映射」表） |
 | 审稿报告 | 待收口时写入 `.rddf/reviews/adr-delegate-delivery-evidence-review.md` |
+| **后续修订（2026-12-11）** | **D2 的 `artifacts` 口径与 `changed_files` 定义** → 由 `docs/adr/ADR-delegate-committed-change-evidence.md` 修订：`artifacts` = **可归因集 A 的文件数**（工作树差集 ∪ **本后端 session 在本轮窗口内观测到的已提交变更**），`changed_files` / `out_of_scope_files` 同为 A；**不可归因集 U** 只进 `changed_files_unattributed`（只报告）。**D1（`unverified` 枚举）、D2.1（只看本轮）、D2.2（仍在跑不判定）、D3/D4 继续有效** |
 
 ## 背景与问题
 
@@ -58,12 +59,14 @@ host_outcome == "succeeded"
 | `final_is_role_opening` | 最后一条 assistant 文本停在角色开场白（`【角色:` / `【角色：`）。**辅助信号** |
 | `model_switched` | 本轮窗口内出现宿主消息 `type == "model-switched"`。**根因信号**，不依赖文本格式 |
 | `write_tool_calls` | 写盘类工具调用数：`edit`/`write`/`patch`/`apply_patch`/`multiedit`。**shell 不算**（无法从命令文本判定落盘） |
-| `artifacts` | 本轮 `git status` 差集的文件数。**git 可见口径**：`.gitignore` 内、工程根外、worktree 子工作区的改动都数不到 |
+| `artifacts` | **可归因集 A 的文件数**（原为「本轮 `git status` 差集的文件数」；**2026-12-11 修订**，见 `ADR-delegate-committed-change-evidence` D1/D3）：= 工作树差集 ∪ **本后端 session 在本轮窗口内观测到、且该 sha 仍为 HEAD 祖先**的提交路径。**git 可见口径**：`.gitignore` 内、工程根外、worktree 子工作区的改动都数不到 |
 | `still_running` | wait 超时 或 宿主未给 outcome |
 
 **D2.1 只看本轮**：判定入参必须是按 baseline 切片后的消息（`sliceRoundMessages`）。否则 resume 时上一轮的写盘调用会掩盖本轮零交付——而 resume 正是 front 推荐用户使用的路径。找不到 baseline（消息被压缩/清理）时退回全量（宁可漏报不误报）。
 
 **D2.2 仍在跑不判定**：`session.wait` 超时分支会正常 resolve（不是抛错），此时 `outcome` 可能是**上一轮的陈旧值**；据此判"没有产出"会对一个仍在跑的 session 误报。因此 `still_running` 为真时不降级、不判定。
+
+**D2.3 变更集分层（2026-12-11 增补）**：`changed_files` / `artifacts` / `out_of_scope_files` 的集合口径 = **可归因集 A**（工作树差集 ∪ **本后端 session 在本轮窗口内观测到、且该 sha 仍为 HEAD 祖先**的提交路径）⇒ 完整定义、观测判据与已签批口径的同步修订见 `docs/adr/ADR-delegate-committed-change-evidence.md`。**不可归因集 U**（窗口内另有、但指认不到本后端的变更）只进 `changed_files_unattributed`，**只报告**：不归责后端、不据此判越界、不据此回滚。
 
 ### D3 标志位保留
 

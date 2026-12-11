@@ -145,6 +145,41 @@ export function gitIsRepo(root: string): boolean {
 }
 
 /**
+ * 该提交的**第一父提交**（`git rev-parse <sha>^`）；**根提交**或取不到 ⇒ null。
+ *
+ * ⚠ 用途（判「本次调用**新建**了提交」）：新 HEAD 的第一父 == 调用前的 HEAD
+ * ⇒ 该提交确实是在**我们看到的状态之上新建**的 ⇒ 排除
+ * 「fast-forward 到既有提交」（其父是更早的基点）与「分支切换」。
+ */
+export function gitFirstParent(root: string, sha: string): string | null {
+  try {
+    const out = execFileSync("git", ["rev-parse", "--verify", `${sha}^`], {
+      cwd: root,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim()
+    return out.length > 0 ? out : null
+  } catch {
+    return null
+  }
+}
+
+/** 该提交是不是**根提交**（没有父提交）—— 空仓的首个提交。 */
+export function gitIsRootCommit(root: string, sha: string): boolean {
+  try {
+    const out = execFileSync("git", ["rev-parse", "--verify", `${sha}^`], {
+      cwd: root,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    })
+    return false
+  } catch {
+    // `git rev-parse <sha>^` 对根提交失败 ⇒ 根提交
+    return true
+  }
+}
+
+/**
  * 该提交的**committer 时间**（毫秒）。
  *
  * ⚠ 为什么用 committer 时间而不是「是不是 HEAD 的祖先」：判「本次调用**新产生**了一个提交」
@@ -186,8 +221,21 @@ export function gitTreeDiffPaths(root: string, baseHead: string | null): string[
   return readNullSeparated(root, ["diff", "--name-only", "-z", `${baseHead}..HEAD`])
 }
 
-/** 某个提交改动的路径（仓库根相对）。 */
+/**
+ * 某个提交改动的路径（仓库根相对）。
+ *
+ * ⚠ **merge commit 必须特判**：`git show --name-only` 对 merge 走**合并 diff** ⇒ 默认输出为**空**
+ * ⇒ 合并提交永远「没有路径」⇒ 观测会被丢弃 ⇒ 合并带来的改动**永远不可归因**。
+ * ⇒ merge（有 ≥2 个父）改用「与**第一父**的差分」= 这次合并**带进来**的路径。
+ */
 export function gitCommitPaths(root: string, sha: string): string[] {
+  const parents = readNullSeparated(root, ["rev-list", "--parents", "-n", "1", sha])
+  const parts = parents.length > 0 ? parents[0]!.split(" ") : []
+  const parentCount = Math.max(0, parts.length - 1)
+  if (parentCount >= 2) {
+    // merge：与第一父的差分（= 合并带进来的路径）
+    return readNullSeparated(root, ["diff", "--name-only", "-z", `${sha}^1`, sha])
+  }
   return readNullSeparated(root, ["show", "--name-only", "--pretty=format:", "-z", sha])
 }
 
@@ -303,14 +351,18 @@ export function observationWatermark(workRoot: string): number {
 export function readObservations(workRoot: string, fromOffset = 0): CommitObservation[] {
   const file = observationStorePath(workRoot)
   if (!existsSync(file)) return []
-  let raw = ""
+  let raw: Buffer
   try {
-    raw = readFileSync(file, "utf8")
+    raw = readFileSync(file)
   } catch {
     return []
   }
   // ⚠ 按**字节**裁掉窗口之前的内容（不是按行数 ⇒ 与游标口径一致）
-  const scoped = fromOffset > 0 ? raw.slice(Math.min(fromOffset, raw.length)) : raw
+  // ⚠⚠ **必须用 Buffer 裁**（G2）：`observationWatermark` 给的是**字节数**，
+  //   而 JS 字符串下标是 **UTF-16 code unit** ⇒ 直接 `raw.slice(byteOffset)` 在文件含
+  //   非 ASCII（每条观测都存了 `workRoot`，路径也可能是中文）时会**错位**
+  //   ⇒ 当前轮的观测可能被整段跳过 ⇒ 归因漏判。
+  const scoped = fromOffset > 0 ? raw.subarray(Math.min(fromOffset, raw.length)).toString("utf8") : raw.toString("utf8")
   const out: CommitObservation[] = []
   for (const line of scoped.split("\n")) {
     const t = line.trim()

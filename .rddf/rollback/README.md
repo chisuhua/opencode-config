@@ -80,7 +80,7 @@ bun scripts/rollback-registry.ts --json     # 机读
 | 组 | 成员 | 为什么同组（证据） |
 |---|---|---|
 | **G1 `delegate-slot-kernel`** | `front-multi-backend` / `front-stop-confirmation` / `front-stop-ownership` / `front-cancel-release` | `cancel`（CR）调用 `waitStopped`（SC，`lib/delegate-async.ts:2369`）与 `releaseSlotAuthorized`（SO，`:2451`）；`markCancelPending`（CR，`:2575`）是 MB 的 reconcile 排除条件 |
-| **G2 `delegate-knowledge-delivery`** | `front-knowledge-capability` / `delegate-delivery-evidence` | 共用 `kind` 契约与 ledger / `outcome` 枚举 |
+| **G2 `delegate-knowledge-delivery`** | `front-knowledge-capability` / `delegate-delivery-evidence` / `delegate-commit-attribution` | 共用 `kind` 契约与 ledger / `outcome` 枚举；**交付证据的已提交变更归因**与前两者共用同一份 `lib/delegate-core.ts` 接线与同一处退役面（同一 commit 里落地、同一 commit 里退役） |
 | **G3 `role-class-write-set`** | `backend-handoff-role-class` / `class-write-scope-alignment` | 共用 `classAllowRoots`（`lib/delegate-core.ts:903`）与 3 份 prompt 的同一行 |
 
 **共享 claim 与顺序纪律（同一文件的文本被多份清单 claim）**：

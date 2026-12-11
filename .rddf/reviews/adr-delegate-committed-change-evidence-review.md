@@ -139,3 +139,55 @@ git diff --name-only B..HEAD  ⇒  c.txt  d.txt                 ← 既有路径
 - **critic 轮次未用**：按「oracle 先于 critic」且 oracle 判 REJECT ⇒ critic 留待机制修复 + oracle 复审闭合后再跑（预算：critic 1 轮 + 复审 1 轮）。
 - **签批条件**：机制缺口闭合 + oracle 复审确认闭合 + critic 通过 ⇒ ADR 转 `Accepted`，并把 D7 的 6 处口径修订**同批**落下（此时它们陈述的语义才与实现一致）。
 
+---
+
+# 第三轮：oracle 复审判 **REJECT** ⇒ 追加三条阻断，已修
+
+## 实现缺口的闭合记录（oracle 第 1 轮 REJECT ⇒ 已修）
+
+oracle 的 7 条论断**逐条核实后全部属实**，已按下列方式闭合（G1–G5 + G6/G7）：
+
+| # | 缺口 | 闭合方式（`file:line`） | 判据 |
+|---|---|---|---|
+| G1 | unborn 首提交在真实链路漏报 | 插件取不到 HEAD 时**再判是不是仓库**（`git rev-parse --git-dir`）⇒ 是仓库 ⇒ 记 `head=null` 前值（`plugins/commit-observer.ts:121-127`） | 插件级夹具「unborn 仓的**首个提交**必须被观测」 |
+| G2 | 观测未按委托窗口切片 | 新增**窗口游标**（观测文件字节偏移）：派发前取一次（`lib/delegate-core.ts:2524`），归因只读游标之后的行（`lib/delegate-core.ts:2620`、`lib/delegate-commit-attribution.ts` 的 `observationWatermark` / `readObservations(workRoot, fromOffset)`） | lib 级夹具「上一轮产物不进本轮 A ⇒ 本轮 artifacts 归零」 |
+| G3 | 未跟踪目录折叠 | 采集加 `--untracked-files=all`（`lib/delegate-commit-attribution.ts` 的 `gitStatusPathsZ`） | lib 级夹具「未跟踪目录里的文件**逐个**出现」+「委托前的未跟踪目录文件被一并提交不得回流」 |
+| G4 | 观测判据不充分 | 不再按命令文本过滤；改用 **reflog 动作**（`plugins/commit-observer.ts:142-152`），reflog 不可用时退化为 committer 时间窗 | 插件级夹具：`checkout` / `reset --hard` / 失败提交**不**产生观测；`merge`（文本不含 commit）**要**产生观测 |
+| G5 | 观测分桶根不一致 | 分桶键统一为 **canonical workRoot**（`plugins/commit-observer.ts:154`，复用 `lib/delegate-core.ts::canonicalRoot`） | 插件级夹具「子目录会话 ⇒ 观测落在仓库根的桶」 |
+| G6 | 陈旧注释 | `lib/delegate-core.ts` 的 summary 注释改为「outcome **已被改写成** `unverified`」 | — |
+| G7 | 路径 `.trim()` | 采集不再 trim（`lib/delegate-commit-attribution.ts` 的 `readNullSeparated` / `gitStatusPathsZ`） | lib 级夹具「含首尾空格的文件名原样保留」+ 插件级同款 |
+
+⚠ **G1–G5 不是「报告噪声」**（oracle 判定，已采信）：G1 使 D1.3 的硬判据在真实链路失效，
+G2 会**洗绿** `no_work_evidence`（本篇要消除的静默失败）⇒ 不得以「登记为已知边界」代替修复。
+
+### 第二轮复审追加的三条阻断（oracle 复审判 REJECT ⇒ 已修）
+
+| # | 阻断 | 闭合方式（`file:line`） | 判据 |
+|---|---|---|---|
+| H1 | **fast-forward 会把既有提交误归本后端**：`merge`/`pull`/`rebase` 一律当「产生提交」，而 fast-forward **只把 HEAD 移到既有提交** ⇒ 该既有提交满足「own + reachable」⇒ 进 A ⇒ 违反「既有侧线提交不得进 A」。且原 merge 夹具**默认就是 fast-forward** ⇒ 反而把错误语义钉进了夹具 | ① reflog 动作排除 `…: Fast-forward`（`plugins/commit-observer.ts` 的 `FAST_FORWARD_REFLOG`）；② 叠加 D1.7 的**首父**判据（新 HEAD 的第一父必须 == 调用前 HEAD ⇒ fast-forward 目标的首父是更早的基点 ⇒ 排除）；③ **夹具改写**：fast-forward 用例改为**断言不产生观测**，另建 `--no-ff` 真合并用例 | 插件级夹具「fast-forward 的 `merge` ⇒ 不得被观测」+「真合并（`--no-ff`）⇒ 要被观测」 |
+| H2 | **HEAD 前后值 + 最后一条 reflog 不具备调用级因果性**：外部会话/用户在调用窗口内提交 ⇒ HEAD 变化 + `commit` reflog ⇒ 该提交被记到**本 session** 名下 ⇒ 冒名 | 判据收紧为**四条同时成立**（D1.7）：动作 ∧ 首父 ∧ 时间窗 ∧ 路径非空；并把时间窗收窄到「**调用末尾**的一段窗口」⇒ 长耗时调用期间的外部提交被压出窗口。⚠ **残余仍不可判**（外部进程恰在窗口内、以调用前 HEAD 为父创建 ⇒ 与本调用创建的提交**完全同形**）⇒ 已登记为**已知边界**（D1.7 + 后果章），**不假装闭合**；要消除它必须换证据通道（另案） | 插件级夹具「外部进程在窗口内提交 ⇒ 记录为观测（**残余登记**）」——把该形态钉成可执行事实，将来换归因通道时会立刻变红 |
+| H3 | **字节偏移被当 UTF-16 下标用**：`observationWatermark()` 给的是**字节数**，`readObservations()` 却按 JS 字符串下标 `slice` ⇒ 观测文件含非 ASCII（每条都存 `workRoot`，路径也可能是中文）时**错位** ⇒ 当前轮观测被整段跳过 | 改用 **Buffer** 读文件并 `subarray(byteOffset)` 后再 UTF-8 解码（`lib/delegate-commit-attribution.ts` 的 `readObservations`） | 插件级夹具「Unicode 历史游标 ⇒ 本轮仍只返回新观测」 |
+
+⚠ 另修两处**实现缺口之外的残留**：① **merge commit 的路径集恒为空**（`git show` 对 merge 走合并 diff，默认输出空）
+⇒ 合并提交永远观测不到 ⇒ 改为按「与**第一父**的差分」取路径（`lib/delegate-commit-attribution.ts` 的 `gitCommitPaths`）；
+② 插件的**会话目录缓存**是永久的（session move 后会写进旧目录的桶 ⇒ 与消费侧口径错位）⇒ **取消缓存**，每次调用重新取目录。
+
+
+### 复审判定的逐条处置
+
+| # | oracle 的论断 | 处置 |
+|---|---|---|
+| G1 / G3 / G5 / G6 / G7 / 文档①②③④ / e2e | （第 1 轮的论断） | **已闭合**（见上表） |
+| H1 | fast-forward 把既有提交误归本后端；原 merge 夹具默认就是 fast-forward ⇒ 把错误语义钉进了夹具 | **已修**：reflog 排除 `…: Fast-forward` + 叠加「首父 == 调用前 HEAD」判据；**夹具改写**（fast-forward ⇒ 断言不观测；另建 `--no-ff` 真合并 ⇒ 断言观测） |
+| H2 | HEAD 前后值 + 最后一条 reflog 不具备**调用级因果性** ⇒ 外部提交被冒名 | **部分修 + 残余登记**：判据收紧为**四条同时成立**（动作 ∧ 首父 ∧ 时间窗 ∧ 路径非空），时间窗收窄到「调用末尾窗口」⇒ 长耗时调用期间的外部提交被压出窗口。⚠ **残余不可判**（外部进程恰在窗口内、以调用前 HEAD 为父创建 ⇒ 与本调用创建的提交**完全同形** ⇒ git 不记录写入者/进程）⇒ 已登记进 ADR 的 D1.7 / D4 / 后果章，并加了**残余登记夹具**（把它钉成可执行事实 ⇒ 将来换归因通道时会立刻变红）。⇒ **是否接受该残余、或改为收窄 A（放弃提交归因 ⇒ 等价 A′，原目标不闭合）⇒ 交用户裁决** |
+| H3 | 字节偏移被当 UTF-16 下标用 ⇒ 非 ASCII 观测文件错位 ⇒ 本轮观测被整段跳过 | **已修**：改用 **Buffer** 读 + `subarray(byteOffset)` + UTF-8 解码；加 Unicode 游标夹具 |
+
+⚠ 另修两处残留：**merge commit 的路径集恒为空**（`git show` 对 merge 走合并 diff，默认空）⇒ 改按「与第一父的差分」取；
+插件的**会话目录永久缓存**（session move 后写进旧桶）⇒ **取消缓存**。
+
+### 预算与后续
+
+- oracle 已用 **2 轮**（第 1 轮 REJECT + 第 1 次复审 REJECT）⇒ 按 §评审预算，**第 3 轮须用户明确批准**。
+- critic 轮次**未用**（顺序要求 oracle 先于 critic）⇒ 待 oracle 闭合并获批后使用。
+- ⚠ **未闭合**：H2 的残余（外部提交冒名）**不是**「登记即可」—— 它要么换证据通道（另案），要么把 A 收窄（放弃提交归因）⇒ **用户裁决**。
+

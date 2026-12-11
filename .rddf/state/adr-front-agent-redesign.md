@@ -12,6 +12,7 @@
 | AC 映射 | 见 improvement `.rddf/improvements/front-agent-redesign.md` 的 AC1–AC17（2026-11-06 由 builder 按已批准的实施路径回填，architect 可复核） |
 | 审稿报告 | `.rddf/reviews/adr-front-agent-redesign-review.md` |
 | **被取代条款（2026-11-09）** | ① **D4 的「`subagent` 保持 `deny`」作废** → 由 `docs/adr/ADR-front-knowledge-capability.md` 取代（front 放行五个只读 agent；D2.1 追加**规则顺序是硬约束**：`"*": "deny"` 必须是**第一条**，放末尾会被 opencode 的工具可见性判定把整个工具隐藏）。② **D2 的 outcome 枚举被扩展** → 由 `docs/adr/ADR-delegate-delivery-evidence.md` 取代（新增 `unverified`＝宿主成功但无交付证据；另 `busy` 早已在实现中漂移进来，本文枚举未回写）。③ **D3 的 scope 语义已收窄**：`scope` 必填与 scope 派生 `edit` 强制注入**仅对 `kind=engineering` 继续有效**；知识 session 的 `scope` 可选且忽略、只读 agent 恒注入单条 `edit:* deny`、永不注入 scope 派生 allow；`grants` 对知识 session 一律禁收；登记扩展 `kind` 字段且 knowledge 只写 `pair.json` 不写 `role.json` 的 `sessions` 分区（见 `ADR-front-knowledge-capability` D4 **H2**/H2'/H2''/H3）。④ 本文的**其余条款继续有效**（baseline 校验、grants preflight、pair/role 登记与 flock、不回传 transcript、`external_directory` 不约束 shell 的 D4.1）。**当前态请以三篇 `docs/adr/` 下的 ADR + `docs/MULTI-AGENT-DESIGN.md` 为准。** |
+| **被取代条款（2026-12-11）** | ⑥ **D2 的「检测」子条款作废** → 由 `docs/adr/ADR-delegate-committed-change-evidence.md` 取代（原文：委托**前后**各跑一次 `git status --porcelain`，取**差集**作为本次变更文件 ⇒ 该口径**只看工作树 + 暂存区** ⇒ build 后端**按角色矩阵提交自己的产出**后工作树干净 ⇒ 「真的改了」被报成「没改」（实测 e2e `RG-7`：后端提交了 `src/backend-write-gate-probe.txt` 而 delegate 返回 `changed_files: []` / `artifacts: 0`）。**新口径**：变更集分两层——**可归因集 A**（工作树差集 ∪ **本后端 session 在本轮窗口内观测到的已提交变更**）与**不可归因集 U**（窗口内另有、指认不到本后端 ⇒ **只报告**，不归责、不判越界、不回滚）；**归因键 = sessionID**（git 不记录写入者 ⇒ 作者/提交者/消息都不可作凭据）。D2 的**其余**条款与 **D3 的 brief 九字段契约**继续有效。 |
 | **被取代条款（2026-11-19）** | ⑤ **D7 的「保留 `guide` skill」条款作废** → 由 rdd-workflow 仓 `docs/adr/ADR-0063-retire-guide-orchestrator.md` 取代（`guide` skill 自 2026-11-19 起归档到该仓的 `docs/legacy/skills/guide/`）。**D7 的职责划分继续有效**：交互职责归 front（状态扫描摘要 / 菜单式意图路由 / 开场报状态），推荐能力在**工程 session / 纯命令行场景**归 `rddf guide` CLI（rdd-workflow 侧实现已收敛为单一模块，见该仓 `ADR-0062`），执行部分仍留在工程 session。front 侧因 `bash`/`skill` 被 deny 不调用该 CLI，仍按 `prompts/front.md` §4.1 直读状态文件出推荐 —— front 与该 CLI 是两条并行的推荐路径，各自服务自己的运行形态。 |
 
 ## 背景与问题
@@ -83,7 +84,7 @@ OpenCode v2（已装 v2.2.5）的插件能力足以承载委托，以下机制**
 `scope` 需**两个落点**（只写进 brief 文本等于建议）：
 
 - **强制**：插件把 `scope` 翻译成工程 session 的 session 级 `edit` 规则（scope 内 allow、其余 `edit` deny），依赖 last-match-wins 覆盖 build 的 `edit: allow`。
-- **检测**：委托**前后**各跑一次 `git status --porcelain`，取**差集**作为本次变更文件，再按 `scope` 过滤出 `out_of_scope_files`。（只跑一次会把委托前就存在的脏文件误报为越界——实施期实测发现并修正。）
+- **检测**：委托**前后**各跑一次 `git status --porcelain`，取**差集**作为本次变更文件，再按 `scope` 过滤出 `out_of_scope_files`。（只跑一次会把委托前就存在的脏文件误报为越界——实施期实测发现并修正。） ⚠ **本条已于 2026-12-11 被取代** → `docs/adr/ADR-delegate-committed-change-evidence.md`（变更集分层：**可归因集 A** = 工作树差集 ∪ 本后端 session 在本轮窗口内观测到的已提交变更；**不可归因集 U** 只报告）。
 
 缺项由 front 用 `question` 补齐，禁止插件猜。
 

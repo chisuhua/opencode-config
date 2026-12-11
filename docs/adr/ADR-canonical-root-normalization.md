@@ -59,10 +59,11 @@ workRoot  = abs(--show-toplevel)
 | 用途 | 用哪个根 | 理由 |
 |---|---|---|
 | `pair.json` / `role.json` / `ledger.jsonl` 落盘 | **stateRoot** | 状态是"仓库级"的，worktree 只是工作区；两份状态分裂即状态丢失 |
-| `git status` 差集（越界检测 + `artifacts` 计数） | **workRoot** | 变更发生在 worktree 里；在主仓跑 `git status` **数不到 worktree 的变更** |
+| 变更检测（越界检测 + `artifacts` 计数）：`git status` 差集 **与** 窗口内树差分 `git diff <base>..<head>` | **workRoot** | 变更发生在 worktree 里；在主仓跑这些命令**数不到 worktree 的变更**（基线 `evidence_base` / 终点 `evidence_head` 也按 workRoot 取，见 `ADR-delegate-committed-change-evidence` D3；**提交观测的分桶键**同样按 canonical `workRoot` ⇒ 读写同桶，见该篇 D1.8） |
 | `scope` 相对路径解析基准 | **workRoot** | scope 描述的是"要改哪个工作区的哪个路径" |
 
 **不拆开的后果**：worktree 里跑 `git status` 数不到变更 ⇒ `artifacts` 恒为 0 ⇒ `ADR-delegate-delivery-evidence` 的 `no_work_evidence` 判定**系统性误报** `unverified`（本该有产物却报"无可验证交付"）。这不是边缘形态，是 worktree 场景的**必然结果**。
+**2026-12-11 修订**（`ADR-delegate-committed-change-evidence`）：证据集合从「`git status` 差集」扩到「差集 ∪ **本后端 session 在本轮窗口内观测到的已提交变更**」⇒ 拆根的后果**不止** `artifacts` 恒为 0，还多一条：**提交观测也落在不同的桶**（观测按会话目录取 HEAD、读取按 canonical 根 ⇒ 读不到）⇒ 后果更重，不是更轻。
 
 ### D3 `canonical_root` 字段语义的兼容处理
 
