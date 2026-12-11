@@ -102,3 +102,40 @@ git diff --name-only B..HEAD  ⇒  c.txt  d.txt                 ← 既有路径
 
 ---
 
+---
+
+# 第二轮（architect 路径）：oracle 审 v2 草案 —— **REJECT**
+
+- **审稿对象**：`docs/adr/ADR-delegate-committed-change-evidence.md`（**Draft 落盘版**）+ 五处已签批口径的修订稿 + 回滚面登记（registry 新条目 / 组清单声明）。
+- **审查人**：oracle（独立 AI 会话，只读交叉审）｜**作者**：architect｜**判定：REJECT**（其他审查档位）。
+- **意图检查点**：意图已定且**无 ≥2 种合理解读** —— 用户已于 2026-12-11 拍板归因路径 **B′**（观测式归因，不猜 git 身份），并批准「切 architect 落盘」⇒ 无需再问用户；本轮只审「在给定意图下会怎么坏」。
+
+## 一、oracle 的 BLOCKER（逐条处置）
+
+| # | oracle 的论断 | 我方核实 | 处置 |
+|---|---|---|---|
+| G1 | **unborn 首提交在真实链路必然漏报**：插件 `execute.before` 取不到 HEAD 即 return（`plugins/commit-observer.ts:81-83`）⇒ 无前值 ⇒ `execute.after` 无 prev ⇒ 不记观测 ⇒ D1.3「首个提交必须可见」失效；6 形态夹具只测**纯函数**（手工造观测），**没经过插件** | **属实**（逐行核对插件与夹具） | **不在 architect 权限内修**（机制面 = builder 的写集）⇒ 写入 ADR 的「实现缺口」章（G1）+ registry 条目 notes ⇒ 路由 builder。**ADR 不签批**（Status 保持 Draft） |
+| G2 | **观测未按委托窗口切片**：`readObservations` 读该 workRoot 的**全部**观测，只按 sessionID + 可达性过滤，`at` 从不参与 ⇒ resume 时上一轮提交再次进 A ⇒ `artifacts>0` ⇒ **洗绿 `no_work_evidence`**（违反 `ADR-delegate-delivery-evidence` D2.1「只看本轮」） | **属实**（`lib/delegate-commit-attribution.ts:228-251`；`lib/delegate-core.ts:2612-2618`） | 同上 ⇒ 机制缺口 G2；**决策侧**已补 D1.5（观测必须按窗口切片）；同时修掉我方 ADR 的一处**规格矛盾**：Verification 原写「U 只在树差分 ⊋ A 时非空」，而 D1 的公式含「不可达观测」⇒ 已改写（Verification 条 9） |
+| G3 | **未跟踪目录折叠**：`gitStatusPathsZ` 用裸 `git status --porcelain -z`（无 `--untracked-files=all`）⇒ git 折叠成 `dir/`，提交路径是 `dir/old.txt` ⇒ `before` 过滤挡不住 ⇒ 委托前的旧文件误收进 A | **属实**（`lib/delegate-commit-attribution.ts:171-177`） | 机制缺口 G3；决策侧补 D1.6；夹具补「未跟踪目录」反例（builder 侧） |
+| G4 | **「命令含 commit + HEAD 变化」不是提交成功的充分判据**：`checkout`/`reset`/`rebase` 会改 HEAD 但不产生提交（误记）；`merge`/`cherry-pick`/`am`/alias 会产生提交但文本未必含 `commit`（漏记）；`status=completed` 只表示整个 shell 调用成功 | **属实**（`plugins/commit-observer.ts:72-104`；我方在审查前已独立识别出其中的「分支切换被记成提交」形态，未识别出漏记形态） | 机制缺口 G4；决策侧补 D1.7（须以**结构化的提交事实**判定；宁可漏报不可误归因） |
+| G5 | **观测分桶根不一致**：写入按**会话目录**、消费按 canonical `workRoot` ⇒ `project_dir` 为仓内子目录时读写不同桶 ⇒ 提交不可见 | **属实** | 机制缺口 G5；决策侧补 D1.8 |
+| G6 | `lib/delegate-core.ts:2696-2697` 的陈旧注释（`no_work_evidence=true` 时 outcome 可能是 succeeded）与紧邻的降级实现矛盾 | 属实 | 机制面清理项 ⇒ 路由 builder |
+| G7 | `readNullSeparated` 对路径 `.trim()` ⇒ 合法首尾空白文件名被改写 | 属实 | 低优先 ⇒ 登记为 G7（可选） |
+| — | **五处修订的不自洽**：`ADR-front-knowledge-capability` 引用「新 ADR D3/D5」不准（ledger 契约在 **D3**，D5 是判别力）；`.rddf/state/adr-front-agent-redesign.md` 的「D2 其余条款（brief 六字段）」不准（brief 契约在 **D3**，且是**九字段**）；清单 notes 仍写「2 个机制」 | 属实 | **全部采纳并修正**：D7 表第 5 项改为「引用本篇 **D3**」；第 6 项改写为「D2 其余条款 **+ D3 的 brief 九字段契约** 继续有效」并补「该文件在状态目录 ⇒ 写集例外 + `arch-docs-init.sh --check` 对 `arch_paths` 强制要求目录（`-d`）⇒ 该例外会报 `STALE`」；清单 notes 改为「3 个机制 / 这 3 条 registry 条目」 |
+| — | **arch_paths 例外登记**：`arch-docs-init.sh --check` 对每条 `arch_paths` 强制要求 `-d` ⇒ 单文件例外立即 `STALE`（未登记） | 属实 | 登记进 ADR D7 第 6 项与「后果 / 代价」章 ⇒ **该例外本身留待决策**（要么让 init/check 支持文件条目，要么把该决策记录迁入 `docs/adr/`）⇒ 因此本轮**撤回**了对 `.rddf/config/arch-docs.json` 的改动，也**撤回**了对该状态目录 ADR 的改写 |
+| — | **e2e 归因结论有漏洞**：「两文件都早于 2026-11-13」不成立（class_scope 是 11-15）；「模型未产出 subagent id」是**解析器缺陷**（只匹配 `sessionID=`，实际输出 `sessionID: ses_…`）；class-scope 的 4 条失败源于 `cs_prompt` **未传 verifier 必需的 `base`**（派发在建后端前即被拒）；另有第 5 个失败点（CS-7 违反转述纪律）⇒ 「13 条全部非本批」的笼统封口证据不足 | **全部属实**（我方复核了正则与 fixture 清理逻辑） | **撤回**原表述并改为**逐用例归因**（CHANGELOG v2.109 已改写）；结论收敛为「**未发现只能由本批改动解释的失败**，但失败数与分类以 e2e 仓的逐用例归因表为准」 |
+
+## 二、本轮实际改动（与 oracle 意见对齐后的结果）
+
+1. **ADR 落盘为 Draft**（`docs/adr/ADR-delegate-committed-change-evidence.md`）：决策文本补 D1.5–D1.8；新增「**实现缺口**」章（G1–G7，带 `file:line`）；Verification 修正（第 4/5/7 条标注「须由插件级夹具覆盖」，第 9 条改 U 的非空条件）；D7 表标注 6 项口径修订「**待落**（机制对齐后同批）」。
+2. **撤回**对 5 处已签批 ADR + 状态目录 ADR 的改写：口径修订若在机制对齐前落下，会**高估**「本轮」语义（当前 A 未按窗口切片）⇒ 属「撒谎的登记」⇒ 改为在 ADR 的 D7 表登记待落清单。
+3. **撤回**对 `.rddf/config/arch-docs.json` 的例外登记（`--check` 会假红，且例外方案本身待决策）。
+4. **回滚面**（M1/M2 要求的登记面，随 ADR 同批）：registry 新增 `delegate-commit-attribution`（`proving`，notes 记录 7 处缺口）；组清单 `delegate-knowledge-delivery` 的 `adr_related` / `retire[]` 同步 + notes 计数修正 ⇒ 清单内容实质改动 ⇒ 按 ADR D5 撤 `last_drill`、三条相关条目退 `proving` ⇒ 同批 drill 后回填。
+5. **e2e 归因**改为逐用例（CHANGELOG v2.109）。
+
+## 三、未闭合项与下一步（路由）
+
+- **未闭合**：机制缺口 **G1–G5**（+ G6/G7）属**机制面**（`lib/**`、`plugins/**`）⇒ **builder 的写集** ⇒ architect 不得单方面改 ⇒ 路由 builder（改动清单见 ADR「实现缺口」章）。
+- **critic 轮次未用**：按「oracle 先于 critic」且 oracle 判 REJECT ⇒ critic 留待机制修复 + oracle 复审闭合后再跑（预算：critic 1 轮 + 复审 1 轮）。
+- **签批条件**：机制缺口闭合 + oracle 复审确认闭合 + critic 通过 ⇒ ADR 转 `Accepted`，并把 D7 的 6 处口径修订**同批**落下（此时它们陈述的语义才与实现一致）。
+
