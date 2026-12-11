@@ -4,12 +4,12 @@
 
 | 字段 | 值 |
 |------|-----|
-| Status | **Accepted**（2026-12-11；用户批准归因路径 **B′**）。审稿：oracle 三轮 + critic 一轮 —— critic 首轮判 REJECT（1 条 BLOCKER：消费面纪律未落盘），已闭合（六处消费面写入两条纪律 + `AC21c` 机判守卫 + `ADR-canonical-root-normalization` 的用途标签限定）。**H2 残余经用户拍板接受并如实登记**（D1.7 / D4 / 后果章）。机制面已落地（v2.108 + 缺口修复批）⇒ 本篇与五处口径修订**同批**生效。版本史与审稿轮次见 `.rddf/reviews/adr-delegate-committed-change-evidence-review.md`，不在本文件维护 |
+| Status | **Accepted**（2026-12-11；用户批准归因路径 **B′**）。critic 首轮 BLOCKER-1（消费面纪律未落盘）已闭合并**经第 2 轮复审确认**；**H2 残余经用户拍板接受并如实登记**（D1.7 / D4 / 后果章）。⚠ 版本史、审稿轮次与 BLOCKER 清单**不在本行维护**⇒ 见 `.rddf/reviews/adr-delegate-committed-change-evidence-review.md` |
 | Date | 2026-12-11（归因路径裁决 2026-12-10） |
 | Author | architect（机制实现与判别夹具：builder） |
 | Parent | **修订（不取代）** 五处已签批口径（**已同批落**，见 D7）：`docs/adr/ADR-delegate-delivery-evidence.md` D2（`artifacts` 口径 + 新增 D2.3 变更集分层）、`docs/adr/ADR-plan-delegate-engineering-session.md` D4（单槽论证）与 D6（不变式清单）、`docs/adr/ADR-canonical-root-normalization.md` D2（证据命令的根 + 用途标签限定）、`docs/adr/ADR-front-knowledge-capability.md` D5（ledger 字段契约）、`.rddf/state/adr-front-agent-redesign.md` D2（差集检测定义）。**各篇的其余决策继续有效** |
 | 关联 change | **尚未立项**（机制面已实现：`61711f6` / `7be47a0` / `94c0b4b` / `1e91721` / `8305cb3` / `ce89de0`）⇒ 暂记 `backlog: delegate-committed-change-evidence`（improvement 草稿尚未创建 ⇒ 立项时补，并回填本行与 AC 映射） |
-| AC 映射 | 待立项（Verification 1–17 → 立项后逐条映射到 change 的 AC 编号） |
+| AC 映射 | 待立项（Verification 1–16 → 立项后逐条映射到 change 的 AC 编号） |
 | 审稿报告 | `.rddf/reviews/adr-delegate-committed-change-evidence-review.md`（含**被否的第一版**、oracle 三轮的逐条处置与闭合证据、**critic（arch 档）的 BLOCKER 与闭合**） |
 
 ## 背景与问题
@@ -106,7 +106,10 @@ reflog 不可用 ⇒ 跳过 ①，②③④ 仍在 ⇒ 此时**误归因面相�
 - `changed_files_unattributed` **不进 ledger**（只在 summary 返回）：U 是「窗口内另有」的路径，
   落台账会被读成「本后端的事实」。
 - **消费面的越界结论只认 `out_of_scope_files`**：复核用的 `git status` / `git diff <evidence_base>..<evidence_head>`
-  **含 U** ⇒ 只能用于**人工了解窗口**，**不得**据此归责后端（否则 U 的「只报告」语义会被消费面绕过）。
+  里有两类**不属于 A** 的路径 —— ① **U**（不可归因）；② **第三类：委托前就脏、窗口内被一并提交**的路径
+  （它被 `before` 过滤**同时排除在 A 与 U 之外** ⇒ **只出现在 raw diff 里**）。⇒ 这两条命令只能用于
+  **人工了解窗口**，**不得**据此归责后端（否则①的「只报告」语义会被绕过，②会被判成**假越界** ——
+  正是 `.rddf/state/adr-front-agent-redesign.md` 当年修掉的形态）。
 
 ### D4 已知边界（如实登记）
 
@@ -149,7 +152,7 @@ unborn 首个提交可见 / `checkout`、`reset`、fast-forward `merge`、失败
 | 1 | `ADR-delegate-delivery-evidence` D2 | `artifacts` 口径：差集 → **\|A\|**；`changed_files` 的定义同步指向 D1（另补 D2.3 变更集分层与元数据「后续修订」行） | **已落**（D1.5 已实现 ⇒ 「本轮」语义与实现一致） |
 | 2 | `ADR-plan-delegate-engineering-session` D6 | 不变式清单里的「委托前后 `git status` 差集」→「差集 ∪ **本轮窗口内**观测到的提交」（= A） | **已落** |
 | 3 | 同篇 D4 | 单槽论证的前提「`scope` + `git status` 差集检测」→「`scope` + A 集检测」 | **已落** |
-| 4 | `ADR-canonical-root-normalization` D2 | 证据命令的根：`git status` 差集**与** `git diff <base>..<head>` 都以 **workRoot** 为根（并补「不拆开的后果」段：观测分桶同样按 canonical 根） | **已落** |
+| 4 | `ADR-canonical-root-normalization` D2 | 证据命令的根：`git status` 差集**与** `git diff <base>..<head>` 都以 **workRoot** 为根（并补「不拆开的后果」段：观测分桶同样按 canonical 根）；**另加用途标签限定**（越界结论只认 `out_of_scope_files`）与元数据自侧修订行 | **已落** |
 | 5 | `ADR-front-knowledge-capability` D5 | ledger 字段契约：显式声明 `changed_files_unattributed` **不进 ledger**（引用本篇 **D3**，不是 D5） | **已落** |
 | 6 | `.rddf/state/adr-front-agent-redesign.md` D2 | 「委托前后 `git status --porcelain` 取差集」的检测定义 → 由本篇取代（元数据「被取代条款（2026-12-11）」行 ⑥ + D2 检测子条款的就地取代标注；⚠ 该篇的 brief 契约在 **D3** 且是**九字段** ⇒ 取代声明里按此措辞） | **已落**（本批由 **builder** 落盘 —— 该文件在 `.rddf/state/` 下，不在 architect 的机器写集内 ⇒ architect 后续若要再改它，仍需在 `.rddf/config/arch-docs.json` 登记**单文件**例外，而 `arch-docs-init.sh --check` 对每条 `arch_paths` 强制要求是**目录**（`-d`）⇒ 该例外会让 `--check` 报 `STALE` ⇒ **留作后续项**） |
 | 7 | `.rddf/rollback/delegate-knowledge-delivery.json` | 本批 pin 的文件随本批改动 ⇒ `find` 锚点同步刷新；新增件纳入 `delete[]`；机制缺口修复批把 `lib/delegate-core.ts` 的 pin **整体重生成** ⇒ 按 ADR D5 撤 `last_drill` 并退 `proving`，同批 drill 后回填 | **已落** |
@@ -198,6 +201,6 @@ unborn 首个提交可见 / `checkout`、`reset`、fast-forward `merge`、失败
 - [ ] `changed_files_unattributed` 不参与 `artifacts` / `out_of_scope_files` 判定；其非空条件 = 「存在窗口树差分之外的路径」**或**「存在不可达 / 他 session 的观测路径」（**不是**「树差分 ⊋ A」——D1 的公式含后者）。
 - [ ] `changed_files_unattributed` **不出现在** `ledger.jsonl` 的任何行里。
 - [ ] `evidence_base` / `evidence_head` 与派发窗口的首尾 HEAD 一致 ⇒ 复核命令 `git diff --name-only <evidence_base>..<evidence_head>` 可复算窗口内树差分。
-- [ ] **消费面**：越界结论只认 `out_of_scope_files`；三份 prompt 明确「raw status / diff 含 U，仅供人工核对」。
+- [ ] **消费面（6 处：`prompts/{front,plan,build}.md` + `docs/dual-session-delegation.md` + `docs/front-delegate-{usage,architecture}.md`）逐字写入两条纪律**：① 「越界结论只认 `out_of_scope_files`」；② 「raw `git status` / `git diff <base>..<head>` **仅供人工了解窗口**（含 U，以及**委托前就脏、窗口内被一并提交**的路径）⇒ 不得据此判越界 / 归责后端 / 回滚」；并由 `tests/config-guards.test.ts` 的 `AC30` **机判**（6 面 × 2 条纪律）。
 - [ ] **迁移面同 patch 完成**：三份 prompt 的复核口径与 U 处置口径、三份消费文档、字段契约、`config-guards` 文件登记、CHANGELOG 增补、D7 的 6 项已签批口径修订。
 - [ ] 本仓零回归：`bun test tests/` 全绿 + `bash scripts/check-upstream-anchors.sh` 全绿 + 回滚清单演练（隔离副本）全 PASS。

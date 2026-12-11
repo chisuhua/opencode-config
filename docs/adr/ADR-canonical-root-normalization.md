@@ -5,6 +5,7 @@
 | 字段 | 值 |
 |------|-----|
 | Status | **Accepted**（2026-11-09，architect 起草；oracle 已评审 + critic arch 档审稿完成，**0 BLOCKER**，1 SHOULD_FIX 全部闭合）。**已实施**（2026-11-10 关联 change 归档；`lib/delegate-core.ts::canonicalRoot` 返回 `{stateRoot, workRoot, vcs}` + `tests/canonical-root.test.ts` 291 行 / 10 组用例落地） |
+| **修订（2026-12-11）** | **D2 的用途标签**：证据命令由「越界检测」收窄为「越界**证据的采集**」（越界结论只认 `out_of_scope_files`；raw status / diff 仅供人工了解窗口）+ 提交观测的分桶键必须显式 canonical 化。见 `docs/adr/ADR-delegate-committed-change-evidence.md` D3 / D7#4 与 §2 的插件侧/消费侧区分 |
 | Date | 2026-11-09 |
 | Author | architect |
 | Parent | 部分取代 `.rddf/state/adr-front-agent-redesign.md` 的 D6（登记与并发协议）中的 `canonical_root` 口径：原裁定未定义 worktree 场景的归一规则，与 `prompts/build.md:195,199` 已写明的「worktree → canonical 归一（`git rev-parse --git-common-dir`）」**口径不一致**；本篇把它写成**可执行的判别式**。该篇 D6 的 pair-v2 schema、锁协议、single-writer 规则**继续有效**。与 `ADR-front-multi-backend` **决策面正交**（后者只在 goal_key 里引用归一后的 `canonical_root`），但**实施顺序有依赖**：本篇应先于后者落地 |
@@ -19,7 +20,7 @@
 `lib/delegate-core.ts` 的 `canonicalRoot()` 用 `git rev-parse --show-toplevel` 算出 `canonical_root`，它同时决定三件事：
 
 1. `pair.json` / `role.json` / `ledger.jsonl` 的**落盘位置**（`<root>/.rddf/state/`）
-2. `git status` 差集的**执行目录**（越界检测与 `artifacts` 计数的来源）
+2. `git status` 差集的**执行目录**（`artifacts` 计数与越界**证据**的采集来源；⚠ 这是**插件侧采集** —— 越界结论仍只认 `out_of_scope_files`，见 `ADR-delegate-committed-change-evidence` D3）
 3. `scope` 相对路径的**解析基准**
 
 而 `prompts/build.md:195,199` 要求角色状态按「`git rev-parse --git-common-dir` 归一」解析，并明确「进入 worktree、`session_move`、切换仓库目录后，项目级 `role.json` 可能不同，不得沿用上一轮的缓存值」。

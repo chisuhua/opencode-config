@@ -215,7 +215,7 @@ front 吸收 `guide` 的交互部分：状态扫描摘要、菜单式意图路�
 - `session.permissions` 最后匹配胜出 → **规则顺序敏感**：`[常量deny, scope规则, grants]` 的顺序必须被测试固定，否则一条新增 allow 会压掉既有 deny。
 - 常量 deny 集与 build agent 的 `ask` 清单是**双写**：漂移即漏拦（挂死）或误拦（任务必失败）→ 需漂移检测。
 - D4 的残余绕过（重定向、`--opt=` 截断、零节点跳过）在**上游修复前持续存在**；升级 opencode 时须回归守卫 deny 清单，不能假设已修。
-- **scope 只约束 `edit` 类目**（实施期实测）：工程 session 的 `shell` 权限来自 build 自身规则，**shell 写操作不受 scope 约束** —— 实测工程 session 在工程目录外写了临时文件（`/tmp/opencode/engproj_baseline.txt`）而 `out_of_scope_files` 为空。且越界检测只比对工程仓的 `git status`，**工程外的写入检测不到**。这是已知缺口，不是完备边界；缓解只能靠 brief 约束 + 工程 session 自报 + 必要时对 shell 也做路径收敛（本次未做，见 improvement 的范围外）。
+- **scope 只约束 `edit` 类目**（实施期实测）：工程 session 的 `shell` 权限来自 build 自身规则，**shell 写操作不受 scope 约束** —— 实测工程 session 在工程目录外写了临时文件（`/tmp/opencode/engproj_baseline.txt`）而 `out_of_scope_files` 为空。且越界检测只比对工程仓的变更集（**现为可归因集 A** = `git status` 差集 ∪ 本后端 session 在本轮窗口内观测到的已提交变更，见 `docs/adr/ADR-delegate-committed-change-evidence.md` D1），**工程外的写入检测不到**。这是已知缺口，不是完备边界；缓解只能靠 brief 约束 + 工程 session 自报 + 必要时对 shell 也做路径收敛（本次未做，见 improvement 的范围外）。
 - pair 登记若只靠 `last_used_at` 过期清理而无上限，长时间使用会累积空 session。
 
 ## Verification（可勾选验收判据，前瞻）

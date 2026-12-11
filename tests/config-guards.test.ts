@@ -3218,7 +3218,7 @@ describe("会话间对齐（派发方 ↔ 被派发方：返回值契约与能�
     }
   })
 
-  test("AC21c：消费面必须写明「越界结论只认 `out_of_scope_files`」＋「raw status/diff 仅供人工了解窗口」的纪律", () => {
+  test("AC30：消费面必须写明「越界结论只认 `out_of_scope_files`」＋「raw status/diff 仅供人工了解窗口」的纪律", () => {
     // 为什么需要：`changed_files_unattributed`（U）的「只报告」语义，**光靠字段说明挡不住消费面**——
     //   三份 prompt 同时要求用全量 `git status` / `git diff <base>..<head>` 复核；而 raw diff 里还有
     //   **第三类路径**（委托前就脏、窗口内被一并提交 ⇒ 被 `before` 过滤同时排除在 A 与 U 之外，只出现在
