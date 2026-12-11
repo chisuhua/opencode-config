@@ -23,14 +23,19 @@ import path from "node:path"
 
 import {
   attributeChanges,
+  appendObservation,
   gitCommitPaths,
   gitCommitReachable,
   gitStatusPathsZ,
   gitTreeDiffPaths,
+  observationWatermark,
+  readObservations,
   type CommitObservation,
 } from "../lib/delegate-commit-attribution.ts"
 
 const TMP = mkdtempSync(path.join(tmpdir(), "delegate-attribution-"))
+// ⚠ 观测文件默认落**真实 HOME** ⇒ 本文件把它指到临时目录（测试禁写真实 HOME）。
+process.env.RDDF_COMMIT_OBSERVATIONS_DIR = path.join(TMP, "observations")
 let counter = 0
 
 afterAll(() => {
@@ -290,5 +295,86 @@ describe("形态 ⑥ 委托前就脏的路径被窗口内提交一并带入 ⇒ 
     expect(r.attributable).toContain("new.txt")
     expect(r.attributable, "委托前就脏的路径不得回流").not.toContain("p.txt")
     expect(r.unattributable, "委托前就脏的路径也不进 U（否则会误导「窗口内另有变更」）").not.toContain("p.txt")
+  })
+})
+
+// ── G2 / G3 / G7：oracle 审出的实现缺口（机制面）→ 各自的**可执行判据** ──────────
+
+describe("G2 观测窗口切片：上一轮（resume 前）的观测不得进入本轮", () => {
+  test("readObservations(workRoot, fromOffset) 只返回游标之后的行", () => {
+    const repo = mkRepo()
+    // 上一轮：后端提交过一次
+    write(repo, "r1.txt", "R1\n")
+    const sha1 = commit(repo, "round 1")
+    appendObservation({ workRoot: repo, sessionID: OWN, sha: sha1, paths: ["r1.txt"], at: Date.now() })
+    // ⇒ 派发第二轮前取游标
+    const watermark = observationWatermark(repo)
+    expect(watermark, "游标 = 观测文件当前字节偏移").toBeGreaterThan(0)
+    // 本轮：后端又提交一次
+    write(repo, "r2.txt", "R2\n")
+    const sha2 = commit(repo, "round 2")
+    appendObservation({ workRoot: repo, sessionID: OWN, sha: sha2, paths: ["r2.txt"], at: Date.now() })
+    // ⇒ 本轮窗口只看到 round 2（round 1 不得回流 ⇒ 否则 `artifacts>0` ⇒ 洗绿 no_work_evidence）
+    const inWindow = readObservations(repo, watermark)
+    expect(inWindow.map((o) => o.sha)).toEqual([sha2])
+    expect(readObservations(repo).length, "不带游标 = 全量历史（用于排障）").toBe(2)
+  })
+
+  test("窗口切片的**语义**：上一轮产物不进本轮 A ⇒ 本轮 artifacts 为 0", () => {
+    const repo = mkRepo()
+    write(repo, "r1.txt", "R1\n")
+    const sha1 = commit(repo, "round 1")
+    appendObservation({ workRoot: repo, sessionID: OWN, sha: sha1, paths: ["r1.txt"], at: Date.now() })
+    const watermark = observationWatermark(repo)
+    const r = attributeChanges({
+      sessionID: OWN,
+      beforePaths: gitStatusPathsZ(repo),
+      afterPaths: gitStatusPathsZ(repo),
+      observed: readObservations(repo, watermark),
+      treeDiffPaths: [],
+    })
+    expect(r.attributable, "本轮零工作 ⇒ A 为空 ⇒ 不得被上一轮的产物顶成非空").toEqual([])
+    expect(r.unattributable).toEqual([])
+  })
+})
+
+describe("G3 未跟踪路径必须展开（--untracked-files=all）", () => {
+  test("未跟踪目录里的文件**逐个**出现（而不是折叠成 `dir/`）", () => {
+    const repo = mkRepo()
+    write(repo, "dir/old.txt", "OLD\n")
+    const paths = gitStatusPathsZ(repo)
+    expect(paths, "未跟踪目录必须展开 ⇒ 否则路径级过滤挡不住 `dir/old.txt`").toContain("dir/old.txt")
+    expect(paths, "不得出现折叠形态 `dir/`").not.toContain("dir/")
+  })
+
+  test("委托前就脏的**未跟踪目录**文件被一并提交 ⇒ 不得回流进 A / U", () => {
+    const repo = mkRepo()
+    const base = head(repo)
+    write(repo, "dir/old.txt", "OLD\n")
+    const beforePaths = gitStatusPathsZ(repo)
+    write(repo, "new.txt", "NEW\n")
+    const sha = commit(repo, "work: 提交产物")
+    const r = attributeChanges({
+      sessionID: OWN,
+      beforePaths,
+      afterPaths: gitStatusPathsZ(repo),
+      observed: [observe(repo, OWN, sha)],
+      treeDiffPaths: gitTreeDiffPaths(repo, base),
+    })
+    expect(r.attributable).toContain("new.txt")
+    expect(r.attributable, "委托前就脏的未跟踪目录文件不得回流").not.toContain("dir/old.txt")
+    expect(r.unattributable).not.toContain("dir/old.txt")
+  })
+})
+
+describe("G7 路径不得被 trim（合法首尾空格）", () => {
+  test("含首尾空格的文件名在状态集与提交路径里原样保留", () => {
+    const repo = mkRepo()
+    const name = " a.txt "
+    write(repo, name, "SPACED\n")
+    const paths = gitStatusPathsZ(repo)
+    expect(paths, "状态集不得 trim 路径").toContain(name)
+    const sha = commit(repo, "spaced")
+    expect(gitCommitPaths(repo, sha), "提交路径不得 trim 路径").toContain(name)
   })
 })

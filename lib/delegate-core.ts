@@ -4,6 +4,7 @@ import {
   gitHeadSha,
   gitStatusPathsZ,
   gitTreeDiffPaths,
+  observationWatermark,
   readObservations,
 } from "./delegate-commit-attribution.ts"
 import {
@@ -2516,6 +2517,11 @@ export function delegateToolDefinition(ctx: any): any {
           const statusBefore = vcs ? gitStatusPathsZ(workRoot) : []
           // ⚠ 窗口基线（HEAD）：用于算「窗口内树差分」⇒ 不可归因集 U 的来源。
           const baseHead = vcs ? gitHeadSha(workRoot) : null
+          // ⚠ **观测窗口游标**（G2）：观测文件是 append-only 的**全量历史** ⇒ 不切片的话，
+          //   **上一轮**（resume 前）的提交会再次进本轮 A ⇒ `artifacts>0` ⇒ **洗绿**
+          //   `no_work_evidence`（破坏 `ADR-delegate-delivery-evidence` D2.1「只看本轮」）。
+          //   ⇒ 在**派发前**取一次字节偏移，归因时只读该偏移之后的观测。
+          const obsWatermark = vcs ? observationWatermark(workRoot) : 0
 
           const before = await ctx.session.get({ sessionID })
           const beforeMessages = await ctx.session.context({ sessionID })
@@ -2605,11 +2611,13 @@ export function delegateToolDefinition(ctx: any): any {
           const assistantText = lastAssistantText(messages)
 
           const statusAfter = vcs ? gitStatusPathsZ(workRoot) : []
-          // ⚠ **归因**（ADR 草案 B′ 路径，`lib/delegate-commit-attribution.ts`）：
-          //   **可归因集 A** = 工作树差集 ∪ **本后端 session 观测到的提交**（插件在提交**成功**时记）；
+          // ⚠ **归因**（`docs/adr/ADR-delegate-committed-change-evidence.md`，B′ 路径，
+          //   `lib/delegate-commit-attribution.ts`）：
+          //   **可归因集 A** = 工作树差集 ∪ **本后端 session 在本轮窗口内观测到的提交**
+          //   （插件在提交**成功**时记；观测按**窗口游标**切片 ⇒ 上一轮的提交不会回流，G2）；
           //   其余窗口内变化（他人提交 / 切到既有分支 / rebase 带入）只进 **U（不可归因）**：
           //   **只报告，不归责后端、不据此判越界、不据此回滚**。
-          const observations = vcs ? readObservations(workRoot) : []
+          const observations = vcs ? readObservations(workRoot, obsWatermark) : []
           const attribution = attributeChanges({
             sessionID,
             beforePaths: statusBefore,
@@ -2693,8 +2701,8 @@ export function delegateToolDefinition(ctx: any): any {
             evidence_head: vcs ? gitHeadSha(workRoot) : null,
             scope_check: vcs ? "ok" : "unavailable",
             last_assistant_text: assistantText,
-            // 交付面证据（静默失败）：no_work_evidence=true 时 outcome 仍可能是 succeeded，
-            // 调用方**不得**把它转述成"已完成"。
+            // 交付面证据（静默失败）：`no_work_evidence=true` ⇒ 上面的 `outcome` **已被改写成
+            // `unverified`**（宿主原值保留在 `host_outcome`）⇒ 调用方**不得**把它转述成"已完成"。
             tool_calls: delivery.tool_calls,
             write_tool_calls: delivery.write_tool_calls,
             artifacts: delivery.artifacts,

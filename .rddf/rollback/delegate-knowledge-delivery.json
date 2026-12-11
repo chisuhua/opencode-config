@@ -6,7 +6,7 @@
     "docs/adr/ADR-delegate-delivery-evidence.md",
     "docs/adr/ADR-delegate-committed-change-evidence.md"
   ],
-  "notes": "退役 **G2 `delegate-knowledge-delivery`**（3 个机制一份清单 —— 内核耦合）：`front-knowledge-capability` /\n`delegate-delivery-evidence` / `delegate-commit-attribution`。\n**退役面**：① 撤掉**只读后端（`kind=knowledge`）**这一路 —— `delegate` 的 `agent` 白名单收窄为 `build`；\n`kind` 字段（pair / ledger / 简报 / 返回值）整体退役；`validateBrief` 的 knowledge×role_class / ×grants /\n×base 互斥、scope 可省略、grants 必须为空等分支、简报的只读执行要求、登记的「只写 pair 不写 role.json」\n分支、`classPermissions` 的只读分支全部撤销；② 撤掉**交付证据（DE）** —— `outcome` 不再降级为 `unverified`，\n`host_outcome` / `no_work_evidence` / `tool_calls` / `write_tool_calls` / `artifacts` /\n`final_is_role_opening` / `model_switched` 与 `summarizeDelivery` 整体退役。\n**为什么两件事一份清单**：DE 的判定式里含 `kind == \"engineering\"`（知识 session 的产物本就是「回答」，\n不做交付证据判定）⇒ 两者共用同一处分支 ⇒ 拆开退役 ⇒ 另一方的 find 锚点失效。\n**保留**：front **直调**五个只读 subagent 的能力（D2/D3 的白名单与 shell 加固）—— 它**不是** `kind=knowledge`\n后端派发，本组退役不动它；同步 `delegate` 的主链（建 / 复用 / 投递 / 等 / 返回）保留。\n**退役的机械通道**：`retire[]`（ADR 第 7 轮 / V16）把这 3 条 registry 条目转 `retired`，清单**同批自删**。\n⚠ **退役后**：派发方**拿不到**「宿主报成功但无交付证据」的机读信号 ⇒ 「静默失败」只能靠人读\n`last_assistant_text` 与 `changed_files` 判断。这是**语义后果**，如实登记（不是遗漏）。\n⚠ **刻意保留的残留**：`kind` 字段（brief / pair / ledger / summary）**保留**且恒为 `engineering` ——\n退役的是**能力**（白名单只留 `build` + 只读分支全撤），不是字段本身；保留它是为了让**同步与异步两条派发面\n共用同一份数据 schema**（否则 `lib/delegate-async.ts` 也要改 ⇒ G2 与 G1 两份清单会互相耦合）。\n⚠ **G1 / G2 的耦合**：G1 的清单会**整份删除** `lib/delegate-async.ts`；本清单**不碰**该文件 ⇒ 两份清单\n互不依赖（可任意顺序执行）。\n⚠ **与 `plan-delegate` / G3 的**措辞**耦合**（不是文件耦合）：本清单改了 `prompts/plan.md` 等**共享文件** ⇒\n若先执行本清单，别家清单的 `find` 锚点会失效（漂移守卫红）⇒ **执行顺序敏感**（先执行面更窄的那份，\n或执行后同步别家清单）。⚠ 这是**回滚单向性**的既有性质（README「清单之间会耦合」），不是本清单的缺陷。 **2026-12-10（交付证据归因批）**：本清单 pin 的文件随该批改动（`lib/delegate-core.ts` 的字段契约与接线、`prompts/plan.md`·`prompts/build.md`·`prompts/front.md` 的复核口径、`docs/front-delegate-architecture.md`·`docs/front-delegate-usage.md`、`tests/config-guards.test.ts` 的文件登记）⇒ `find` 锚点同步刷新 ⇒ **清单内容实质改动** ⇒ 按 ADR D5 撤 `last_drill` 并退 `proving`；下一步：同批 drill（隔离副本）→ 回填 `last_drill` 并转回 `active`。 同一批另把**本批新增件**纳入退役面（`lib/delegate-commit-attribution.ts` / `plugins/commit-observer.ts` / `tests/delegate-commit-attribution.test.ts`）—— 否则回滚后它们仍在仓里 ⇒ `tests/config-guards.test.ts` 的「新增文件闸门」会判红（`lib/` 多一个未登记文件）⇒ 回滚不可用。 同一批另补 3 条 edit：把**本批**对 `lib/delegate-core.ts` 的改动（新 import 块 / `-z` 采集 / 归因接线）也纳入回退面 —— 否则回滚后 `lib/delegate-core.ts` 仍 import 已删除的 `lib/delegate-commit-attribution.ts` ⇒ 模块找不到 ⇒ 全套件红（实测 35 fail / 12 errors）。 再补 1 条：`tests/config-guards.test.ts` 的「新增文件闸门」清单里本批登记的 `delegate-commit-attribution.ts` 也须随回滚移除（文件被删 ⇒ 清单里也不能留着）。 **2026-12-11（ADR 落盘批）**：本清单声明的决策记录新增 `docs/adr/ADR-delegate-committed-change-evidence.md`（交付证据的「可归因已提交变更」决策）⇒ `adr_related` 增该条、对应 registry 新增机制条目 `delegate-commit-attribution`（组清单 ⇒ 指向本清单）⇒ `retire[]` 同步增该机制名（退役时与另两条一并转 `retired`）。⚠ 清单内容实质改动 ⇒ 按 ADR D5 撤 `last_drill`，相关 registry 条目退 `proving`；下一步：同批 drill（隔离副本）→ 回填 `last_drill` 并转回 `active`。",
+  "notes": "退役 **G2 `delegate-knowledge-delivery`**（3 个机制一份清单 —— 内核耦合）：`front-knowledge-capability` /\n`delegate-delivery-evidence` / `delegate-commit-attribution`。\n**退役面**：① 撤掉**只读后端（`kind=knowledge`）**这一路 —— `delegate` 的 `agent` 白名单收窄为 `build`；\n`kind` 字段（pair / ledger / 简报 / 返回值）整体退役；`validateBrief` 的 knowledge×role_class / ×grants /\n×base 互斥、scope 可省略、grants 必须为空等分支、简报的只读执行要求、登记的「只写 pair 不写 role.json」\n分支、`classPermissions` 的只读分支全部撤销；② 撤掉**交付证据（DE）** —— `outcome` 不再降级为 `unverified`，\n`host_outcome` / `no_work_evidence` / `tool_calls` / `write_tool_calls` / `artifacts` /\n`final_is_role_opening` / `model_switched` 与 `summarizeDelivery` 整体退役。\n**为什么两件事一份清单**：DE 的判定式里含 `kind == \"engineering\"`（知识 session 的产物本就是「回答」，\n不做交付证据判定）⇒ 两者共用同一处分支 ⇒ 拆开退役 ⇒ 另一方的 find 锚点失效。\n**保留**：front **直调**五个只读 subagent 的能力（D2/D3 的白名单与 shell 加固）—— 它**不是** `kind=knowledge`\n后端派发，本组退役不动它；同步 `delegate` 的主链（建 / 复用 / 投递 / 等 / 返回）保留。\n**退役的机械通道**：`retire[]`（ADR 第 7 轮 / V16）把这 3 条 registry 条目转 `retired`，清单**同批自删**。\n⚠ **退役后**：派发方**拿不到**「宿主报成功但无交付证据」的机读信号 ⇒ 「静默失败」只能靠人读\n`last_assistant_text` 与 `changed_files` 判断。这是**语义后果**，如实登记（不是遗漏）。\n⚠ **刻意保留的残留**：`kind` 字段（brief / pair / ledger / summary）**保留**且恒为 `engineering` ——\n退役的是**能力**（白名单只留 `build` + 只读分支全撤），不是字段本身；保留它是为了让**同步与异步两条派发面\n共用同一份数据 schema**（否则 `lib/delegate-async.ts` 也要改 ⇒ G2 与 G1 两份清单会互相耦合）。\n⚠ **G1 / G2 的耦合**：G1 的清单会**整份删除** `lib/delegate-async.ts`；本清单**不碰**该文件 ⇒ 两份清单\n互不依赖（可任意顺序执行）。\n⚠ **与 `plan-delegate` / G3 的**措辞**耦合**（不是文件耦合）：本清单改了 `prompts/plan.md` 等**共享文件** ⇒\n若先执行本清单，别家清单的 `find` 锚点会失效（漂移守卫红）⇒ **执行顺序敏感**（先执行面更窄的那份，\n或执行后同步别家清单）。⚠ 这是**回滚单向性**的既有性质（README「清单之间会耦合」），不是本清单的缺陷。 **2026-12-10（交付证据归因批）**：本清单 pin 的文件随该批改动（`lib/delegate-core.ts` 的字段契约与接线、`prompts/plan.md`·`prompts/build.md`·`prompts/front.md` 的复核口径、`docs/front-delegate-architecture.md`·`docs/front-delegate-usage.md`、`tests/config-guards.test.ts` 的文件登记）⇒ `find` 锚点同步刷新 ⇒ **清单内容实质改动** ⇒ 按 ADR D5 撤 `last_drill` 并退 `proving`；下一步：同批 drill（隔离副本）→ 回填 `last_drill` 并转回 `active`。 同一批另把**本批新增件**纳入退役面（`lib/delegate-commit-attribution.ts` / `plugins/commit-observer.ts` / `tests/delegate-commit-attribution.test.ts`）—— 否则回滚后它们仍在仓里 ⇒ `tests/config-guards.test.ts` 的「新增文件闸门」会判红（`lib/` 多一个未登记文件）⇒ 回滚不可用。 同一批另补 3 条 edit：把**本批**对 `lib/delegate-core.ts` 的改动（新 import 块 / `-z` 采集 / 归因接线）也纳入回退面 —— 否则回滚后 `lib/delegate-core.ts` 仍 import 已删除的 `lib/delegate-commit-attribution.ts` ⇒ 模块找不到 ⇒ 全套件红（实测 35 fail / 12 errors）。 再补 1 条：`tests/config-guards.test.ts` 的「新增文件闸门」清单里本批登记的 `delegate-commit-attribution.ts` 也须随回滚移除（文件被删 ⇒ 清单里也不能留着）。 **2026-12-11（ADR 落盘批）**：本清单声明的决策记录新增 `docs/adr/ADR-delegate-committed-change-evidence.md`（交付证据的「可归因已提交变更」决策）⇒ `adr_related` 增该条、对应 registry 新增机制条目 `delegate-commit-attribution`（组清单 ⇒ 指向本清单）⇒ `retire[]` 同步增该机制名（退役时与另两条一并转 `retired`）。⚠ 清单内容实质改动 ⇒ 按 ADR D5 撤 `last_drill`，相关 registry 条目退 `proving`；下一步：同批 drill（隔离副本）→ 回填 `last_drill` 并转回 `active`。 **2026-12-11（机制缺口修复批 · G1–G7）**：本批修了 oracle 审出的机制面缺口 —— G1 观测面记录 **unborn 前值**（空仓首个提交可见）/ G2 观测按**窗口游标**切片（resume 不继承上一轮 artifacts）/ G3 `git status --untracked-files=all`（未跟踪目录展开）/ G4 观测判据改为**结构化 reflog 动作 + 时间兜底**（`checkout`/`reset` 不再被误记，`merge`/`cherry-pick` 不再漏记）/ G5 观测分桶键统一为 **canonical workRoot** / G6 陈旧注释 / G7 路径不再 `trim()`。⇒ 本清单对 `lib/delegate-core.ts` 的 pin **整体重生成**（锚点随代码变动失效）⇒ `find` 锚点同步刷新 ⇒ 清单内容实质改动 ⇒ 按 ADR D5 撤 `last_drill` 并退 `proving`；下一步：同批 drill（隔离副本）→ 回填 `last_drill` 并转回 `active`。",
   "retire": [
     "front-knowledge-capability",
     "delegate-delivery-evidence",
@@ -89,11 +89,6 @@
       "path": "lib/delegate-core.ts",
       "find": "    if (kind === \"engineering\") {\n      writeRoleSession(root, sessionID, agent, extra?.role_class)\n    }\n",
       "replace": "    writeRoleSession(root, sessionID, agent, extra?.role_class)\n"
-    },
-    {
-      "path": "lib/delegate-core.ts",
-      "find": "  \"agent\",\n  \"kind\",\n  \"resumed\",\n  \"resumed_by_other_front\",\n  \"outcome\",\n  \"new_activity\",\n  \"host_outcome\",\n  \"blocked_reason\",\n  \"blocked_action\",\n  \"blocked_all\",\n  \"out_of_scope_files\",\n  \"changed_files\",\n  \"changed_files_unattributed\",\n  \"evidence_base\",\n  \"evidence_head\",\n  \"scope_check\",\n  \"last_assistant_text\",\n  \"tool_calls\",\n  \"write_tool_calls\",\n  \"artifacts\",\n  \"final_is_role_opening\",\n  \"model_switched\",\n  \"no_work_evidence\",\n  \"still_running\",",
-      "replace": "  \"agent\",\n  \"kind\",\n  \"resumed\",\n  \"resumed_by_other_front\",\n  \"outcome\",\n  \"new_activity\",\n  \"blocked_reason\",\n  \"blocked_action\",\n  \"blocked_all\",\n  \"out_of_scope_files\",\n  \"changed_files\",\n  \"scope_check\",\n  \"last_assistant_text\",\n  \"still_running\","
     },
     {
       "path": "lib/delegate-core.ts",
@@ -376,11 +371,6 @@
       "replace": "  lines.push(\"\")\n  {\n    // 运行身份（role_class）—— 简报是**唯一**按 session 注入的身份通道"
     },
     {
-      "path": "lib/delegate-core.ts",
-      "find": "            agent: effectiveAgent,\n            kind,\n            resumed: Boolean(brief.resume_session),\n            resumed_by_other_front: resumedByOtherFront,\n            outcome,\n            new_activity: newActivity,\n            host_outcome: hostOutcome,\n            blocked_reason,\n            blocked_action,\n            blocked_all,\n            out_of_scope_files: outOfScope,\n            changed_files: changed,\n            changed_files_unattributed: changedUnattributed,\n            evidence_base: baseHead,\n            evidence_head: vcs ? gitHeadSha(workRoot) : null,\n            scope_check: vcs ? \"ok\" : \"unavailable\",\n            last_assistant_text: assistantText,\n            // 交付面证据（静默失败）：no_work_evidence=true 时 outcome 仍可能是 succeeded，\n            // 调用方**不得**把它转述成\"已完成\"。\n            tool_calls: delivery.tool_calls,\n            write_tool_calls: delivery.write_tool_calls,\n            artifacts: delivery.artifacts,\n            final_is_role_opening: delivery.final_is_role_opening,\n            model_switched: delivery.model_switched,\n            no_work_evidence: noWorkEvidence,\n            still_running: runStillRunning,\n",
-      "replace": "            agent: effectiveAgent,\n            kind,\n            resumed: Boolean(brief.resume_session),\n            resumed_by_other_front: resumedByOtherFront,\n            outcome,\n            new_activity: newActivity,\n            blocked_reason,\n            blocked_action,\n            blocked_all,\n            out_of_scope_files: outOfScope,\n            changed_files: changed,\n            scope_check: vcs ? \"ok\" : \"unavailable\",\n            last_assistant_text: assistantText,\n            still_running: waitTimedOut || outcome == null,\n"
-    },
-    {
       "path": "tests/delegate-core.test.ts",
       "find": "    const missing = \"no_work_evidence\"",
       "replace": "    const missing = \"blocked_reason\""
@@ -396,24 +386,39 @@
       "replace": ""
     },
     {
-      "path": "lib/delegate-core.ts",
-      "find": "import {\n  attributeChanges,\n  gitHeadSha,\n  gitStatusPathsZ,\n  gitTreeDiffPaths,\n  readObservations,\n} from \"./delegate-commit-attribution.ts\"\n",
+      "path": "tests/config-guards.test.ts",
+      "find": "        \"delegate-commit-attribution.ts\",\n",
       "replace": ""
     },
     {
       "path": "lib/delegate-core.ts",
-      "find": "          // ⚠ 路径统一用 `-z` 归一（与 `lib/delegate-commit-attribution.ts` 的采集口径一致 ⇒\n          //   before/after 两套集合不会因引号 / rename 形态不同而错配）。\n          const statusBefore = vcs ? gitStatusPathsZ(workRoot) : []\n          // ⚠ 窗口基线（HEAD）：用于算「窗口内树差分」⇒ 不可归因集 U 的来源。\n          const baseHead = vcs ? gitHeadSha(workRoot) : null\n",
+      "find": "import {\n  attributeChanges,\n  gitHeadSha,\n  gitStatusPathsZ,\n  gitTreeDiffPaths,\n  observationWatermark,\n  readObservations,\n} from \"./delegate-commit-attribution.ts\"\n",
+      "replace": ""
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "  \"changed_files_unattributed\",\n  \"evidence_base\",\n  \"evidence_head\",\n",
+      "replace": ""
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "          // ⚠ 路径统一用 `-z` 归一（与 `lib/delegate-commit-attribution.ts` 的采集口径一致 ⇒\n          //   before/after 两套集合不会因引号 / rename 形态不同而错配）。\n          const statusBefore = vcs ? gitStatusPathsZ(workRoot) : []\n          // ⚠ 窗口基线（HEAD）：用于算「窗口内树差分」⇒ 不可归因集 U 的来源。\n          const baseHead = vcs ? gitHeadSha(workRoot) : null\n          // ⚠ **观测窗口游标**（G2）：观测文件是 append-only 的**全量历史** ⇒ 不切片的话，\n          //   **上一轮**（resume 前）的提交会再次进本轮 A ⇒ `artifacts>0` ⇒ **洗绿**\n          //   `no_work_evidence`（破坏 `ADR-delegate-delivery-evidence` D2.1「只看本轮」）。\n          //   ⇒ 在**派发前**取一次字节偏移，归因时只读该偏移之后的观测。\n          const obsWatermark = vcs ? observationWatermark(workRoot) : 0\n",
       "replace": "          const statusBefore = vcs ? gitStatusPaths(workRoot) : []\n"
     },
     {
       "path": "lib/delegate-core.ts",
-      "find": "          const statusAfter = vcs ? gitStatusPathsZ(workRoot) : []\n          // ⚠ **归因**（ADR 草案 B′ 路径，`lib/delegate-commit-attribution.ts`）：\n          //   **可归因集 A** = 工作树差集 ∪ **本后端 session 观测到的提交**（插件在提交**成功**时记）；\n          //   其余窗口内变化（他人提交 / 切到既有分支 / rebase 带入）只进 **U（不可归因）**：\n          //   **只报告，不归责后端、不据此判越界、不据此回滚**。\n          const observations = vcs ? readObservations(workRoot) : []\n          const attribution = attributeChanges({\n            sessionID,\n            beforePaths: statusBefore,\n            afterPaths: statusAfter,\n            observed: observations,\n            treeDiffPaths: vcs ? gitTreeDiffPaths(workRoot, baseHead) : [],\n          })\n          const changed = attribution.attributable\n          const changedUnattributed = attribution.unattributable\n",
+      "find": "          const statusAfter = vcs ? gitStatusPathsZ(workRoot) : []\n          // ⚠ **归因**（`docs/adr/ADR-delegate-committed-change-evidence.md`，B′ 路径，\n          //   `lib/delegate-commit-attribution.ts`）：\n          //   **可归因集 A** = 工作树差集 ∪ **本后端 session 在本轮窗口内观测到的提交**\n          //   （插件在提交**成功**时记；观测按**窗口游标**切片 ⇒ 上一轮的提交不会回流，G2）；\n          //   其余窗口内变化（他人提交 / 切到既有分支 / rebase 带入）只进 **U（不可归因）**：\n          //   **只报告，不归责后端、不据此判越界、不据此回滚**。\n          const observations = vcs ? readObservations(workRoot, obsWatermark) : []\n          const attribution = attributeChanges({\n            sessionID,\n            beforePaths: statusBefore,\n            afterPaths: statusAfter,\n            observed: observations,\n            treeDiffPaths: vcs ? gitTreeDiffPaths(workRoot, baseHead) : [],\n          })\n          const changed = attribution.attributable\n          const changedUnattributed = attribution.unattributable\n",
       "replace": "          const statusAfter = vcs ? gitStatusPaths(workRoot) : []\n          const beforeSet = new Set(statusBefore)\n          // 只报告本次委托期间新增/变更的文件（委托前就存在的脏文件不算越界）\n          const changed = statusAfter.filter((file) => !beforeSet.has(file))\n"
     },
     {
-      "path": "tests/config-guards.test.ts",
-      "find": "        \"delegate-commit-attribution.ts\",\n",
+      "path": "lib/delegate-core.ts",
+      "find": "            changed_files_unattributed: changedUnattributed,\n            evidence_base: baseHead,\n            evidence_head: vcs ? gitHeadSha(workRoot) : null,\n",
       "replace": ""
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "            // 交付面证据（静默失败）：`no_work_evidence=true` ⇒ 上面的 `outcome` **已被改写成\n            // `unverified`**（宿主原值保留在 `host_outcome`）⇒ 调用方**不得**把它转述成\"已完成\"。\n",
+      "replace": "            // 交付面证据（静默失败）：no_work_evidence=true 时 outcome 仍可能是 succeeded，\n            // 调用方**不得**把它转述成\"已完成\"。\n"
     }
   ],
   "drill_env": {

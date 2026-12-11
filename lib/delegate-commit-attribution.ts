@@ -30,7 +30,7 @@
 
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs"
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import path from "node:path"
 
@@ -106,7 +106,13 @@ export function attributeChanges(input: AttributionInput): AttributionResult {
 
 // ── 采集辅助（真 git；路径一律 -z 归一）────────────────────────────────────
 
-/** 读 `git <args>` 的 NUL 分隔输出（`-z`）⇒ 路径数组。 */
+/**
+ * 读 `git <args>` 的 NUL 分隔输出（`-z`）⇒ 路径数组。
+ *
+ * ⚠ **不得 `trim()` 路径**（G7）：`-z` 下路径是**原样**字节，合法文件名可以含首尾空格
+ * （`git status --porcelain -z` 的前两列是状态码，路径从第 3 字节起）⇒ trim 会把
+ * `" a.txt"` 改成 `"a.txt"` ⇒ 与提交路径对不上 ⇒ 归因漏判。
+ */
 function readNullSeparated(root: string, args: string[]): string[] {
   try {
     const out = execFileSync("git", args, {
@@ -114,12 +120,49 @@ function readNullSeparated(root: string, args: string[]): string[] {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     })
-    return out
-      .split("\0")
-      .map((p) => p.trim())
-      .filter((p) => p.length > 0)
+    return out.split("\0").filter((p) => p.length > 0)
   } catch {
     return []
+  }
+}
+
+/**
+ * 该目录**是不是一个 git 工作树**（用于区分「unborn HEAD」与「根本不是仓库」）。
+ *
+ * ⚠ `git rev-parse HEAD` 在这两种情况下**都**失败（rc=128）⇒ 不可用它区分。
+ */
+export function gitIsRepo(root: string): boolean {
+  try {
+    const out = execFileSync("git", ["rev-parse", "--git-dir"], {
+      cwd: root,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim()
+    return out.length > 0
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 该提交的**committer 时间**（毫秒）。
+ *
+ * ⚠ 为什么用 committer 时间而不是「是不是 HEAD 的祖先」：判「本次调用**新产生**了一个提交」
+ * 需要的是「这个提交是**刚刚**产生的」⇒ 用 committer 时间窗判定；
+ * 「可达性」（是不是 HEAD 的祖先）是**归因阶段**的另一个判据（`gitCommitReachable`）。
+ * ⚠ committer 时间由**系统时钟**决定（与本进程同源）⇒ 时钟回拨只会导致**漏报**，不会误报。
+ */
+export function gitCommitterTimeMs(root: string, sha: string): number | null {
+  try {
+    const out = execFileSync("git", ["show", "-s", "--format=%ct", sha], {
+      cwd: root,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim()
+    if (!/^[0-9]+$/.test(out)) return null
+    return Number(out) * 1000
+  } catch {
+    return null
   }
 }
 
@@ -170,7 +213,7 @@ export function gitCommitReachable(root: string, sha: string): boolean {
 /** 工作树状态路径集（`-z` 归一；与 `gitStatusPaths` 的 porcelain 解析**并列存在**，迁移时统一）。 */
 export function gitStatusPathsZ(root: string): string[] {
   try {
-    const out = execFileSync("git", ["status", "--porcelain", "-z"], {
+    const out = execFileSync("git", ["status", "--porcelain", "-z", "--untracked-files=all"], {
       cwd: root,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
@@ -194,7 +237,8 @@ export function gitStatusPathsZ(root: string): string[] {
       }
       paths.push(path)
     }
-    return paths.map((p) => p.trim()).filter((p) => p.length > 0)
+    // ⚠ **不 trim**（G7）：路径可含合法首尾空格
+    return paths.filter((p) => p.length > 0)
   } catch {
     return []
   }
@@ -206,18 +250,24 @@ export function gitStatusPathsZ(root: string): string[] {
 //   - 目标仓库的 `.gitignore` **不一定**忽略观测文件 ⇒ 写进仓内会**自己把自己变成变更**
 //     ⇒ 观测文件本身会被算进 diff ⇒ 自污染。
 //   - 仓外路径不依赖目标仓库的忽略规则 ⇒ 任何仓库都安全。
-const OBS_DIR = path.join(homedir(), ".local", "share", "opencode", "commit-observations")
+// ⚠ `RDDF_COMMIT_OBSERVATIONS_DIR` 是**测试隔离缝**（默认不用）⇒ 插件级夹具不必写真实 HOME。
+function obsDir(): string {
+  const override = process.env.RDDF_COMMIT_OBSERVATIONS_DIR?.trim()
+  return override && override.length > 0
+    ? override
+    : path.join(homedir(), ".local", "share", "opencode", "commit-observations")
+}
 
 /** 观测文件路径（按 workRoot 哈希分桶）。 */
 export function observationStorePath(workRoot: string): string {
   const key = createHash("sha1").update(path.resolve(workRoot)).digest("hex").slice(0, 16)
-  return path.join(OBS_DIR, `${key}.jsonl`)
+  return path.join(obsDir(), `${key}.jsonl`)
 }
 
 /** 追加一条观测（append-only，一行一条 JSON）。 */
 export function appendObservation(obs: { workRoot: string; sessionID: string; sha: string; paths: string[]; at: number }): void {
   try {
-    mkdirSync(OBS_DIR, { recursive: true })
+    mkdirSync(obsDir(), { recursive: true })
     const file = observationStorePath(obs.workRoot)
     appendFileSync(file, JSON.stringify(obs) + "\n", "utf8")
   } catch {
@@ -225,8 +275,32 @@ export function appendObservation(obs: { workRoot: string; sessionID: string; sh
   }
 }
 
-/** 读该 workRoot 的全部观测（`reachable` 在**读时**重算 ⇒ 提交被改写后自动不可达）。 */
-export function readObservations(workRoot: string): CommitObservation[] {
+/**
+ * 观测文件的**窗口游标**（字节偏移）—— 委托**开始前**取一次 ⇒ 归因时只读游标之后的行。
+ *
+ * ⚠ **为什么必须按窗口切片**（G2）：观测文件是 **append-only 的全量历史** ⇒ 若不切片，
+ * **上一轮**（resume 前）的提交会再次进入本轮的 A ⇒ `artifacts > 0` ⇒
+ * **洗绿 `no_work_evidence`**（`ADR-delegate-delivery-evidence` D2.1「只看本轮」被破坏）。
+ * ⇒ 归因键只有 sessionID **不够**：还必须有**窗口**。
+ * ⚠ 用**字节偏移**而不是行号：文件是 append-only ⇒ 偏移稳定；行号在文件被截断/重写时会错位。
+ * ⚠ 文件不存在 ⇒ 游标 0（后续追加的行全部在窗口内）。
+ */
+export function observationWatermark(workRoot: string): number {
+  try {
+    const file = observationStorePath(workRoot)
+    if (!existsSync(file)) return 0
+    return statSync(file).size
+  } catch {
+    return 0
+  }
+}
+
+/**
+ * 读该 workRoot 的观测（`reachable` 在**读时**重算 ⇒ 提交被改写后自动不可达）。
+ *
+ * @param fromOffset **窗口游标**（字节偏移）⇒ 只读该偏移之后的行（`0` = 全部）。
+ */
+export function readObservations(workRoot: string, fromOffset = 0): CommitObservation[] {
   const file = observationStorePath(workRoot)
   if (!existsSync(file)) return []
   let raw = ""
@@ -235,8 +309,10 @@ export function readObservations(workRoot: string): CommitObservation[] {
   } catch {
     return []
   }
+  // ⚠ 按**字节**裁掉窗口之前的内容（不是按行数 ⇒ 与游标口径一致）
+  const scoped = fromOffset > 0 ? raw.slice(Math.min(fromOffset, raw.length)) : raw
   const out: CommitObservation[] = []
-  for (const line of raw.split("\n")) {
+  for (const line of scoped.split("\n")) {
     const t = line.trim()
     if (!t) continue
     try {
