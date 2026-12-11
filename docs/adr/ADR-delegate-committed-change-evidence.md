@@ -8,8 +8,8 @@
 | Date | 2026-12-11（归因路径裁决 2026-12-10） |
 | Author | architect（机制实现与判别夹具：builder） |
 | Parent | **修订（不取代）** 五处已签批口径（**已同批落**，见 D7）：`docs/adr/ADR-delegate-delivery-evidence.md` D2（`artifacts` 口径 + 新增 D2.3 变更集分层）、`docs/adr/ADR-plan-delegate-engineering-session.md` D4（单槽论证）与 D6（不变式清单）、`docs/adr/ADR-canonical-root-normalization.md` D2（证据命令的根 + 用途标签限定）、`docs/adr/ADR-front-knowledge-capability.md` D5（ledger 字段契约）、`.rddf/state/adr-front-agent-redesign.md` D2（差集检测定义）。**各篇的其余决策继续有效** |
-| 关联 change | **尚未立项**（机制面已实现：`61711f6` / `7be47a0` / `94c0b4b` / `1e91721` / `8305cb3` / `ce89de0` / `121d506` / `7efbaf2`）⇒ 暂记 `backlog: delegate-committed-change-evidence`。⚠ **该 improvement 草稿目前不存在**（`.rddf/improvements/delegate-committed-change-evidence.md` 未创建）⇒ 指针**待 planner 阶段补建后再回填**；在此之前本条**不指向任何现存文件**（如实登记，不伪造指针） |
-| AC 映射 | 待立项（Verification 1–16 → 立项后逐条映射到 change 的 AC 编号） |
+| 关联 change | **尚未立项**（**机制面已实现**：`61711f6` / `7be47a0` / `94c0b4b` / `1e91721` / `8305cb3` / `ce89de0` / `121d506` / `7efbaf2` —— **8 个 commit，均为机制代码**）⇒ 已登记为 `backlog: delegate-committed-change-evidence`，**improvement 草稿已落盘**（`0b0f56a`，只新增该文件、不含机制代码）：`.rddf/improvements/delegate-committed-change-evidence.md`（状态 `已闭合（2026-12-11：机制已落地；AC1 真实链路未验 ⇒ 留在池内可见）` —— 取 **partial** 而非 terminal，正是为了让「AC1 未验」不被终态标记遮蔽）⇒ **立项后回填 `openspec/changes/<name>/` 指针** |
+| AC 映射 | **本篇 Verification 共 16 条**，按号对应 improvement 的 **AC1–16**（证据与补法见该文件 `## Acceptance`）。⚠ **improvement 另有 AC17–21**（后置追加的判据：口径断点可查 / U 非空时派发方的唯一动作 / H2 残余登记完整性 / `artifacts` 去重口径 / 观测目录生命周期）⇒ **未纳入本篇 Verification**（其中 AC17、AC21 的补法会触及本篇 D3/D4，属**后续修订**而非本篇已含）。⇒ 「16 vs 21」来自 improvement 侧新增 5 条，**不是任何一侧缺条**。⚠ **已知映射缺口**：本篇 **V7** 的后半（「普通 worktree 内提交与删除文件同样可见」）在 improvement 的 AC7 里**尚未覆盖**（AC7 只留了「提交 scope 外文件」）⇒ 待 planner 补齐（已登记，见该文件「已知未闭合」） |
 | 审稿报告 | `.rddf/reviews/adr-delegate-committed-change-evidence-review.md`（含**被否的第一版**、oracle 三轮的逐条处置与闭合证据、**critic（arch 档）的 BLOCKER 与闭合**） |
 
 ## 背景与问题

@@ -289,3 +289,37 @@ G2 会**洗绿** `no_work_evidence`（本篇要消除的静默失败）⇒ 不�
 6. **存量锚点漂移（本批范围外）**：`governance-paths-config.json`（2 处）、`role-class-write-set.json`（1 处）的 find
    在 HEAD 上已失配 ⇒ 记 backlog，不在本批返工。
 
+---
+
+# 第六轮：元数据回填（ADR 完成标志第 4 条）—— oracle 判 REJECT ⇒ 已按意见修正
+
+- **触发**：planner 于 `0b0f56a` 创建 `.rddf/improvements/delegate-committed-change-evidence.md` ⇒ 本篇
+  「关联 change」行原写的「该 improvement 草稿目前不存在」**成假陈述**；「AC 映射」行仍写「待立项」。
+  按 ADR 完成标志第 4 条（尚未立项 ⇒ 登记 backlog；立项后回填指针与 AC 映射）做**元数据回填**。
+- **修订分类（举证）**：两行均为**元数据表格行** ⇒ 按 `prompts/build.md` 的判例**不满足**「描述性措辞」豁免
+  （豁免要求「不动表格行」）⇒ 举证责任在修订者 ⇒ 仍送 oracle（并依其结论升级为需 critic）。
+
+## oracle 的三条论断（逐条核实 + 处置）
+
+| # | oracle 的论断 | 核实 | 处置 |
+|---|---|---|---|
+| 1 | **`0b0f56a` 被误归入「机制面已实现」的 commit 列表** —— 它只新增 improvement 文件，不含机制代码；improvement 自己也写「8 个 commit」 | **属实**（`git show --stat 0b0f56a` ⇒ `1 file changed, 131 insertions(+)`，只新增该文件） | **已修**：commit 列表收回到 8 个**机制代码** commit；`0b0f56a` 改为挂在「**improvement 草稿已落盘**（`0b0f56a`，只新增该文件、不含机制代码）」之后 |
+| 2 | **V7 的映射不完整** —— ADR V7 还含「普通 worktree 内提交与删除文件同样可见」，improvement 的 AC7 只保留了「提交 scope 外文件」 | **属实**（ADR `:194` vs improvement AC7） | **ADR 侧**：在「AC 映射」行**显式登记该映射缺口**（「待 planner 补齐」）；**improvement 侧补 AC7 属 planner 写集** ⇒ 不在本轮（architect）做，已列入本记录「待办」 |
+| 3 | **「经 metis 审查追加」缺凭据** —— improvement 只有结果标签，没有 metis 六节；规则是「**无载体 = 未审**」 | **属实**（我确曾跑 metis 并拿到六节，但**未把六节落进 improvement 头部**） | **ADR 侧**：删去「经 metis 审查追加」的来源断言，改为「**后置追加的判据**」（不写成已证实事实）；**补载体属 planner 写集** ⇒ 列入待办 |
+
+## 其余核对（与 oracle 一致）
+
+- 状态字符串逐字一致；`已闭合` 命中 partial 词表、不会被判 terminal ⇒ **partial 与「机制已落地」不矛盾**
+  （partial 表达的是 AC1 等验收残项仍开放，不是机制未实现）。
+- 本篇 Verification 确为 **16 条**；improvement Acceptance 确为 **AC1–21**；AC17–21 的五个主题逐项一致。
+- 「16 vs 21」的不对称已在 AC 映射行写清（来自 improvement 侧新增 5 条，不是任何一侧缺条）。
+
+## 待办（跨写集，本轮做不了）
+
+| # | 待办 | 归属 | 说明 |
+|---|---|---|---|
+| 1 | **补 improvement 的 AC7**：加回 V7 的后半（「普通 worktree 内提交与删除文件同样可见」）及其证据/补法 | **planner** | `architect` 不得写 `.rddf/improvements/**` |
+| 2 | **补 metis 六节的落盘载体**：写进 improvement 头部「metis 结论」段（planner 写集不含 `.rddf/reviews/` ⇒ 载体是 improvement 本身） | **planner** | 在此之前，「经 metis 审查」**不得**被当作已证实事实（本轮已从 ADR 删除该断言） |
+| 3 | **improvement「已知未闭合」第 3 项的闭合记录**：该项现仍写「ADR 元数据待回填」⇒ 本轮已回填 ⇒ 须追加闭合记录（不改写历史判定原文） | **planner** | 同上 |
+| 4 | **critic 复审** | **须用户批准** | oracle 指出：本批改的是表格行 ⇒ 不满足描述性豁免 ⇒ 需 oracle→critic；而该 ADR **critic 已用 2 轮** ⇒ 第 3 轮须用户明确批准（评审预算） |
+
