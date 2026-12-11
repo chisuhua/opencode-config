@@ -124,7 +124,7 @@ opencode run --agent front "帮我看看 X 模块是怎么设计的"
 | `out_of_scope_files` | 本次改了 scope 外的文件 —— 必须点名告知用户 |
 | `changed_files` | 本次委托期间**可归因**的变更文件（工作树差集 ∪ **本后端 session 观测到的提交**；委托前就脏的路径不回流） |
 | `changed_files_unattributed` | 窗口内另有**不可归因**的路径（他人提交 / 切到既有分支 / rebase 带入）⇒ **只报告**：不归责后端、不据此判越界、不据此回滚 |
-| `evidence_base` / `evidence_head` | 委托窗口两端的 `HEAD`（**复核用的唯一基线** ⇒ 派发方不要自己猜基线） |
+| `evidence_base` / `evidence_head` | 委托窗口两端的 `HEAD`（**复核用的唯一基线** ⇒ 派发方不要自己猜基线）。⚠ **越界结论只认 `out_of_scope_files`**；raw `git status` / `git diff <base>..<head>` **仅供人工了解窗口**（含 U，以及**委托前就脏、窗口内被一并提交**的路径 —— 后者被 `before` 过滤同时排除在 A 与 U 之外，**只出现在 raw diff 里**）⇒ **不得**据此判越界 / 归责后端 / 回滚。 |
 | `last_assistant_text` | 工程 session 的最终说明，原样转述 |
 | `resumed_by_other_front` | 续接的 session 属于另一个 front 会话（正常：隔天回来继续） |
 

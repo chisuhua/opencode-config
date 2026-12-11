@@ -3218,6 +3218,33 @@ describe("会话间对齐（派发方 ↔ 被派发方：返回值契约与能�
     }
   })
 
+  test("AC21c：消费面必须写明「越界结论只认 `out_of_scope_files`」＋「raw status/diff 仅供人工了解窗口」的纪律", () => {
+    // 为什么需要：`changed_files_unattributed`（U）的「只报告」语义，**光靠字段说明挡不住消费面**——
+    //   三份 prompt 同时要求用全量 `git status` / `git diff <base>..<head>` 复核；而 raw diff 里还有
+    //   **第三类路径**（委托前就脏、窗口内被一并提交 ⇒ 被 `before` 过滤同时排除在 A 与 U 之外，只出现在
+    //   raw diff 里）⇒ 消费方按 prompt 逐字执行就会把它判成**后端越界**（假越界，正是
+    //   `.rddf/state/adr-front-agent-redesign.md` 当年修掉的形态）。
+    // ⇒ 本守卫把「越界结论只认 out_of_scope_files」与「raw status/diff 仅供人工了解窗口」钉成机判
+    //   （prose 纪律没有落点就会在下次改 prompt 时漂掉）。
+    // ⚠ 真源 = `docs/adr/ADR-delegate-committed-change-evidence.md` D3；本守卫只校验**消费面是否写明**。
+    const surfaces = [
+      ["prompts/front.md", FRONT_MD],
+      ["prompts/plan.md", PLAN_MD],
+      ["prompts/build.md", readFileSync(path.join(import.meta.dir, "..", "prompts", "build.md"), "utf8")],
+      ["docs/dual-session-delegation.md", readFileSync(path.join(import.meta.dir, "..", "docs", "dual-session-delegation.md"), "utf8")],
+      ["docs/front-delegate-usage.md", readFileSync(path.join(import.meta.dir, "..", "docs", "front-delegate-usage.md"), "utf8")],
+      ["docs/front-delegate-architecture.md", readFileSync(path.join(import.meta.dir, "..", "docs", "front-delegate-architecture.md"), "utf8")],
+    ] as const
+    for (const [rel, text] of surfaces) {
+      expect(text, `${rel} 缺「越界结论只认 out_of_scope_files」的纪律句`).toMatch(
+        /越界结论只认 `?out_of_scope_files`?/,
+      )
+      expect(text, `${rel} 缺「raw status/diff 仅供人工了解窗口」的限定`).toMatch(
+        /仅供人工了解窗口/,
+      )
+    }
+  })
+
   test("AC23：三个 agent 的**能力面机读块** == lib 渲染的规范块（逐字 + 恰好 1 处 + 标记行数）", () => {
     // 真源 = opencode.jsonc（配置）⇒ 块是**投影** ⇒ 配置改了而块没改 ⇒ 红。
     // 规范块由 `lib/delegate-core.ts::capabilityBlock()` 渲染（与另两块机读块同形）⇒

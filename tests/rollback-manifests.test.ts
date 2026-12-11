@@ -396,7 +396,12 @@ const FIND_SHAPE_BASELINE: Record<string, { sep: number; pipe: number; maxLen: n
   //   并区分「不可归因路径」）。⇒ 回滚该节必须把这一行一起回退 ⇒ find 合法变长。
   //   ⚠ **违规类别未变**（sep/pipe 不变；maxLen 本就超 `MAX_FIND_LEN` ⇒ 已是登记在册的存量违规）
   //   ⇒ 本次只是把**基线**重新实测对齐，不是新增违规面。
-  "plan-delegate.json": { sep: 1, pipe: 1, maxLen: 5062 },
+  // ⚠ 2026-12-11：`maxLen` 5062 → 5264（**+202**）。原因：本清单 pin 的 `prompts/plan.md`
+  //   「委派工程实施」整节里**新增了一行**消费面纪律（「越界结论只认 `out_of_scope_files`」+
+  //   「raw status/diff 仅供人工了解窗口」）⇒ 回滚该节必须把这一行一起回退 ⇒ find 合法变长。
+  //   ⚠ **违规类别未变**（sep/pipe 不变；maxLen 本就超 `MAX_FIND_LEN` ⇒ 已是登记在册的存量违规）
+  //   ⇒ 本次只是把**基线**重新实测对齐，不是新增违规面。
+  "plan-delegate.json": { sep: 1, pipe: 1, maxLen: 5264 },
   "plan-topics.json": { sep: 1, pipe: 1, maxLen: 5229 },
   "role-class-write-set.json": { sep: 3, pipe: 3, maxLen: 8844 },
   "rollback-manifest-enforcement.json": { sep: 0, pipe: 1, maxLen: 752 },

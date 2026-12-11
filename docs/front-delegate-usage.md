@@ -143,7 +143,7 @@ grant `edit` 会让 `scope` 的强制点失效）。
 | `out_of_scope_files` | **改了 scope 外的文件**。front 必须点名告知 |
 | `changed_files` | 本次**可归因**的新增/变更文件（工作树差集 ∪ 本后端 session 观测到的提交；委托前就脏的路径不回流） |
 | `changed_files_unattributed` | 窗口内另有**不可归因**的路径（他人提交 / 切到既有分支 / rebase 带入）⇒ **只报告**：不归责后端、不据此判越界、不据此回滚 |
-| `evidence_base` / `evidence_head` | 委托窗口两端的 `HEAD`（**复核用的唯一基线**，不要自己猜基线） |
+| `evidence_base` / `evidence_head` | 委托窗口两端的 `HEAD`（**复核用的唯一基线**，不要自己猜基线）。⚠ **越界结论只认 `out_of_scope_files`**；raw `git status` / `git diff <base>..<head>` **仅供人工了解窗口**（含 U，以及**委托前就脏、窗口内被一并提交**的路径 —— 后者被 `before` 过滤同时排除在 A 与 U 之外，**只出现在 raw diff 里**）⇒ **不得**据此判越界 / 归责后端 / 回滚。 |
 | `last_assistant_text` | 工程 session 的最终说明 |
 | `no_work_evidence` | **没有交付证据**（`true`）——工程 session 可能只输出了角色开场白就结束，而宿主仍记为 succeeded。此时 front **不会**说"已完成" |
 | `tool_calls` / `write_tool_calls` / `artifacts` | 交付证据的三个数：工具调用总数 / 写盘类调用数 / **可归因**的文件变更数（**git 可见口径**：被忽略、工程根外、worktree 内的改动数不到；**后端提交过产物时也算进去**） |

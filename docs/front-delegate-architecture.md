@@ -468,6 +468,7 @@ await ctx.tool.transform((editor: any) => {
     - ⇒ 变更集分两层：**可归因集 A**（`changed_files`：工作树差集 ∪ **本后端 session 观测到的提交**）与**不可归因集 U**（`changed_files_unattributed`：他人提交 / 切到既有分支 / rebase 带入）。
     - ⇒ **归因键 = sessionID**（插件在提交**成功**时观测；git 不记录写入者 ⇒ 作者/提交者/消息都不可作凭据）。
     - ⇒ **U 只报告**：不归责后端、不据此判越界、不据此回滚；复核基线用 `evidence_base` / `evidence_head`（派发方不要自己猜基线）。
+    - ⚠ **越界结论只认 `out_of_scope_files`**；raw `git status` / `git diff <base>..<head>` **仅供人工了解窗口**（含 U，以及**委托前就脏、窗口内被一并提交**的路径 —— 后者被 `before` 过滤同时排除在 A 与 U 之外，**只出现在 raw diff 里**）⇒ **不得**据此判越界 / 归责后端 / 回滚。
 
 ### 6.8 完成判据（DoD）
 

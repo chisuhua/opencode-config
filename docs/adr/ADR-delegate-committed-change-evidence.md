@@ -4,13 +4,13 @@
 
 | 字段 | 值 |
 |------|-----|
-| Status | **Draft**（2026-12-11）。决策**已获用户批准**（归因路径 **B′**）；**审稿未闭合** —— oracle 判 **REJECT**（4 处机制面缺口，见「实现缺口」章）⇒ 机制对齐 + critic 通过后方转 `Accepted`。⚠ **本篇不声称「已实现」**：机制面（v2.108）已落地但存在下列缺口 |
+| Status | **Accepted**（2026-12-11；用户批准归因路径 **B′**）。审稿：oracle 三轮 + critic 一轮 —— critic 首轮判 REJECT（1 条 BLOCKER：消费面纪律未落盘），已闭合（六处消费面写入两条纪律 + `AC21c` 机判守卫 + `ADR-canonical-root-normalization` 的用途标签限定）。**H2 残余经用户拍板接受并如实登记**（D1.7 / D4 / 后果章）。机制面已落地（v2.108 + 缺口修复批）⇒ 本篇与五处口径修订**同批**生效。版本史与审稿轮次见 `.rddf/reviews/adr-delegate-committed-change-evidence-review.md`，不在本文件维护 |
 | Date | 2026-12-11（归因路径裁决 2026-12-10） |
 | Author | architect（机制实现与判别夹具：builder） |
-| Parent | **修订（不取代）** 五处已签批口径（**待机制对齐后同批落**，见 D7）：`docs/adr/ADR-delegate-delivery-evidence.md` D2（`artifacts` 口径）、`docs/adr/ADR-plan-delegate-engineering-session.md` D4（单槽论证）与 D6（不变式清单）、`docs/adr/ADR-canonical-root-normalization.md` D2（证据命令的根）、`docs/adr/ADR-front-knowledge-capability.md` D5（ledger 字段契约）、`.rddf/state/adr-front-agent-redesign.md` D2（差集检测定义） |
-| 关联 change | **尚未立项**（机制面已实现：commit `61711f6` / `7be47a0` / `94c0b4b`）⇒ 暂记 `backlog: delegate-committed-change-evidence`（improvement 草稿尚未创建 ⇒ 立项时补，并回填本行与 AC 映射） |
-| AC 映射 | 待立项（Verification 1–13 → 立项后逐条映射到 change 的 AC 编号） |
-| 审稿报告 | `.rddf/reviews/adr-delegate-committed-change-evidence-review.md`（含**被否的第一版**、oracle 对 v1 的 5 条 BLOCKER、**v2 的 oracle REJECT 与逐条处置**） |
+| Parent | **修订（不取代）** 五处已签批口径（**已同批落**，见 D7）：`docs/adr/ADR-delegate-delivery-evidence.md` D2（`artifacts` 口径 + 新增 D2.3 变更集分层）、`docs/adr/ADR-plan-delegate-engineering-session.md` D4（单槽论证）与 D6（不变式清单）、`docs/adr/ADR-canonical-root-normalization.md` D2（证据命令的根 + 用途标签限定）、`docs/adr/ADR-front-knowledge-capability.md` D5（ledger 字段契约）、`.rddf/state/adr-front-agent-redesign.md` D2（差集检测定义）。**各篇的其余决策继续有效** |
+| 关联 change | **尚未立项**（机制面已实现：`61711f6` / `7be47a0` / `94c0b4b` / `1e91721` / `8305cb3` / `ce89de0`）⇒ 暂记 `backlog: delegate-committed-change-evidence`（improvement 草稿尚未创建 ⇒ 立项时补，并回填本行与 AC 映射） |
+| AC 映射 | 待立项（Verification 1–17 → 立项后逐条映射到 change 的 AC 编号） |
+| 审稿报告 | `.rddf/reviews/adr-delegate-committed-change-evidence-review.md`（含**被否的第一版**、oracle 三轮的逐条处置与闭合证据、**critic（arch 档）的 BLOCKER 与闭合**） |
 
 ## 背景与问题
 
@@ -172,7 +172,8 @@ unborn 首个提交可见 / `checkout`、`reset`、fast-forward `merge`、失败
 **负面 / 代价**：① **契约变更** —— 字段集变化 ⇒ 消费面（3 份 prompt + 3 份文档 + 5 处已签批口径）必须同批改
 （漏改即三方矛盾）；② 新增一个**插件**与**仓外观测文件**（多一个需要清理的目录）；
 ③ `artifacts` 数值口径变化（历史台账不可直接比较）；④ U 是**新字段** ⇒ 旧 prompt 不认识时会被忽略（故 prompt 已同步）；
-⑤ 本篇**暂不签批**（oracle REJECT）⇒ 已签批 ADR 与实现的口径不一致的窗口**继续存在**（如实登记，不掩盖）。
+⑤ **ADR 文本不可回退**：本篇与五处口径修订是**同批**落盘，但回滚面是「清单式」的（回退清单 pin 的是**文件内容**）
+⇒ 若将来退役本机制，五篇已签批 ADR 里的引用会成为**悬空教学指针** ⇒ 按 `.rddf/rollback/README.md` 的「死教学」登记法留痕（不在本 ADR 维护）。
 
 **风险**：① 同分支外部提交**若与本轮提交混在同一个 commit**（他人代提交）⇒ 归因到本轮 ⇒ **无法避免**（无写入者信息）；
 ② **外部进程在调用窗口内以调用前 HEAD 为父提交** ⇒ 与本调用创建的提交**同形** ⇒ 可能被冒名（D1.7 的残余，
@@ -189,6 +190,11 @@ unborn 首个提交可见 / `checkout`、`reset`、fast-forward `merge`、失败
 - [ ] 反例 5：**resume** 第二轮零工作 ⇒ 不得继承第一轮的 `artifacts` / `changed_files`（**须由插件级夹具覆盖**，G2）。
 - [ ] 反例 6：后端提交 scope 外文件 ⇒ 进 `out_of_scope_files`；普通 worktree 内提交与删除文件同样可见。
 - [ ] 反例 7：命令文本含 `commit` 但只做 `checkout` / `reset` ⇒ **不得**产生观测（**须由插件级夹具覆盖**，G4）。
+- [ ] 反例 8：`merge --ff-only`（**只把 HEAD 移到既有提交**，不新建提交）⇒ **不得**产生观测；
+      `merge --no-ff`（**确实新建了 merge commit**）⇒ **要**产生观测，且其路径集 = **与第一父的差分**
+      （`git show` 对 merge 的合并 diff 默认为空 ⇒ 不特判则合并永远观测不到）。
+- [ ] 残余登记（**当前行为，非「已防止」**）：外部进程恰在调用窗口内、以调用前 HEAD 为父创建的提交 ⇒
+      **会**被记到本 session 名下 ⇒ 夹具**断言当前行为**，将来换归因通道时它会变红。
 - [ ] `changed_files_unattributed` 不参与 `artifacts` / `out_of_scope_files` 判定；其非空条件 = 「存在窗口树差分之外的路径」**或**「存在不可达 / 他 session 的观测路径」（**不是**「树差分 ⊋ A」——D1 的公式含后者）。
 - [ ] `changed_files_unattributed` **不出现在** `ledger.jsonl` 的任何行里。
 - [ ] `evidence_base` / `evidence_head` 与派发窗口的首尾 HEAD 一致 ⇒ 复核命令 `git diff --name-only <evidence_base>..<evidence_head>` 可复算窗口内树差分。

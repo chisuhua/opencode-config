@@ -697,7 +697,7 @@ subagent 调用可能失败（额度上限 / 网络 / 权限拒绝）。任一�
 - **发现实际任务与本类不符 ⇒ 停下 `HANDOFF: blocked`**，不得硬做、不得自行切换类（**没有 session 内换类入口**：权限在创建时定型，`resume` 不重设）。
 - **换类 = 新派发**：新 session 的**模型上下文不继承**（延续的只有文件、凭据与登记）⇒ 主会话须把计划要点重贴。
 - **不要用窗口内自动切换**：被派发后端的 `auto_switch_window` 恒为 `null`（登记时写死），下方「授权窗口」的自动回环**只对主会话生效**；后端发现问题一律走 HANDOFF 交回主会话。
-- `shell` **不受**本类约束（`CONSTANT_DENY` 只挡 `rm -rf` / `git push` 一类，**不挡** `> file` / `tee`）⇒ 越类写盘的硬边界是 `edit`；主会话收回后须复核（**以 delegate 返回的 `evidence_base` / `evidence_head` 为准**：`git status` **与** `git diff --name-only <evidence_base>..<evidence_head>` —— 后端提交过产物时 `git status` 会是空的；`changed_files_unattributed` 是**不可归因**路径 ⇒ **不据此判越界**）。
+- `shell` **不受**本类约束（`CONSTANT_DENY` 只挡 `rm -rf` / `git push` 一类，**不挡** `> file` / `tee`）⇒ 越类写盘的硬边界是 `edit`；主会话收回后须复核（**以 delegate 返回的 `evidence_base` / `evidence_head` 为准**：`git status` **与** `git diff --name-only <evidence_base>..<evidence_head>` —— 后端提交过产物时 `git status` 会是空的；`changed_files_unattributed` 是**不可归因**路径 ⇒ **不据此判越界**）。⚠ **越界结论只认 `out_of_scope_files`**；raw `git status` / `git diff <base>..<head>` **仅供人工了解窗口**（含 U，以及**委托前就脏、窗口内被一并提交**的路径 —— 后者被 `before` 过滤同时排除在 A 与 U 之外，**只出现在 raw diff 里**）⇒ **不得**据此判越界 / 归责后端 / 回滚。
 - `architect` 类**可**把自己本次产出的 Draft ADR 向前转（→ Proposed / Accepted / Rejected），但须同时满足：双审完成且 BLOCKER 全闭、ADR 完成标志 5 条齐备、未立项的关联 change 用 `backlog:` 占位。**对已签批 ADR 的决策修改或取代 ⇒ 必须 handoff**（`design_drift`）。`subagent` 不可用 ⇒ `HANDOFF: blocked`（**本条优先于** §审查配对「审查者不可用时」的降级规则 —— 后端无人值守，自检即自审自批），**不得自审自批**。
 
 #### HANDOFF：交回主会话的凭据化契约
