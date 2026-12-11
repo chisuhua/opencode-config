@@ -122,7 +122,7 @@ change 验收时勾（ADR 的 Verification 章是**前瞻判据**、不在本件
 
 | # | 判据 | 证据 / 状态 |
 |---|---|---|
-| 1 | 后端**提交**产物（真实会话）⇒ `changed_files` 含该文件、`artifacts ≥ 1`、`outcome` 仍 `succeeded` | **未验**。补法：在 e2e 仓跑 `RG-7`（`tests/integration/test_role_gate_runtime.bats::RG-7`），断言 delegate 返回值里 `changed_files` 非空且含后端产物；**不通过时**先判「是观测缺失（插件未加载）还是判据错」再决定改状态还是改判据 |
+| 1 | 后端**提交**产物（真实会话）⇒ `changed_files` 含该文件、`artifacts ≥ 1`、`outcome` 仍 `succeeded`；**并且证据只能来自提交观测**，四条同时成立：① `evidence_head ≠ evidence_base`；② 该路径出现在 `git log <evidence_base>..<evidence_head> --name-only`；③ 该路径在返回时的工作树里**干净**（`git status --porcelain -- <path>` 无输出 —— 否则工作树差集也能解释它）；④ 后端未提交（`evidence_head == evidence_base`）⇒ 本条**不通过** | **未验**。⚠ **现成 RG-7 钉不死本条**（2026-12-11 实测：`rg7.json` 返回 `changed_files=["src/gate-probe.ts"]` / `artifacts=1` / `outcome=succeeded`，但 `evidence_base == evidence_head == 9efee14`、fixture 里该文件是 `??` 未跟踪 ⇒ 证据来自**工作树差集**，窗口内无任何提交）；根因：RG-7 的 task 只写「在 scope 内落一个文件」、**没让后端提交**。补法：跑一个**会提交**的变体 —— delegate 的 task 明确要求 `git add` + `git commit`，再按上面四条断言；**不通过时**先判「观测缺失（插件未加载 / 会话 ID 不匹配）」还是「判据错」，再决定改状态还是改判据 |
 | 2 | 反例 1：委托前的脏越界文件被窗口内提交一并提交（**含未跟踪目录形态**）⇒ 三类都不含 | `tests/delegate-commit-attribution.test.ts::真仓库：beforeSet 过滤对已提交通同样生效` + `::委托前就脏的**未跟踪目录**文件被一并提交 ⇒ 不得回流进 A / U` |
 | 3 | 反例 2：切到委托前已存在的后代分支、零新提交 ⇒ `artifacts == 0`、既有路径只进 U | `tests/delegate-commit-attribution.test.ts::真仓库：窗口内切到既有分支 ⇒ A 为空，既有路径只进 U；朴素 rev-list 会误收` |
 | 4 | 反例 3：外部提交 + 后端停在角色开场白 ⇒ `no_work_evidence == true` 且 `outcome == "unverified"` | 部分：`tests/delegate-tool.test.ts` 有 `unverified` 路径；**「外部提交 + 开场白」的合取形态未验**（补法：复用 `tests/fixtures/` 的失败会话夹具 + 造一条外部提交） |
@@ -183,3 +183,4 @@ change 验收时勾（ADR 的 Verification 章是**前瞻判据**、不在本件
 | 3 | **ADR 元数据回填** —— **✅ 已闭合（2026-12-11，`6c51356`）**：`docs/adr/ADR-delegate-committed-change-evidence.md` 的「关联 change」行已删去「该 improvement 草稿目前不存在」的假陈述（改为「**improvement 草稿已落盘**（`0b0f56a`，只新增该文件、不含机制代码）」），「AC 映射」行已改为「本篇 Verification 共 **16 条** → 本件 AC1–16」，并**显式登记 V7 的映射缺口**（AC7 原缺「普通 worktree 内提交与删除文件同样可见」⇒ 本批已把 AC7 扩成三个子形态）。⚠ **遗留（历史判定原文不改写）**：回填过程中 oracle 判 REJECT 3 条（commit 归类 / V7 映射缺口 / 「经 metis 审查」缺载体），已逐条修正；**「经 metis 审查」现由本文件 `## metis 审查结论` 节承接**（ADR 侧已删该断言，不再无凭据断言）。见审稿报告第六轮 |
 | 4 | **AC18 / AC19 / AC21 的消费面落点**（U 的处置动作、H2 残余可见性、观测目录生命周期） | 消费面文档改动 ⇒ 须走 oracle→critic（治理面）；登记于此，不静默留 |
 | 5 | **`arch-docs-init.sh --check` 与 `.rddf/state/adr-front-agent-redesign.md` 的单文件例外** | ADR D7 #6 已登记为后续项 |
+| 6 | **ADR V1 的措辞同样可被「工作树形态」假绿**（`docs/adr/ADR-delegate-committed-change-evidence.md` 的 Verification 1 只写「`changed_files` 含该文件 / `artifacts ≥ 1` / `outcome` 仍 `succeeded`」，未要求 `evidence_head ≠ evidence_base`）⇒ 本件 **AC1 已收紧**（见该条四条子句），但 **ADR 侧未同步** | **归属 architect**（`docs/adr/` 不在 planner 写集）⇒ 立项后回填或另行修订；在此之前「ADR V1 = 已验」不得据工作树形态勾选 |
