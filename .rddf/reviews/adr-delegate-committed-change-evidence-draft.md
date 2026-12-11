@@ -1,5 +1,8 @@
 # ADR 修订草案（Draft）：交付证据纳入「可归因的已提交变更」
 
+> ⚠ **本草案已被取代（2026-12-11）** → 正式决策记录 = `docs/adr/ADR-delegate-committed-change-evidence.md`（**Status: Accepted**）。
+> 本文件**保留为审稿附件**（第一版方案与其证伪过程的历史证据，见 `.rddf/reviews/adr-delegate-committed-change-evidence-review.md`）；**不作为现状依据**。
+
 > ⚠ **这是 ADR 草案，不是已签批的决策记录** ⇒ **刻意不放在 `docs/adr/`**：
 > 该目录的每个文件都被回滚登记表（L2 判据 M1）要求「有 registry 条目 + 清单声明」，
 > 而本篇**尚未获批**（机制面已落地、但口径变更涉及**已签批 ADR** ⇒ 等用户批准）⇒ 放进去就是**撒谎的登记**。

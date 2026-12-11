@@ -257,3 +257,35 @@ G2 会**洗绿** `no_work_evidence`（本篇要消除的静默失败）⇒ 不�
   `role-class-write-set.json`（1 处）、e2e 仓 13 条运行时失败（已逐用例分类）⇒ **本批范围外的存量漂移**，
   按 critic 的 `scope_exceeded` 规则**不进返工队列**。
 
+---
+
+# 收口记录（2026-12-11）
+
+| 项 | 结论 |
+|---|---|
+| 最终 Status | **Accepted**（用户批准 B′；oracle 三轮 + critic 两轮；0 未闭 BLOCKER） |
+| oracle 轮次 | 1（判据）→ 2（复审）→ 3（闭合验证，用户批准后）：**APPROVE** |
+| critic 轮次 | 1（arch 档）：REJECT（1 BLOCKER）→ 2（复审）：**APPROVE_WITH_CONDITIONS / mergeable: yes / 0 BLOCKER** |
+| SHOULD_FIX 处置 | 全部按 critic 复审意见修掉（Status 瘦身 / D3 补第三类路径 / Verification 14 对齐 / canonical-root §2 与元数据自侧修订 / `AC21c`→`AC30` 消除同名不同义 / 两份清单登记「撤销该判据」的已知收窄 / registry notes 过期标注 / `adr-front-agent-redesign.md:218` 订正） |
+| 判据可核 | `AC30` 有判别力反证（弱化纪律句 ⇒ 红）；`plan-delegate` 的 maxLen +202 = 纪律行长度（201 + 换行）⇒ 基线是重新实测对齐 |
+| 演练 | 三份清单（隔离副本，基线 `7efbaf2`）全 PASS（0 fail / 0 problems）⇒ `last_drill` 已回填、registry 17 active / 0 proving |
+| 零回归 | `bun test tests/` 1671 pass / 1 skip / 0 fail；`check-upstream-anchors` 31/31 |
+
+## 仍未闭合 / 待他人补的项（如实登记，不静默留尾巴）
+
+1. **`backlog:` 指针悬空**：`.rddf/improvements/delegate-committed-change-evidence.md` **尚未创建**
+   （创建 improvement 是 **planner** 的写集）⇒ 本 ADR 的「关联 change」行已显式写明「指针待 planner 补建后回填」，
+   **不伪造指针**。⇒ 下一手：planner 阶段补建 improvement 草稿 → 回填 ADR 的 change 指针与 AC 映射（Verification 1–16）。
+2. **Verification 16 条保持前瞻形态（未勾选）**：ADR 的 Verification 章按契约是**前瞻判据**、不是实测日志；
+   其中已由自动化判据覆盖的条目（反例 1/5/6/7/8、消费面纪律、零回归）已在正文里注明对应的测试文件
+   ⇒ **勾选动作留给 verifier 阶段**（立项后的 change 验收），不在本批代勾。
+3. **端到端实证缺口**：「delegate 摘要的 `changed_files` 里出现**已提交**产物」这条真实链路，**仍未**在真实委托中验收
+   （D5 的「实证边界」章已登记；ADR Verification 第 1 条保持未勾选）⇒ 下一手：一次真实 RG-7 复跑（含 resume 第二轮零工作）。
+4. **`arch-docs-init.sh --check` 与 `.rddf/state/adr-front-agent-redesign.md` 的单文件例外**
+   （D7 #6 已登记为后续项）：目前由 builder 落盘该文件的修订；若 architect 后续需再改它，须先让
+   init/check 支持**文件条目**（或把该决策记录迁入 `docs/adr/`）。
+5. **e2e 仓的 13 条运行时失败**：已改为逐用例归因（过期断言 / fixture 污染 / 解析器缺陷 / `cs_prompt` 缺 `base` /
+   CS-7 转述纪律）⇒ **另开对齐批**处理，不在本批范围。
+6. **存量锚点漂移（本批范围外）**：`governance-paths-config.json`（2 处）、`role-class-write-set.json`（1 处）的 find
+   在 HEAD 上已失配 ⇒ 记 backlog，不在本批返工。
+

@@ -8,7 +8,7 @@
 | Date | 2026-12-11（归因路径裁决 2026-12-10） |
 | Author | architect（机制实现与判别夹具：builder） |
 | Parent | **修订（不取代）** 五处已签批口径（**已同批落**，见 D7）：`docs/adr/ADR-delegate-delivery-evidence.md` D2（`artifacts` 口径 + 新增 D2.3 变更集分层）、`docs/adr/ADR-plan-delegate-engineering-session.md` D4（单槽论证）与 D6（不变式清单）、`docs/adr/ADR-canonical-root-normalization.md` D2（证据命令的根 + 用途标签限定）、`docs/adr/ADR-front-knowledge-capability.md` D5（ledger 字段契约）、`.rddf/state/adr-front-agent-redesign.md` D2（差集检测定义）。**各篇的其余决策继续有效** |
-| 关联 change | **尚未立项**（机制面已实现：`61711f6` / `7be47a0` / `94c0b4b` / `1e91721` / `8305cb3` / `ce89de0`）⇒ 暂记 `backlog: delegate-committed-change-evidence`（improvement 草稿尚未创建 ⇒ 立项时补，并回填本行与 AC 映射） |
+| 关联 change | **尚未立项**（机制面已实现：`61711f6` / `7be47a0` / `94c0b4b` / `1e91721` / `8305cb3` / `ce89de0` / `121d506` / `7efbaf2`）⇒ 暂记 `backlog: delegate-committed-change-evidence`。⚠ **该 improvement 草稿目前不存在**（`.rddf/improvements/delegate-committed-change-evidence.md` 未创建）⇒ 指针**待 planner 阶段补建后再回填**；在此之前本条**不指向任何现存文件**（如实登记，不伪造指针） |
 | AC 映射 | 待立项（Verification 1–16 → 立项后逐条映射到 change 的 AC 编号） |
 | 审稿报告 | `.rddf/reviews/adr-delegate-committed-change-evidence-review.md`（含**被否的第一版**、oracle 三轮的逐条处置与闭合证据、**critic（arch 档）的 BLOCKER 与闭合**） |
 
