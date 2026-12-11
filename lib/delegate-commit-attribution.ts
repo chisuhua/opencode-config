@@ -148,8 +148,9 @@ export function gitIsRepo(root: string): boolean {
  * 该提交的**第一父提交**（`git rev-parse <sha>^`）；**根提交**或取不到 ⇒ null。
  *
  * ⚠ 用途（判「本次调用**新建**了提交」）：新 HEAD 的第一父 == 调用前的 HEAD
- * ⇒ 该提交确实是在**我们看到的状态之上新建**的 ⇒ 排除
- * 「fast-forward 到既有提交」（其父是更早的基点）与「分支切换」。
+ * ⇒ 该提交确实是在**我们看到的状态之上新建**的 ⇒ 排除**分支切换**。
+ * ⚠ **不普遍排除 fast-forward**：目标提交的首父恰好就是调用前 HEAD 时仍会通过
+ * ⇒ fast-forward 由插件侧的 reflog 动作判据（`…: Fast-forward`）排除。
  */
 export function gitFirstParent(root: string, sha: string): string | null {
   try {
