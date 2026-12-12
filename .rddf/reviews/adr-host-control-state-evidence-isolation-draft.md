@@ -3,7 +3,7 @@
 > ⚠ **本文件是草案**（未获用户批准 ⇒ **不进 `docs/adr/`**：该目录每个文件被 registry 的 **M1** 要求覆盖）。
 > 批准后的落点：`docs/adr/ADR-host-control-state-evidence-isolation.md`（Status: Accepted），
 > 并同批补 registry 条目 + 三处指针（见 §「落地与同步」）。
-> **审稿记录**：`.rddf/reviews/host-control-state-evidence-isolation-review.md`。
+> **审稿记录**：`.rddf/reviews/adr-host-control-state-evidence-isolation-review.md`。
 
 # ADR-host-control-state-evidence-isolation：宿主控制面状态的证据隔离
 
@@ -15,9 +15,9 @@
 | Date | 2026-12-12 |
 | Author | architect（主会话） |
 | Parent | **修订** `ADR-front-stop-ownership` D2 的**实例戳写 / 读 / 清理路径**条款（**判活、去重、严格模式判据不变**）；**不改** `ADR-canonical-root-normalization` 的 D2（`stateRoot` / `workRoot` 拆分不变）；承 `ADR-commit-verification-gate` SU 2026-12-11 的「宿主遥测不得进入该后端 `workRoot` 的 Git 可见集合」约束 |
-| 关联 change | **尚未立项** ⇒ 暂记 `backlog: host-control-state-evidence-isolation`（落地须建 change；AC1–AC6 ↔ V1–V6） |
+| 关联 change | **尚未立项** ⇒ 暂记 `backlog: host-control-state-evidence-isolation`（落地须建 change；AC1–AC6 ↔ V1–V6）；⚠ **立项时须沿用同名**（`.rddf/improvements/host-control-state-evidence-isolation.md`），避免两套命名 |
 | AC 映射 | **待立项**（V1–V6 → 新 change 的 AC1–AC6；**不回写**已归档 change 的 AC 编号） |
-| 审稿报告 | `.rddf/reviews/host-control-state-evidence-isolation-review.md` |
+| 审稿报告 | `.rddf/reviews/adr-host-control-state-evidence-isolation-review.md`（**命名按本仓惯例** `adr-<name>-review.md`） |
 | 修订 | —（首版） |
 
 ## 背景与问题
@@ -52,6 +52,23 @@
 
 - 落点 = **`<common-dir(stateRoot)>/info/rddf-instance-stamps/`**（**独立子目录** ⇒ 与 W1 的
   `info/commit-gate-notices.jsonl` 不冲突；后者是**单份追加账本**，实例戳是**多份、可变、临时文件**）。
+- ⚠ **解析口径必须钉死**（critic 第 1 轮指出，否则**检测域会被拆开**）：
+  - **单一真源** = `lib/delegate-core.ts::absoluteGitCommonDir(stateRoot)`（**禁止**在别处重写第二份；
+    与 SU 2026-12-11 对 W1 的同款纪律）；
+  - **`rev-parse` 的 cwd = `stateRoot`**（**不是** `workRoot`）⇒ 否则 submodule 场景会解析到
+    `<super>/.git/modules/<sub>` ⇒ 戳落进 submodule 的私有 git dir ⇒ **tripwire 检测域被拆开**
+    （正是 D1 要防的形态）；
+  - **旧 Git 回退**口径与 canonical-root D1 一致（`--path-format=absolute` 优先，git < 2.31 回退
+    「裸 `--git-common-dir` + 以**调用 cwd** 为基准 resolve」）；
+  - **非 git 目录**（canonical-root D1 的非 git 分支：`stateRoot = workRoot = 目录本身`、`vcs = false`）
+    ⇒ **无 common dir 可解析** ⇒ 落点回**旧路径** `<stateRoot>/.rddf/state/`（此时**没有** Git 可见集合
+    ⇒ 无污染可言；且与 canonical-root 的非 git **零行为变化**一致）。
+  - ⚠ **一手证据（2026-12-13 实测，submodule 夹具）**：
+    `rev-parse --path-format=absolute --git-common-dir` 在 **cwd = submodule 工作树**时返回
+    `<super>/.git/modules/vendor/sub` ⇒ 其 dirname = `.git/modules/vendor`（**submodule 的私有 git dir**），
+    **≠** canonical-root 的 `stateRoot`（= superproject 工作树 `<super>`）；而 **cwd = superproject** 时返回
+    `<super>/.git` ⇒ dirname = `<super>` ✓ ⇒ **以 `stateRoot` 为解析基准**才能让同一 superproject 的
+    所有 submodule **共用一个检测域**（canonical-root D1 的 superproject 优先规则）。
 - ⚠ **目标口径是「Git 不可见」，不是「物理仓外」**：`info/` 在标准布局下**物理就在** `<workRoot>/.git` 里，
   只是被 git **特殊排除**。
 - ⚠ **解析基准 = `stateRoot`**（不是 `workRoot`）⇒ 保持现有 tripwire 的**检测域**；submodule 下
@@ -64,7 +81,7 @@
 
 | 选项 | 落点 | 性质 | 代价 |
 |---|---|---|---|
-| **① 最低回归（默认）** | 非标准可见布局（`--separate-git-dir=<仓内路径>` / `GIT_DIR` 指仓内）⇒ **继续写旧 `stateRoot` 路径** | **安全语义不变**（戳照写、判活照旧） | 该布局的证据污染**登记为开放残余**；并返回**可见的 `instance_stamp_degraded` 健康状态** ⇒ 运维可察。⚠ **不得**宣称该布局已闭合 |
+| **① 最低回归（默认）** | 非标准可见布局（`--separate-git-dir=<仓内路径>` / `GIT_DIR` 指仓内）⇒ **继续写旧 `stateRoot` 路径** | **安全语义不变**（戳照写、判活照旧） | 该布局的证据污染**登记为开放残余**；并返回**可见的 `instance_stamp_degraded` 健康状态** ⇒ 运维可察。⚠ **不得**宣称该布局已闭合。**消费面（critic 要求钉死）**：通道 = **落点函数的返回值字段** `instance_stamp_degraded: boolean`（写入方在降级时置真）+ **一行诊断日志**（含降级原因）；⚠ **不进 front 文案**（它不是交付证据面的一部分）⇒ 可观测性由**调用方 / doctor**消费 |
 | **② 必须 Git 不可见（可选，需显式配置）** | **显式配置的共享外部根** `<shared-root>/<stable-repo-id>/`（**所有主机必须指向同一共享存储**） | 同时满足「Git 不可见」+「跨主机可见」 | 需要**共享存储配置**；⚠ **稳定仓 ID 不能仅由本机绝对路径哈希产生**（各主机路径不同 ⇒ 桶不同 ⇒ 跨主机互不可见）；**无配置时不得假装有通用安全落点** |
 
 ⚠ **主机本地 XDG 只在另加「实例可见性未知 ⇒ 保守停机」语义时才可考虑**；裸用 XDG 会让跨主机实例互不可见
@@ -89,6 +106,12 @@
 - **切换期实例**（只写新、旧新都读）：**能**读到扩展期实例写在旧位置的戳。
 
 - ⚠ **不建议双写**：会把正要消除的 Git 可见写**重新引入**。
+- **阶段选择面（critic 第 1 轮要求钉死，否则两格判据不可构造）**：实例**如何知道自己处在哪一阶段** ——
+  取 **显式配置**（如 `<stateRoot>/.rddf/state/instance-stamp-phase` 的一行：`extension` / `cutover`），
+  **默认 `extension`**（保守：仍写旧位置）；**不依赖版本属性**（版本自省不可靠 ⇒ 混版环境会误判）。
+  ⇒ **测试中可显式构造**两阶段（写该配置文件即可），⇒ V1 的「扩展期 / 切换期」两格与 V3④ **可判**。
+- **阶段回退口径**：切换期（②）现场出问题 ⇒ **退回阶段①**（写回旧位置 ⇒ 旧读者仍可见 ⇒ **可逆**）
+  ⇒ 回退只改那行配置 ⇒ 无迁移、无数据搬迁。
 - **去重口径**：读取时**合并两位置**后按 **`(host, pid)`** 去重（**不按文件名、也不仅按 pid**）；
   同一键的多个戳**仍算一个实例**；**判活规则不变**。
 - **反向用例（必须）**：**扩展期实例**（读旧 + 读新）+ **切换期实例**（写新）⇒ **扩展期实例仍触发严格模式**。
@@ -107,12 +130,19 @@
 
 ### D5 · 结论口径：**完整矩阵**，逐行归类
 
-SU 2026-12-11 的约束**适用于已登记的宿主自有文件，没有「登记后豁免」**：
+⚠ **口径边界（critic 第 1 轮纠正）**：SU 2026-12-11 的约束**原文**限定于
+「后端工具钩子**同步**产生的、**非交付目的**的**宿主私有遥测**」⇒ **控制面状态本就不在它的绑定范围内**。
+⇒ 本篇**主动把同一纪律扩展到控制面状态**（扩展声明），并在此之上按 D5 逐行归类；
+**③ 类 = 对该扩展口径的显式接受项**（不是「豁免」）。
+
+已扩展后，SU 约束**适用于已登记的宿主自有文件，没有「登记后豁免」**：
 登记只证明「知道它是宿主文件」，**不能**证明某个 Git 变更由宿主产生；`.gitignore` **不覆盖已跟踪文件**；
 本地 `.git/info/exclude` **不传播**；消费侧名单**会吞掉**后端对同一路径的真实写入
 ⇒ 三者都只能做**辅助缓解**或**显式残余**，**不能**当闭合证明。
 
 ⇒ **合法结论只有三种**：**① 写方落点由构造保证不可见** / **② 时序证明不进入窗口** / **③ 用户明确接受开放残余**。
+⇒ **归类粒度**：按该写入面的**调用路径**的可判定性归类（同一文件可能同时存在 ② 路径（同步主链，背景节已判
+时序安全）与 ③ 路径（异步活跃期））⇒ **「逐项接受」的对象 = 开放写入路径，不是整文件**。
 逐行归类（**用户批准时须逐项接受，不从「批准 ADR」推断空白豁免**）：
 
 | 写入面 | 归类 | 说明 |
@@ -127,15 +157,27 @@ SU 2026-12-11 的约束**适用于已登记的宿主自有文件，没有「登�
 | 旧戳的**删除** | **③** | ⚠ 删除旧位置的**已跟踪**戳**同样是 Git 可见变更** ⇒ 不能简单「双删」（见 D7） |
 | `beforeSet` 路径级吸收 | **③** | 真实交付**漏报**（前置脏、窗口内被后端真实修改 ⇒ A/U 同时吞掉） |
 
-### D6 · 不改 `ADR-canonical-root-normalization` 的 D2
+### D6 · 不改 `ADR-canonical-root-normalization` 的**两根拆分语义**；新增的**派生绑定**须登记
 
-`stateRoot` / `workRoot` 的**拆分语义不变**；本篇只改**实例戳这一个落点**。⇒ canonical-root ADR **不动**。
+canonical-root D2 是「哪个根给哪个用途」的**唯一真源**。⇒ 本篇：
+
+- **不改**其 **D1 判别式**（`stateRoot` / `workRoot` 的取值）与 **D2 三行绑定**（逐字不变）；
+- **但新增一类用途**：戳落点 = `common-dir(stateRoot)`（既非 `stateRoot` 也非 `workRoot`）
+  ⇒ 为避免两篇各自可写、漂移 ⇒ **canonical-root D2 表加一行指针**（指向本篇的 D1 解析口径），
+  本篇则**只引用** canonical-root 的根定义，**不复制**取值公式。
+
+⇒ canonical-root ADR **不是不动**：**加一行指针**（事实性登记，不改其决策）。
 
 ### D7 · 清理规则（**写 / 读 / 删**三条路径一起定）
 
 - **写**：只写新位置（切换期后）；**读**：旧 + 新都读，按 `(host, pid)` 去重；**删**：与写同一套落点解析。
 - **退出删除**（进程退出时清自己的戳）：只删**自己 `(host, pid)`** 的戳 ⇒ **不得**「双删」旧位置
-  （删除旧位置的已跟踪戳是 **Git 可见变更** ⇒ 会污染证据面）。
+  （**已跟踪**的旧戳删除是 **Git 可见变更** ⇒ 取保守侧：不双删；未跟踪戳删除后 `git status` 无痕）。
+  ⚠ **含接线义务**：现行 `removeInstanceStamp`（`lib/delegate-core.ts`）**全仓无调用点** ⇒ 进程退出时戳
+  **并不被删除** ⇒ 本篇的实现批**必须补上退出接线**（否则这条规则空转）。
+- **文件名是否编码 host**（决策层钉住，免实现期二次决策）：文件名**编码 `host`**（如
+  `.instance-<host>-<pid>-<ts>.json`）⇒ 删除与去重都只需读文件名 ⇒ 不必逐文件读内容；现状文件名**只含 pid**
+  ⇒ 实现批须一并改（或至少在实现批明确记录取舍）。
 - **旧位置的存量戳**：**不自动迁移、不自动删除**（删除同样是可见变更）⇒ 登记为**人工清理**事项，
   并写明「清理动作本身会产生可见变更」。
 
@@ -149,6 +191,7 @@ SU 2026-12-11 的约束**适用于已登记的宿主自有文件，没有「登�
 | **D′. 逐项收敛 + 两阶段滚动（采纳）** | ✅ 采纳 | 小改动消除**最可达**的实例戳污染；保留持久状态的仓内语义 | 增加落点解析 + **两阶段滚动协议** + 布局夹具；**D5 矩阵里的 ③ 类残余**全部仍开放 ⇒ 只能声明「**风险收敛**」，不能声明「全量闭合」 |
 | **实例戳直接迁主机本地 XDG** | ❌ 否决 | 简单 | 除非另加「实例可见性未知 ⇒ 保守停机」语义，否则**跨主机 tripwire 失效**（正确性问题） |
 | **混合期旧新双写** | ❌ 否决 | 旧进程也看得到新戳 | 持续制造 **Git 可见写** ⇒ 直接违背本篇首要目标 |
+| **复用单份追加账本**（W1 的 `info/commit-gate-notices.jsonl` 或同型新账本） | ❌ 否决 | 复用既有可见面 | 追加账本**不可删行** ⇒ 与 D7「退出删除**只删自己 `(host,pid)`**」**不兼容**（戳需要独立生命周期与单独删除） |
 
 ## 后果 / 代价
 
@@ -172,10 +215,10 @@ SU 2026-12-11 的约束**适用于已登记的宿主自有文件，没有「登�
 
   | 阶段 / 布局 | 期望 | 通过条件 |
   |---|---|---|
-  | **切换期 · 标准布局**（`stateRoot == workRoot`，`<workRoot>/.git/info/rddf-instance-stamps/`） | 写方构造保证不可见 | 实际写入集合 ∩ `gitStatusPathsZ(workRoot)` = **∅** |
+  | **切换期 · 标准布局**（`stateRoot == workRoot`，`<workRoot>/.git/info/rddf-instance-stamps/`） | 写方构造保证不可见 | 实际写入集合 ∩ `gitStatusPathsZ(workRoot)` = **∅** **且**断言**新位置确有写**（⚠ 只判「不可见」会**蒙混**：写到仓外任意路径 / 主机本地 XDG 同样不可见，但 D1 的跨主机语义已破 ⇒ 落点必须是 `absoluteGitCommonDir(stateRoot)/info/rddf-instance-stamps/`，**由落点断言**而非「不可见」来证） |
   | **扩展期**（仍写旧位置） | **已接受的可见残余** | 断言旧位置**确有**新增写（即残余**如实存在**）＋ 新位置**无**写；**不得**用「空交集」当通过条件 |
   | **fallback（非标准可见布局）** | **已接受的可见残余** | 断言旧 `stateRoot` 路径**确有**写 ＋ 健康状态 `instance_stamp_degraded` **在约定消费面可见**（不得静默少戳） |
-  | **混合版本** | 已登记的过渡残余 | 断言升级前旧版**看不到**新位置戳（characterization）＋ 其不得独自执行 `suspend/cancel` 的准入限制生效 |
+  | **混合版本** | 已登记的过渡残余 | **单测可判部分**：断言升级前旧版**看不到**新位置戳（characterization）＋ 扩展期实例**看得到**切换期实例的新戳。**不由单测承担**：「升级前旧版不得独自执行 `suspend/cancel`」属**车队 / 运维门禁**（旧二进制自身无新代码可强制）⇒ 由**发布 / 运维流程**核验 |
   | **非 git 目录** | 无 Git 证据面 | **单独断言**：落点可解析、**戳确实存在**、读取 / 判活可用（**不得**只断言交集为空 —— 否则根本没写戳也会绿） |
   | **symlink 布局** | 构造保证不可见 | 比较前用 **`realpath`**（必要时解析**已存在父目录**）或统一 canonical root ⇒ 不得只靠 `path.resolve`（否则 `/link/...` 与 `/real/...` 别名会给出假空交集） |
 
@@ -220,10 +263,21 @@ SU 2026-12-11 的约束**适用于已登记的宿主自有文件，没有「登�
    ⇒ ⚠ 该状态要求 **`watch[]` 非空且每条当前都不存在**，并有**独立** `exempt_evidence`
    （`ADR-rollback-manifest-enforcement` 的 exempt 判据）⇒ **不得**把已存在的 `lib/delegate-core.ts`
    直接列为 watch。
+   ⇒ **`watch[]` 的具体未来路径**（实现批会新建、**当前不存在** ⇒ 满足 M3）：
+   `lib/instance-stamps.ts`（落点解析 / 写 / 读 / 删 / 判活的独立模块）、
+   `tests/instance-stamps.test.ts`（V1–V3 的 hermetic 夹具）、
+   `tests/fixtures/instance-stamp-phase.json`（阶段选择面的夹具）。
+   ⇒ **状态迁移义务（实现批必须同批完成）**：`exempt(not-implemented)` 一旦 watch 路径**存在** ⇒ 立刻红 ⇒
+   实现落地批须**同批离开 exempt**（转 `proving` / `active` + 补 `manifest_ref` 指向**新建清单** +
+   `watch[]` 换成**当前存在**的路径 + 写 `exempt_evidence` 的替代证据）；⚠ `exempt` 态**不得**带
+   `manifest_ref`（M3）。
 2. **实现批的清单归属待定**：新实例戳落点与清理路径要么**并入既有组清单**（如 `delegate-slot-kernel` 组），
    要么**新建清单** ⇒ 决定时必须同步 registry 的 `manifest_ref`（**不能只补一条 registry 就结束**）。
-3. `docs/adr/ADR-front-stop-ownership.md`：加「后续修订」指针（`:99` / `:106` 的旧实例戳路径不再当作现行真源；
-   **tripwire 判活、去重与严格模式不变**）。
+3. `docs/adr/ADR-front-stop-ownership.md`：加「后续修订」指针，**用内容锚点**（标题 + 原文片段，不用行号 ——
+   行号会漂；本仓做法见 `ADR-commit-verification-gate.md` 的「修订」行）：① D2 的**实例戳落点**段（旧路径不再当作
+   现行真源）；② D2 的**清理指引**段（「删掉 `.rddf/state/.instance-*` 即可」⇒ 迁移后须**两处都删**：
+   新位置 `common-dir(stateRoot)/info/rddf-instance-stamps/` + 旧位置存量戳）；③ **S11 生命周期**段
+   （进程退出删戳）⇒ 指向本篇的 D7 与其**接线义务**；**tripwire 判活、去重与严格模式不变**。
 4. `docs/adr/ADR-commit-verification-gate.md` SU 2026-12-11：加一行「同类裁定指针」（本篇的 D5 口径）。
 5. `docs/architecture/host-write-inventory.md`：W2 / W3 补登 `pair.json` / `ledger.jsonl` / `role-claims.json`、
    旧版本写旧戳、**旧戳删除**（删除也是 Git 可见变更）与「linked worktree **反向**污染主仓 `role.json`」场景；
