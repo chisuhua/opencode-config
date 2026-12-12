@@ -212,6 +212,24 @@
         "lib/delegate-commit-attribution.ts",
         "plugins/commit-observer.ts"
       ]
+    },
+    {
+      "mechanism": "host-control-state-evidence-isolation",
+      "adr_primary": "docs/adr/ADR-host-control-state-evidence-isolation.md",
+      "adr_related": [
+        "docs/adr/ADR-commit-verification-gate.md",
+        "docs/adr/ADR-canonical-root-normalization.md",
+        "docs/adr/ADR-front-stop-ownership.md"
+      ],
+      "state": "exempt",
+      "notes": "宿主控制面状态（`<stateRoot>/.rddf/state/`：角色身份 / 租约 / 登记 / 记账 / **实例戳** / 原子写临时文件）落在仓内 ⇒ 可能进入 `delegate` 的交付证据面（工作树差集 ∪ 提交观测）⇒ **假越界** + `artifacts` 抬高（可洗绿 `no_work_evidence`）。**决策已定**：`docs/adr/ADR-host-control-state-evidence-isolation.md`（**Accepted**，2026-12-13；oracle 3 轮 + critic 1 轮 ⇒ 0 BLOCKER）—— 实例戳落点迁 `<common-dir(stateRoot)>/info/rddf-instance-stamps/`（目标 = **Git 不可见**；解析基准 = `stateRoot`；非 git 目录回旧路径）+ **两阶段滚动协议** + 持久状态**留在 `stateRoot`**（保留仓内可查性）。⚠ **机制未实施** ⇒ `exempt` + `not-implemented`：实现另案落地后**须同批离开 exempt**（转 `proving`/`active` + 补 `manifest_ref` 指向新建清单 + `watch[]` 换成当前存在的路径）；⚠ 该 ADR 自带 **8 项 ③ 类开放残余**（含 `role.json` 反向布局场景 / `.tmp-*` / 旧版写旧戳 / 旧戳删除 / `beforeSet` 漏报 / 非标准 Git 布局）⇒ 盘点 `docs/architecture/host-write-inventory.md` 的 W2 / W3 **状态仍标「开放」**。",
+      "exempt_class": "not-implemented",
+      "exempt_evidence": ".rddf/reviews/adr-host-control-state-evidence-isolation-review.md",
+      "watch": [
+        "lib/instance-stamps.ts",
+        "tests/instance-stamps.test.ts",
+        "tests/fixtures/instance-stamp-phase.json"
+      ]
     }
   ]
 }

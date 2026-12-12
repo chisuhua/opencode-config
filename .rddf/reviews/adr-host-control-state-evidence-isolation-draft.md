@@ -1,8 +1,9 @@
 # ADR 修订草案（Draft）：宿主控制面状态的证据隔离（实例戳落点 + 开放残余的口径）
 
-> ⚠ **本文件是草案**（未获用户批准 ⇒ **不进 `docs/adr/`**：该目录每个文件被 registry 的 **M1** 要求覆盖）。
-> 批准后的落点：`docs/adr/ADR-host-control-state-evidence-isolation.md`（Status: Accepted），
-> 并同批补 registry 条目 + 三处指针（见 §「落地与同步」）。
+> ⚠ **本草案已被取代（2026-12-13）** → 正式决策记录 = `docs/adr/ADR-host-control-state-evidence-isolation.md`
+> （**Status: Accepted**，用户批准落盘；oracle 3 轮 + critic 1 轮 ⇒ 0 BLOCKER）。
+> 本文件**保留为审稿附件**（历史证据，见 `.rddf/reviews/adr-host-control-state-evidence-isolation-review.md`）；
+> **不作为现状依据**。
 > **审稿记录**：`.rddf/reviews/adr-host-control-state-evidence-isolation-review.md`。
 
 # ADR-host-control-state-evidence-isolation：宿主控制面状态的证据隔离

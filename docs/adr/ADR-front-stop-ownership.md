@@ -97,6 +97,9 @@ suspend → suspended=true judge=wait
 
 - **前提（写进决策）**：本篇的停机保证以「**单 `opencode serve` 实例**」为前提（与父篇 `ADR-front-stop-confirmation` D1 的成立假设一致）。多实例部署下，`wait` 空转 ⇒ 判据退化为 DB 级证据。
 - **tripwire（机器可判）**：每个插件进程在 state dir 写一枚**实例戳** `.rddf/state/.instance-<pid>-<uuid>.json`（含 `pid` / `host` / `started_at`）。
+  > ⚠ **后续修订（2026-12-13）**：本条的**实例戳落点 / 读 / 清理路径**由 `ADR-host-control-state-evidence-isolation` **修订**
+  > （落点改为 `<common-dir(stateRoot)>/info/rddf-instance-stamps/`，目标 = **Git 不可见**；**解析基准 = `stateRoot`**）。
+  > ⇒ 本条描述的**旧路径不再当作现行真源**；**tripwire 的判活、去重与严格模式判据不变**。
   - **写**：**首次工具调用时**写（插件 `setup` 阶段不写盘）；每次工具调用**刷新**该戳的 mtime（`utimes`；文件被删 ⇒ 重建，绝不抛错）。
   - **删**：进程退出时删（best-effort）；进程被 `SIGKILL` ⇒ 残留 ⇒ 由「pid 已死」自然判死。
   - **判活（关键）**：**同 host 且 `pid` 存活**（`process.kill(pid, 0)`；`EPERM` ⇒ 视为存活）⇒ 存活；跨 host ⇒ 视为存活（保守）。
@@ -104,6 +107,9 @@ suspend → suspended=true judge=wait
     **多实例被当成单实例** ⇒ 正是本篇要防的假停机方向。⇒ TTL/mtime 只用于**诊断**，不参与判定。
   - **去重**：存活计数按 **`(host, pid)`** 去重 ⇒ 同一进程在多个 location 各加载一次插件（会写出多枚戳）**不得**被判成多实例。
   - **人工清理入口**：删掉 `.rddf/state/.instance-*` 即可（跨 host 的远端残戳是唯一需要人工清理的情形）。
+    > ⚠ **后续修订（2026-12-13）**：落点迁移后，**人工清理须删两处** —— 新位置
+    > `<common-dir(stateRoot)>/info/rddf-instance-stamps/` **与** 旧位置存量戳 `.rddf/state/.instance-*`
+    > （旧存量戳**不自动迁移、不自动删除** ⇒ 删除**已跟踪**的旧戳是 Git 可见变更 ⇒ 取保守侧：**不双删**）。
   - **触发**（检测到 ≥2 存活戳）⇒ 判定多实例部署 ⇒ ① 落 `event:"foreign_instance"` 的 ledger 行（**每次 `suspend` 触发都落一行**，便于计数与定位）；② `suspend` 切**严格模式**；③ `suspend` 返回值带 `foreign_instance: true`。
 - **严格模式**：多实例下 `wait` 不提供任何 execution 级证据 ⇒ `running0 = false` 时**也要求水位线前移**（等价于父篇选项表 **B4**，见选项表 C8 的重新采纳登记）。
   ⚠️ **作用域扩到 `cancel`**（`ADR-front-cancel-release` D1⑦/D6）：多实例下 `cancel` **同样**要求水位线前移 ⇒ 严格模式不再是 `suspend` 专属。
@@ -197,7 +203,9 @@ suspend → suspended=true judge=wait
 - [ ] **S8 tripwire**：state dir 出现 **2 个存活 `(host, pid)`** ⇒ `suspend` 走**严格模式**（`running0=false` 也要求水位线前移 ⇒ 空闲后端**不被释放**）+ 落 `event:"foreign_instance"` ledger 行 + 返回值带 `foreign_instance:true`；`stop_judge` 按分支：`running0=false` ⇒ `"degraded"`，`running0=true` ⇒ 保留 `"wait"`。
 - [ ] **S9 严格模式不可赎回**：`RDDF_SUSPEND_ALLOW_DEGRADED=1` 在严格模式下**不生效**（不得出现 `degraded-forced`）。
 - [ ] **S10 矛盾检测**：`wait` 立即返回**但**判活为真 ⇒ reason 为 `wait_no_op`（**≠** `still_running`）、未释放槽位、文案同时给出「可能仍在跑」与「多实例部署请用 `cancel`」两个出口。
-- [ ] **S11 戳的生命周期**：进程退出删戳；**存活判定 = 同 host 且 pid 存活**（**不依赖 TTL** ⇒ 同 host 的崩溃残留（死 pid）**立即**判死、**零**误判窗口）；跨 host 视为存活（⇒ 残戳需**人工**清理）；`utimes` ENOENT 时重建；mtime 在未来按存活。
+- [ ] **S11 戳的生命周期**（⚠ **后续修订（2026-12-13）**：本条的**落点 / 读 / 清理路径**见
+  `ADR-host-control-state-evidence-isolation` 的 D1 / D7；**并含接线义务** —— 现行 `removeInstanceStamp`
+  **无调用点** ⇒ 进程退出**并不删戳** ⇒ 实现批须补上退出接线；**判活与严格模式判据不变**）：进程退出删戳；**存活判定 = 同 host 且 pid 存活**（**不依赖 TTL** ⇒ 同 host 的崩溃残留（死 pid）**立即**判死、**零**误判窗口）；跨 host 视为存活（⇒ 残戳需**人工**清理）；`utimes` ENOENT 时重建；mtime 在未来按存活。
 
 **不变量与回归**
 

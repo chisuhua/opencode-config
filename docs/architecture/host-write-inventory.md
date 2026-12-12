@@ -69,14 +69,21 @@ Git 可见集合**的文件，都会被算成「后端的产出」⇒ 既抬高 
 | **落在 `stateRoot`（`stateRoot = workRoot` 时即仓内）、且当前不在后端证据窗内** | W2（后端不触发门控；口径需限定）⇒ ⚠ linked worktree / submodule 下 `stateRoot ≠ workRoot` ⇒ 这些文件**不在该后端的 `workRoot` 内**，不进其 `git status` |
 | **落在 `stateRoot`、且窗口内写入是现实** | **W3**（同步主链靠时序、busy 分支不算 A、同步拒绝在快照前、**异步活跃期已在写**）⇒ 最需要被「实现另案」消费的一行。⚠ 同样受布局约束：`stateRoot ≠ workRoot` 时这些文件不在该后端 `workRoot` 内 ⇒ 不污染该后端的证据面 |
 
+**W2 / W3 的决策归属（2026-12-13）**：已由 `docs/adr/ADR-host-control-state-evidence-isolation.md`
+（**Accepted**，2026-12-13；oracle 3 轮 + critic 1 轮 ⇒ **0 BLOCKER**）定下**落点口径**（实例戳 ⇒
+`<common-dir(stateRoot)>/info/rddf-instance-stamps/`，目标 = **Git 不可见**；持久状态**留在 `stateRoot`**）。
+⇒ 本表的 W2 / W3 **状态仍标「开放」**：该 ADR 的**实现另案尚未落地**（ADR 的 V1–V6 是实现批的验收判据），
+且 ADR 自己列明 **8 项 ③ 类开放残余**（含 `role.json` 反向布局场景 / `.tmp-*` / 旧版写旧戳 / 旧戳删除 /
+`beforeSet` 漏报 / 非标准 Git 布局）⇒ **不得**在实现证据出现前把 W2 / W3 标成「已闭合」。
+
 ## 4. 待办（不静默留；**实现另案只消费本表结论、不重复盘点**）
 
 | # | 待办 | 归属 | 验收入口（建议） |
 |---|---|---|---|
-| 1 | **W3 的机判守卫** —— ⚠ **已改判为 architect 决策项**（2026-12-12）：守卫若走「把控制面状态迁出仓内」这条路，会改**已签批** `ADR-canonical-root-normalization` 的 **D2 用途标签**（`stateRoot` 的落盘根）⇒ **builder 不得单方面做** ⇒ 由 architect 决定（迁出 / 保留现状 + 只加守卫 / 明确接受残余） | architect | 决策落地后的验收入口：跟踪版 `role.json` 的 **before 脏 / before 净** 两例；**异步活跃期**的实例戳用例；linked worktree（`stateRoot ≠ workRoot`）一例 |
+| 1 | **W3 的机判守卫** —— ✅ **决策已定**（2026-12-13，`ADR-host-control-state-evidence-isolation` **Accepted**）：落点口径 = 实例戳迁 `<common-dir(stateRoot)>/info/rddf-instance-stamps/`（Git 不可见）+ 持久状态留 `stateRoot`；⇒ **实现另案**按该 ADR 的 D1–D7 + V1–V6 落地（含**退出删除的接线义务**与**两阶段滚动协议**） | builder（实现另案） | ADR 的 V1–V6（阶段 × 布局期望矩阵 / 防 `beforeSet` 空判 / 判别力与不退化 / `role.json` 传播口径 / `.tmp-*` 残余 / `beforeSet` 漏报登记） |
 | 2 | ~~**W4 的机判守卫**~~ | builder | ✅ **已闭合**（`8341a7c`）：`resolveLogPath` + `isPathInside`；形态覆盖绝对 / 相对 / symlink 双向 / 兄弟目录前缀 / 无基准 / 未配置 |
 | 3 | ~~**W6 的约束成文**~~ | builder | ✅ **已闭合**（`8341a7c`）：覆盖目录落在该仓 `workRoot` 内 ⇒ 忽略覆盖、写默认仓外；仓外 ⇒ 照用（测试隔离缝仍有效）。⚠ 落地形态是「忽略覆盖」而非「拒」（观测是旁路证据，不得影响调用方） |
-| 4 | **W2 的口径限定 + `role-claims.json` 守卫** —— `role-claims.json` **已补进本表**（口径补登记完成）；守卫部分与待办 1 **同源**（控制面状态落点）⇒ 一并由 architect 决策 | architect | 主会话在**别的**后端证据窗内写同一 `workRoot` 的形态 |
+| 4 | **W2 的口径限定 + `role-claims.json` 守卫** —— `role-claims.json` **已补进本表**（口径补登记完成）；落点决策**已定**（同待办 1 的 ADR）⇒ 守卫随该实现另案落地；⚠ 「主会话在**别的**后端证据窗内写同一 `workRoot`」属该 ADR 的 **③ 类开放残余**（须逐项显式接受） | builder（实现另案） | 该 ADR 的 D5 矩阵第 6 行 + V4 的反向布局用例 |
 | 5 | 本表**随机制变更同步**（新增宿主写入点 ⇒ 同批登记） | architect | 触发条件 = `plugins/` 新增写盘点，或已有写入点的落点 / 可覆盖性变化 |
 
 ## 5. 第 1 轮 oracle（REJECT）的 8 条意见 → 逐条处置

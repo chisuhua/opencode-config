@@ -10,6 +10,25 @@
 
 ---
 
+> **v2.112 宿主控制面状态的证据隔离 ADR 落盘（Accepted）（2026-12-13）**：
+> **起因**：`delegate` 的交付证据（工作树差集 ∪ 提交观测）会把**宿主自己**在证据窗内写进该后端 `workRoot` 的
+> **Git 可见集合**的文件算成「后端产出」⇒ **假越界** + `artifacts` 抬高（可洗绿 `no_work_evidence`）。
+> 第一实例（commit-gate 留痕）已由 v2.110 的 SU 2026-12-11 闭合；**本篇处理第二类**：delegate 自己的**控制面状态**
+> （`<stateRoot>/.rddf/state/`：角色身份 / 租约 / 登记 / 记账 / **实例戳** / 原子写临时文件）—— 盘点见
+> `docs/architecture/host-write-inventory.md`（W2 / W3）。
+> **决策（`ADR-host-control-state-evidence-isolation`，Accepted）**：① **实例戳落点** ⇒
+> `<common-dir(stateRoot)>/info/rddf-instance-stamps/`（目标 = **Git 不可见**；**解析基准 = `stateRoot`** ——
+> 否则 submodule 会把 tripwire 检测域拆开，**一手实测**已证；非 git 目录回旧路径）；
+> ② **滚动升级 = 两阶段协议**（扩展期「旧新都读、仍写旧」→ 车队底版本确认后切「只写新、旧新都读」⇒ **不双写**，
+> `(host,pid)` 去重）；③ **持久状态留在 `stateRoot`**（保留**仓内可查性**，**不承诺** Git 不可见）；
+> ④ **完整残余矩阵**（9 行逐行归 ①构造保证不可见 / ②时序证明 / ③用户接受残余）⇒ **8 项 ③ 类开放残余须逐项显式接受**；
+> ⑤ **不改** canonical-root D2 的两根拆分语义，但**新增派生绑定** ⇒ 其 D2 表加一行指针。
+> **同批登记**：registry 新增条目（`exempt` + `not-implemented` + `watch[]` 未来路径 + 独立 `exempt_evidence`）；
+> `ADR-front-stop-ownership` 三处**内容锚点**指针（落点段 / 清理指引「两处都删」/ **S11 生命周期**）；
+> `ADR-commit-verification-gate` SU 2026-12-11 的**口径裁定 + 扩展声明**；inventory 的 W2 / W3 **状态仍标「开放」**。
+> **审稿**：oracle **3 轮**（REJECT / REJECT / REJECT）+ critic **1 轮**（`APPROVE_WITH_CONDITIONS` / **0 BLOCKER**
+> ⇒ 12 条 SHOULD_FIX + 6 条 NIT 全部已修）⇒ 逐轮处置见 `.rddf/reviews/adr-host-control-state-evidence-isolation-review.md`。
+
 > **v2.111 oracle 的 agent 模型切到 `kimi-code/kimi-for-coding`（2026-12-13）**：
 > **起因**：`opencode.jsonc.opencode-go` 的 `agent.oracle.model` 由 `kimi-code/k3.1-pro` 改为
 > `kimi-code/kimi-for-coding`（**用户决定**：后者在其套餐下更耐用）。该改动**先于本批**出现在工作树里
