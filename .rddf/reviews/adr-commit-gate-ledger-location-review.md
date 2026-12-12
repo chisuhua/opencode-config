@@ -103,3 +103,21 @@ critic 逐条排除四类 BLOCKER：① 与已签批 ADR 冲突且未走取代�
 - ADR 修订行由「审稿中」改为「**已审**」+ 指针；Status 行加本 SU 指针；AC 映射行登记 V26。
 - **本 change 的审稿轮次**：oracle 3 轮（REJECT / REJECT / **APPROVE**）+ critic 1 轮（**APPROVE_WITH_CONDITIONS**，0 BLOCKER）⇒ **0 未闭 BLOCKER**。
 
+---
+
+## 附：SU 2026-12-11 遗留的「inventory 义务」的审稿（2026-12-12）
+
+SU 段留了一条义务：「**本 ADR 批**交一份 **inventory 记录**（落点 + 责任人 + 每项的可见面风险），
+**实现另案只消费结论**、不重复盘点」⇒ 本批交付 `docs/architecture/host-write-inventory.md`
+（架构主题文档；`docs/architecture/README.md` 的 Doc Map 已登记）。
+
+**审稿：oracle 3 轮**（主题文档 ⇒ 按 `prompts/build.md` 的审查配对走**只 oracle**）——
+第 1 轮 **REJECT**（8 条意见：W3 的异步写入面漏登记、`beforeSet` 语义、三种口径混用等）⇒ 重写；
+第 2 轮 **REJECT**（原 8 条已闭合，但重写引入 2 处新缺陷：布局泛化、W3 第③组时序）⇒ 修正；
+第 3 轮 **APPROVE**（两处 closed，无残留混写、无新阻断）。
+
+⚠ 第 3 轮的 APPROVE **只覆盖那两处修订** ⇒ **不代表** inventory 里登记的 W2–W6 开放风险与另案守卫已实施
+（那些在 inventory 的 §4「待办」里，归属 builder / architect）。
+
+逐轮意见与处置：inventory 文档自身的 §5（**落盘载体**）。
+

@@ -8,6 +8,7 @@
 | Doc | 主题 | Primary ADRs |
 |-----|------|--------------|
 | [`plan-topics-topic-model.md`](plan-topics-topic-model.md) | plan 侧协作 topic 模型（对象/字段/状态机/判据面/命令面/不变量） | ADR-plan-multi-session-collaboration |
+| [`host-write-inventory.md`](host-write-inventory.md) | 宿主写入面盘点（插件 / delegate 控制面写在哪、是否落在后端 `workRoot` 的 Git 可见集合内） | ADR-commit-verification-gate |
 
 ## Update Convention
 

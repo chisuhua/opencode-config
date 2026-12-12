@@ -399,7 +399,9 @@
 
 **一类问题的设计约束（本次只落约束与盘点，不做泛化重构）**：后端工具钩子**同步**产生的、**非交付目的**的
 宿主私有遥测，默认落点**不得进入该后端 `workRoot` 的 Git 可见集合**；**不得**以 `.gitignore` 或消费侧路径黑名单
-代替证明。⇒ **义务的承接点**：**本 ADR 批**交一份 **inventory 记录**（落点 + 责任人 + 每项的可见面风险），**实现另案只消费结论**、不重复盘点。盘点内容 = `plugins/` 的直接 / 间接写入（默认落点 + 可覆盖落点 + 是否可能在
+代替证明。⇒ **义务的承接点**：**本 ADR 批**交一份 **inventory 记录**
+（**落点：`docs/architecture/host-write-inventory.md`** —— 落点 + 责任人 + 每项的可见面风险；
+**已交付**（2026-12-12，oracle 3 轮 ⇒ APPROVE）），**实现另案只消费结论**、不重复盘点。盘点内容 = `plugins/` 的直接 / 间接写入（默认落点 + 可覆盖落点 + 是否可能在
 delegate 窗口内执行），至少覆盖：`role-gate` 的 `ledger.jsonl`（写 `<stateRoot>/.rddf/state/`）、
 `subagent-contract` 的 `config.log`（可指到仓内任意路径）、`commit-observer` 的
 `RDDF_COMMIT_OBSERVATIONS_DIR`（测试可覆盖到仓内）。发现面已足以触发登记，不必等第三次事故。
