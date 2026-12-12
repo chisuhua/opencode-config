@@ -4,7 +4,7 @@
 - 验收对象：`docs/adr/ADR-commit-verification-gate.md` **SU 2026-12-11** 的 **V26**（六项）
 - 机制实现：`778d076`（落点迁 `<git-common-dir>/info/`）＋ `d65092f`（回滚面回填）
 - 判据真源：ADR 的 V26；起因与 D1 取证见 `.rddf/reviews/delegate-committed-change-evidence-ac1-verify.md`
-- 结论：**V26 的真实链路形态 = PASS（9/9）**；夹具级形态 PASS（15 例）；**剩余未闭合 3 项已如实登记**（见 §5）
+- 结论：**V26 的真实链路形态 = PASS（9/9）**；夹具级形态 PASS（15 例）；**delegate 级形态 PASS（4 例，2026-12-12 补）**；**剩余未闭合 2 项已如实登记**（见 §5）
 - 已用轮次：**1**
 
 ## 1. 缺陷是什么（修复前的实测）
@@ -66,9 +66,13 @@ scope=["src"])` → 后端写 `src/commit-probe.txt` 并 `git add` + `git commit
 
 ## 5. 未闭合 / 待他人补（如实登记）
 
-1. **V26②③④⑤ 的 delegate 级夹具未做** —— 本次用**真实会话**覆盖了同一形态（§3），但仓内**没有**可重复的
-   delegate 级回归用例（`tests/delegate-tool.test.ts` 的假宿主不加载插件 ⇒ 触发不了门禁留痕）。
-   ⇒ 归属 **builder**；补法：在假宿主里加载 `plugins/commit-gate.ts` 并让其写一次留痕，断言三类字段不含它。
+1. ~~**V26②③④⑤ 的 delegate 级夹具未做**~~ → **✅ 已补（2026-12-12，`tests/delegate-commit-gate-ledger.test.ts`，4 例）**：
+   用**假宿主**驱动真实 delegate 工具，并在窗口内**真的**触发门禁写留痕 ——
+   ② 后端提交 scope 内文件 ⇒ `changed_files` 只有真实产物、`artifacts==1`、三类字段均不含留痕；
+   ③ 后端**自己**写旧工作树路径（未提交 / 已提交两例）⇒ **仍进** `out_of_scope_files`（防「用路径黑名单替代落点」）；
+   ⑤ 只尝试提交（触发留痕）但零交付 ⇒ `no_work_evidence=true` / `outcome=unverified`。
+   **判别力已反证**：把落点临时改回旧路径 ⇒ ② 与 ⑤ 两例**变红**（旧路径出现、`changed_files` 非空），
+   ③ 两例保持绿（符合预期：它们防的是消费侧黑名单式实现）。
 2. **ADR SU 段的 inventory 义务未做** —— SU 要求「本 ADR 批交一份 inventory 记录（`plugins/` 的直接 / 间接写入：
    默认落点 + 可覆盖落点 + 是否可能在 delegate 窗口内执行）」。已知待盘：`role-gate` 的 `ledger.jsonl`、
    `subagent-contract` 的 `config.log`（可指到仓内任意路径）、`commit-observer` 的 `RDDF_COMMIT_OBSERVATIONS_DIR`
