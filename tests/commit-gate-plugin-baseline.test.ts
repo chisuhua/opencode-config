@@ -14,7 +14,8 @@
  *
  * ## 覆盖的接线行为（D10①/D10② 在插件侧的真实落地）
  *
- *   ① 命中 ⇒ 放行 + 留痕（notice 串格式 + 账本落盘 `.rddf/state/commit-gate-notices.jsonl`）；
+ *   ① 命中 ⇒ 放行 + 留痕（notice 串格式 + 账本落盘 `<git-common-dir>/info/commit-gate-notices.jsonl`
+ *      —— **SU 2026-12-11** 起不再写工作树）；
  *   ② 未命中（输出不含 `match`）⇒ 仍拒；
  *   ③ 巡检缺席三态 ⇒ `known_failures` **字段整体无效** ⇒ 退回硬门（拒）：
  *      缺 `inspection` / `carrier` 未 git-tracked / `carrier` 是 symlink；
@@ -25,6 +26,8 @@ import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
+
+import { noticeLedgerPath } from "../lib/commit-gate.ts"
 
 // ⚠ 宿主的 `@opencode/plugin` 是**宿主内建模块**（本地装不上）⇒ 测试里替身。
 //   替身只提供插件用到的 `Plugin.define`（恒等函数）⇒ 被测文件本身**一字未改**。
@@ -122,10 +125,16 @@ function event(dir: string, command: string): any {
   return { tool: "shell", input: { command, workdir: dir }, sessionID: "ses_test" }
 }
 
-/** 账本（留痕）内容 —— 不存在 ⇒ 空串。 */
+/**
+ * 账本（留痕）内容 —— 不存在 ⇒ 空串。
+ *
+ * ⚠ **SU 2026-12-11**：落点已从工作树内迁到 `<git-common-dir>/info/commit-gate-notices.jsonl`
+ * ⇒ 路径由 `noticeLedgerPath(dir)` 解析（夹具必须是**真 git 仓**，否则无账本）。
+ */
 function ledger(dir: string): string {
-  const p = path.join(dir, ".rddf", "state", "commit-gate-notices.jsonl")
-  return existsSync(p) ? readFileSync(p, "utf8") : ""
+  const p = noticeLedgerPath(dir)
+  if (!p || !existsSync(p)) return ""
+  return readFileSync(p, "utf8")
 }
 
 afterAll(() => {

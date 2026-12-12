@@ -1,5 +1,8 @@
 # verify: commit-gate-baseline-known-failures
 
+> ⚠ **落点已迁（2026-12-11，SU 2026-12-11）**：未声明仓的留痕账本从 `.rddf/state/commit-gate-notices.jsonl` 迁到 `<git-common-dir>/info/commit-gate-notices.jsonl` ⇒ 本报告里的旧路径**仅作历史记录**，**不要**照它实现；决策与理由见 `docs/adr/ADR-commit-verification-gate.md` 的 SU 2026-12-11 段。
+
+
 > **验收对象**：本 change 的**实现**（治理仓 `~/.config/opencode` 的**工作树**，尚未提交 —— 见 AC8/AC9 的阻塞）
 > **验收时间**：2026-11-27
 > **执行角色**：builder（角色内建 verifier 契约 · **本地验收路径**）

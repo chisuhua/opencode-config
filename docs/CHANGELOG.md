@@ -10,6 +10,13 @@
 
 ---
 
+> **v2.110 commit-gate 未声明仓的留痕迁出工作树（<git-common-dir>/info/）（2026-12-11）**：
+> **起因**：`delegate` 的交付证据 = 工作树差集 ∪ 提交观测（v2.108 的 B′）⇒ 门禁写进**工作树**的留痕账本 `.rddf/state/commit-gate-notices.jsonl` 被算成**后端产出**。AC1 实证（真实委托）里 `out_of_scope_files` 出现该路径（scope 只有 `src`）⇒ 违反「越界结论只认 `out_of_scope_files`」⇒ **假越界**。更严重：`appendNotice` 在**未声明分支就先落盘**（早于暂存区判据）⇒ 任何 `git commit` 尝试（含空的失败提交）都写一行 ⇒ `artifacts ≥ 1` ⇒ 把「零交付 + 早停」的 `no_work_evidence` **洗成 false**（`unverified` 判定被绕过）。
+> **决策（ADR-commit-verification-gate · SU 2026-12-11）**：留痕落点改为 **`<git-common-dir>/info/commit-gate-notices.jsonl`**（`git rev-parse --git-common-dir` + `path.resolve`）；**不用** `--absolute-git-dir`（linked worktree 下指向 `.git/worktrees/<n>` ⇒ per-worktree，且 `worktree prune` 会删）。**不动**留痕内容 / 触发条件 / 三判据 / delegate 的 A/U 定义 —— 修**写入方**不修消费者（消费侧过滤会把「后端自己写同一路径」的真实越界一并隐藏）。
+> **否决的替代**：A 在 delegate 侧过滤该路径（静默漏报）· B 落 `~/.local/share/opencode/`（可查性从 clone 变成本机，且新增保留期）· C 排除整个 `.rddf/state/**`（会吞掉 `role_class=verifier` 的合法交付）· D `.gitignore` 加一行（`--untracked-files=all` 不绕过 ignore，只遮未跟踪形态）。
+> **新增判据 V26**（前瞻、未勾；**摘要**）：旧工作树路径 **本轮不创建、不追加**（**不是**「文件不存在」—— 历史旧账本不迁移、不删除 ⇒ **四种前置态都测**）+ 对**实际解析出的账本路径**断言 `changed_files` / `changed_files_unattributed` / `out_of_scope_files` 三类字段均不含且 `artifacts` 不抬高（**须先按 `path.resolve(workRoot, entry)` 归一**）+ **后端直写旧路径**（未提交与已提交两例）仍进 `out_of_scope_files` + linked worktree 与主仓**共享同一账本**且 `worktree prune` 后仍可读 + 零交付（两种前置态）仍判 `no_work_evidence=true` / `outcome=unverified` + **布局边界**（账本路径不在该仓 `git status` 可见集合内，否则静默不写）。
+> **同批须同步（实现另案）**：`NOTICE_LEDGER` 常量 → `noticeLedgerPath(workRoot)`；`tests/commit-gate-undeclared-trace.test.ts` 与 `tests/commit-gate-plugin-baseline.test.ts` 改用该函数（含 linked worktree 落点用例）；`.rddf/improvements/unmanifested-commit-gate-trace.md` 的 A1 描述。
+> **发现来源**：`.rddf/reviews/delegate-committed-change-evidence-ac1-verify.md`（AC1 实证 PASS 时附带发现 D1）。⚠ **影响面的准确定义（oracle 两轮 REJECT 纠正）**：`beforeSet` 取自委托前 `git status`，只含**已变更 / 未跟踪**路径 ⇒ **三种**前置态：① 账本**未跟踪** ⇒ 追加被 `after \ before` 吞掉，只在**首次创建**那轮出现；② 账本**已跟踪且委托前干净** ⇒ **每个委托前干净的轮次**都进 A（`git commit -a` 时还会进提交观测）；③ 账本**已跟踪且委托前已 dirty** ⇒ 路径已在 `beforeSet` ⇒ 追加**不进** A/U（A 与 U 两侧都套 before 过滤）。
 > **v2.109 交付证据归因的 ADR 落盘（**Draft · 审稿未闭合**）＋ 机制缺口修复（2026-12-11）**：
 > **起因**：v2.108 的机制面（B′ 归因）已落地，但**决策记录**还停在 `.rddf/reviews/adr-delegate-committed-change-evidence-draft.md`（Draft 提案）⇒ 已签批 ADR 的口径仍是旧口径（「`git status` 差集 = 全部变更」）⇒ 与实现矛盾。用户批准归因路径 B′ 后，由 architect 落 ADR 并送审。
 > **① 决策记录**：新增 `docs/adr/ADR-delegate-committed-change-evidence.md` —— **Status = Draft**（决策已获用户批准；**审稿未闭合**：oracle **两轮均判 REJECT**）。本篇把口径写准：新增 D1.5（**观测必须按委托窗口切片**）、D1.6（未跟踪路径须 `--untracked-files=all` 展开）、D1.7（**观测判据 = 动作 ∧ 首父 ∧ 时间窗 ∧ 路径非空**四条同时成立）、D1.8（观测分桶的根统一到 canonical `workRoot`）。

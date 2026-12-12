@@ -23,6 +23,8 @@ import {
   matchKnownFailure,
   shouldMatchBaseline,
   readDeclaration,
+  noticeLedgerPath,
+  LEGACY_NOTICE_LEDGER,
   SHELL_COMMAND_MISSING_MESSAGE,
   type CommitGateDeclaration,
 } from "../lib/commit-gate.ts"
@@ -41,13 +43,21 @@ interface ExecResult {
   stderr: string
 }
 
-/** 留痕账本（ADR D10①：运行时可区分「真绿」与「baseline 命中」） */
-export const NOTICE_LEDGER = path.join(".rddf", "state", "commit-gate-notices.jsonl")
+/**
+ * 留痕账本落点与写入口（**单一真源在 `lib/commit-gate.ts`** —— 本仓不在插件与 lib 各写一份）。
+ *
+ * 落点 = `<git-common-dir>/info/commit-gate-notices.jsonl`（`ADR-commit-verification-gate` **SU 2026-12-11**）：
+ * **不再写工作树** —— 写在工作树内会进入 `delegate` 的交付证据面 ⇒ 门禁自己的记账被算成后端产出
+ * ⇒ 假越界 + `artifacts` 抬高 ⇒ 洗绿 `no_work_evidence`（实测见
+ * `.rddf/reviews/delegate-committed-change-evidence-ac1-verify.md` 的 D1）。
+ */
+export { LEGACY_NOTICE_LEDGER, noticeLedgerPath }
 
 /** 追加一行留痕（失败不改变判定 —— 留痕不是门禁判据）。导出：单测直接驱动真实分支。 */
 export function appendNotice(workRoot: string, line: string): void {
   try {
-    const file = path.join(workRoot, NOTICE_LEDGER)
+    const file = noticeLedgerPath(workRoot)
+    if (!file) return // 非 git 目录 / 违反不变式 ⇒ 静默不写（覆盖面收窄，已登记为代价）
     mkdirSync(path.dirname(file), { recursive: true })
     appendFileSync(file, line + "\n", "utf8")
   } catch {

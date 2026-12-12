@@ -516,6 +516,49 @@ export function canonicalRoot(
  * **调用 cwd** 为基准 resolve」——主仓下裸命令返回相对路径 `.git`，用进程 cwd 会错位。
  * 返回 undefined 表示拿不到（调用方退回 workRoot）。
  */
+/**
+ * `--git-common-dir` 的绝对路径（**对外复用口**）。
+ *
+ * ⚠ **不要在别处重写第二份**（`ADR-commit-verification-gate` D2③「单一真源」纪律）——
+ * `plugins/commit-gate.ts` 的留痕落点（SU 2026-12-11）复用本函数。
+ */
+export function absoluteGitCommonDir(dir: string): string | undefined {
+  return absoluteCommonDir(defaultGitRunner, dir)
+}
+
+/**
+ * `--absolute-git-dir` 的绝对路径（**对外复用口**）。
+ *
+ * ⚠ 与 {@link absoluteGitCommonDir} 的差别：linked worktree 下本函数返回 **per-worktree** 的管理目录
+ * （`<common>/worktrees/<name>`），而 common-dir 返回 **per-clone** 的目录 ⇒ 用途不同，别混用。
+ */
+export function absoluteGitDir(dir: string): string | undefined {
+  try {
+    const out = defaultGitRunner(["rev-parse", "--absolute-git-dir"], dir).trim()
+    if (out) return path.resolve(dir, out)
+  } catch {
+    // 非 git 目录 / 旧 Git 不支持
+  }
+  try {
+    const bare = defaultGitRunner(["rev-parse", "--git-dir"], dir).trim()
+    if (bare) return path.resolve(dir, bare)
+  } catch {
+    /* 拿不到 */
+  }
+  return undefined
+}
+
+/** 仓库**顶层目录**的绝对路径**（`--show-toplevel`）。拿不到 ⇒ undefined（非 git 目录 / bare 仓）。 */
+export function gitTopLevel(dir: string): string | undefined {
+  try {
+    const out = defaultGitRunner(["rev-parse", "--show-toplevel"], dir).trim()
+    if (out) return path.resolve(out)
+  } catch {
+    /* 拿不到 */
+  }
+  return undefined
+}
+
 function absoluteCommonDir(gitRunner: GitRunner, dir: string): string | undefined {
   try {
     const withFormat = gitRunner(

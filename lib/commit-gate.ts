@@ -33,6 +33,8 @@
 import { existsSync, readFileSync } from "node:fs"
 import path from "node:path"
 
+import { absoluteGitCommonDir, absoluteGitDir, gitTopLevel } from "./delegate-core.ts"
+
 export interface CommitInvocation {
   /** 是否是一次 commit 调用 */
   isCommit: boolean
@@ -1425,7 +1427,8 @@ export interface GateOutcome {
  * 门禁判定 + **留痕回传**。
  *
  * ⚠ `notices` 在**两条路径上都要回传**（放行 / 拒绝）：插件侧靠 `outcome.notices` 落账本
- * （`.rddf/state/commit-gate-notices.jsonl`）⇒ 拒绝路径若不回传，「声明不可用」这类情形
+ * （**SU 2026-12-11 起** = `<git-common-dir>/info/commit-gate-notices.jsonl`；旧落点
+ * `.rddf/state/commit-gate-notices.jsonl` 已停写）⇒ 拒绝路径若不回传，「声明不可用」这类情形
  * 就只有抛错、没有留痕 ⇒ D9② 的「检测 ≠ 拦截」在拒绝路径上失效（2026-11-28 接线层用例实查发现）。
  */
 export function evaluateCommitGate(input: GateInput): GateOutcome {
@@ -1454,4 +1457,57 @@ export function evaluateCommitGate(input: GateInput): GateOutcome {
     return { allowed: false, reason: `commit-gate: 验证命令失败 ⇒ 拒绝提交：\n$ ${cmd}${tail}`, notices: input.notices }
   }
   return { allowed: true, notices: input.notices }
+}
+
+
+// ════════════════════════════════════════════════════════════════
+// 留痕账本落点（`ADR-commit-verification-gate` **SU 2026-12-11**）
+// ════════════════════════════════════════════════════════════════
+
+/**
+ * **历史**留痕账本路径（工作树内）—— SU 2026-12-11 起**不再写入**，仅用于识别历史遗留
+ * （升级后旧文件不迁移、不删除 ⇒ 排查需看两处）。
+ */
+export const LEGACY_NOTICE_LEDGER = path.join(".rddf", "state", "commit-gate-notices.jsonl")
+
+/**
+ * 账本落点是否**落在该仓的 Git 可见集合内**（= 会被 `git status` 看见 ⇒ 会污染交付证据）。
+ *
+ * ⚠ **不能用「路径字符串包含」判断**（critic 指出）：标准布局下 `<workRoot>/.git` 本来就在工作树目录内，
+ * 但 git 对它**特殊排除** ⇒ 不可见；而 `--separate-git-dir=<仓内路径>` 时 git 元数据目录**会被**
+ * `git status` 当未跟踪文件列出（实测 2026-12-12）⇒ 可见。
+ *
+ * ⇒ 判定用**git 事实**：
+ * 1. 落点不在**仓库顶层**之内 ⇒ 不可见；
+ * 2. 在仓库顶层之内、且该仓的 git 目录**就是** `<top>/.git`（标准布局）⇒ git 特殊排除 ⇒ 不可见；
+ * 3. 其余布局（元数据目录在仓内但**不叫** `.git`）⇒ **可见** ⇒ 违反不变式。
+ */
+function ledgerVisibleToGit(workRoot: string, file: string): boolean {
+  const top = gitTopLevel(workRoot)
+  if (!top) return true // 拿不到仓库顶层 ⇒ 保守：视为可见
+  const rel = path.relative(top, file)
+  if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) return false // 工作树之外 ⇒ 不可见
+  const gitDir = absoluteGitDir(workRoot)
+  if (!gitDir) return true
+  return path.resolve(gitDir) !== path.join(top, ".git") // 标准布局 ⇒ git 特殊排除 ⇒ 不可见
+}
+
+/**
+ * 留痕账本落点：`<git-common-dir>/info/commit-gate-notices.jsonl`。
+ *
+ * **口径**：`--git-common-dir`（**不是** `--absolute-git-dir` —— 后者在 linked worktree 下指向
+ * `.git/worktrees/<n>` ⇒ per-worktree，且 `git worktree prune` 会删掉整个目录 ⇒ 留痕随 worktree 消失）。
+ * ⇒ 同一 clone 的多个 worktree **共享**一个账本（代价已登记）。
+ *
+ * **不变式**：落点必须**不在该仓的 Git 可见集合内**（见 {@link ledgerVisibleToGit}）⇒ 不满足时
+ * **静默不写**（不降级写工作树 —— 否则重新引入 D1：门禁记账被算成后端产出 ⇒ 假越界 + 洗绿 `no_work_evidence`）。
+ *
+ * @returns 账本绝对路径；**拿不到或违反不变式时返回 undefined**（非 git 目录 ⇒ 静默不写，已登记为代价）。
+ */
+export function noticeLedgerPath(workRoot: string): string | undefined {
+  const common = absoluteGitCommonDir(workRoot)
+  if (!common) return undefined
+  const file = path.join(common, "info", "commit-gate-notices.jsonl")
+  if (ledgerVisibleToGit(workRoot, file)) return undefined // 违反不变式 ⇒ 静默不写
+  return file
 }

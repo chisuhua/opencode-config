@@ -83,13 +83,17 @@ bash /tmp/opencode/rg7-commit-ac1.sh
 | 该文件**不是后端写的** | 内容是 `未声明 ⇒ 三判据不设门禁（ADR D3）`，由 `plugins/commit-gate.ts::appendNotice` 在 `commit` 调用里写入（`NOTICE_LEDGER`，`:45`；调用点 `:171` / `:176` / `:257`） |
 | 该文件未被 git 跟踪 | `git ls-files .rddf/state` → 空 |
 | 进入 A 的路径 | 工作树差集（委托前不存在、提交时由门禁写入）⇒ `after \ before` |
-| 影响面 | **未声明 `commit-gate.json` 的仓**（fixture / 多数外部项目）每次提交都会写一行 ⇒ 每次委托都出现一条**假越界** |
+| 影响面（**2026-12-11 三次修正，oracle 两轮核对后**） | `beforeSet` 只含**已变更 / 未跟踪**路径 ⇒ **三种**前置态：① 账本**未跟踪** ⇒ 只在**首次创建**那轮出现；② **已跟踪且委托前干净** ⇒ **每个干净轮次**都进 A（`-a` 提交还会进观测）；③ **已跟踪且委托前已 dirty** ⇒ 路径已在 `beforeSet` ⇒ 追加**不进** A/U。⚠ 本文最早写「每次委托都有假越界」是**夸大**，第二次写「只在首次创建那轮」**不完整**（漏 ②③）—— 以 oracle 核对为准 |
 | 本仓为何看不到 | 本仓已声明 `.rddf/commit-gate.json` 且无 baseline 命中 ⇒ 不写留痕 |
+
+**更严重的一层（2026-12-11 oracle 指出，代码推演 / 未实测）**：`appendNotice` 在**未声明分支就已落盘**（`plugins/commit-gate.ts:176`，发生在暂存区判据 `:180` 之前）⇒ 后端**任何一次** `git commit` 尝试（哪怕暂存区为空、提交失败）都会写一行。于是「零交付 + 早停」的后端会得到 `artifacts=1`（`changedFiles.length`，`lib/delegate-core.ts:2224`）⇒ `no_work_evidence = stoppedEarly && writeCalls===0 && artifacts===0` **求值为 false** ⇒ **真零交付被洗成有交付**。这比假越界更该优先修（它直接破坏 `unverified` 判定）。
 
 **为什么这是缺陷**：消费面纪律是「越界结论**只认** `out_of_scope_files`」
 （`AC30` 机判）。现在这个字段会被门禁自身的记账文件污染 ⇒ 派发方按纪律执行就会**误报越界**。
 
 **候选处置**（需 oracle 定，不由 verifier 决定）：
+
+> ✅ **已裁决（2026-12-11）**：oracle 判 **`PASS-WITH-NOTES`**，选定 **B′ = 落点迁 `<git-common-dir>/info/`**（不在消费侧过滤）⇒ 决策与理由见 `docs/adr/ADR-commit-verification-gate.md` 的 **SU 2026-12-11** 段；下列候选中「消费侧排除」「XDG 仓外」**已被否决**，实现以 SU 段为准。
 
 1. 交付证据排除**门禁留痕路径**（`.rddf/state/commit-gate-notices.jsonl`）—— 改 `lib/delegate-core.ts` 的 filter；
 2. 或把该路径纳入 `.gitignore` 模板 + 在 `git status` 采集时使用 `--untracked-files=normal` 的等价过滤（**不行**：G3 明确要求 `=all`）；
