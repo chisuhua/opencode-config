@@ -10,6 +10,17 @@
 
 ---
 
+> **v2.111 oracle 的 agent 模型切到 `kimi-code/kimi-for-coding`（2026-12-13）**：
+> **起因**：`opencode.jsonc.opencode-go` 的 `agent.oracle.model` 由 `kimi-code/k3.1-pro` 改为
+> `kimi-code/kimi-for-coding`（**用户决定**：后者在其套餐下更耐用）。该改动**先于本批**出现在工作树里
+> （非本仓机制批的改动）⇒ 本批做**一致性收口**，不改配置语义。
+> **同批同步（三处，否则两守卫会红）**：① `docs/MULTI-AGENT-DESIGN.md` 的 agent 模型表；
+> ② `docs/SUBAGENT-ORCHESTRATION.md` 的 agent 模型表；③ `tests/fixtures/model-catalog.verified.json`
+> 的 **`refs_digest`** —— 摘要按**当前引用集**计算 ⇒ 换模型即变 ⇒ 官方
+> `bun scripts/model-catalog-check.ts --refresh` 重新核验（live catalog **359** 条 / **13** 条引用；
+> `kimi-code/k3.1-pro` 已不在引用集 ⇒ 不再列入清单）。
+> **判据**：`agent 模型清单：配置（真源）与两份文档一致` + `§3b 引用集摘要` 两条守卫恢复绿。
+
 > **v2.110 commit-gate 未声明仓的留痕迁出工作树（<git-common-dir>/info/）（2026-12-11）**：
 > **起因**：`delegate` 的交付证据 = 工作树差集 ∪ 提交观测（v2.108 的 B′）⇒ 门禁写进**工作树**的留痕账本 `.rddf/state/commit-gate-notices.jsonl` 被算成**后端产出**。AC1 实证（真实委托）里 `out_of_scope_files` 出现该路径（scope 只有 `src`）⇒ 违反「越界结论只认 `out_of_scope_files`」⇒ **假越界**。更严重：`appendNotice` 在**未声明分支就先落盘**（早于暂存区判据）⇒ 任何 `git commit` 尝试（含空的失败提交）都写一行 ⇒ `artifacts ≥ 1` ⇒ 把「零交付 + 早停」的 `no_work_evidence` **洗成 false**（`unverified` 判定被绕过）。
 > **决策（ADR-commit-verification-gate · SU 2026-12-11）**：留痕落点改为 **`<git-common-dir>/info/commit-gate-notices.jsonl`**（`git rev-parse --git-common-dir` + `path.resolve`）；**不用** `--absolute-git-dir`（linked worktree 下指向 `.git/worktrees/<n>` ⇒ per-worktree，且 `worktree prune` 会删）。**不动**留痕内容 / 触发条件 / 三判据 / delegate 的 A/U 定义 —— 修**写入方**不修消费者（消费侧过滤会把「后端自己写同一路径」的真实越界一并隐藏）。

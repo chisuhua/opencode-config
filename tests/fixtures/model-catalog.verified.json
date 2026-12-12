@@ -1,13 +1,12 @@
 {
-  "captured_at": "2026-12-10",
-  "live_catalog_count": 358,
-  "refs_digest": "e83540fe",
+  "captured_at": "2026-12-12",
+  "live_catalog_count": 359,
+  "refs_digest": "065901ca",
   "verified": [
     "alibaba-token-plan-cn/qwen3.8-flash",
     "commandcode/deepseek/deepseek-v4.1-flash",
     "commandcode/minimax/minimax-m3.1-flash",
     "commandcode/stealth/glyph-cluster:free",
-    "kimi-code/k3.1-pro",
     "kimi-code/kimi-for-coding",
     "minimax-cn/MiniMax-M3.1-Flash",
     "minimax-cn/MiniMax-M4",

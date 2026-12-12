@@ -23,7 +23,7 @@
 | `general` | subagent | `opencode-go/deepseek-v4.1-flash` | 杂活兜底（不可再委派） | `prompts/general.md` |
 | `context-builder` | subagent | `opencode/hy4-flash-free` | **critic prompt 机械搬运工**（见「metis 与 context-builder」一节） | `prompts/context-builder.md` |
 | `plan-worker` | subagent | `opencode-go/deepseek-v4.1-flash` | plan 侧离线协作（只推进自己 node 的 TODO/RESULT，不派生） | `prompts/plan-worker.md` |
-| `oracle` | subagent | `kimi-code/k3.1-pro` | 顾问 + 对抗式审查（会怎么坏） | `prompts/oracle.md` |
+| `oracle` | subagent | `kimi-code/kimi-for-coding` | 顾问 + 对抗式审查（会怎么坏） | `prompts/oracle.md` |
 | `critic` | subagent | `minimax-cn/MiniMax-M3.1-Flash` | 第二审（与既有 ADR / 契约的冲突） | `prompts/critic.md` |
 | `title` | primary(hidden) | `opencode/deepseek-v4.1-flash-free` | 会话标题生成 | — |
 

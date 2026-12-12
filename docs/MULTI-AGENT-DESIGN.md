@@ -51,7 +51,7 @@
 | **plan** | primary | 设计者+只读规划 | `minimax-cn/MiniMax-M3.1-Flash` | —（未设） | 1,000,000 |
 | **explore** | subagent | 本地代码搜索 | `commandcode/stealth/glyph-cluster:free` | 0.1 | 256,000† |
 | **librarian** | subagent | 外部文档/依赖调研 | `opencode/hy4-flash-free` | 0.1 | 1,048,576† |
-| **oracle** | subagent | 架构咨询 | `kimi-code/k3.1-pro` | —（未设） | 1,048,576 |
+| **oracle** | subagent | 架构咨询 | `kimi-code/kimi-for-coding` | —（未设） | 1,048,576 |
 | **metis** | subagent | 计划前差距分析 | `opencode-go/deepseek-v4.1-flash` | 0.3 | 524,288 |
 | **general** | subagent | 多面手 fallback | `opencode-go/deepseek-v4.1-flash` | 0.2 | 524,288 |
 | **critic** | subagent | 对抗式审稿 | `minimax-cn/MiniMax-M3.1-Flash` | 0.1 | 1,000,000 |
