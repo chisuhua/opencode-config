@@ -401,7 +401,15 @@
 宿主私有遥测，默认落点**不得进入该后端 `workRoot` 的 Git 可见集合**；**不得**以 `.gitignore` 或消费侧路径黑名单
 代替证明。⇒ **义务的承接点**：**本 ADR 批**交一份 **inventory 记录**
 （**落点：`docs/architecture/host-write-inventory.md`** —— 落点 + 责任人 + 每项的可见面风险；
-**已交付**（2026-12-12，oracle 3 轮 ⇒ APPROVE）），**实现另案只消费结论**、不重复盘点。盘点内容 = `plugins/` 的直接 / 间接写入（默认落点 + 可覆盖落点 + 是否可能在
+**已交付**（2026-12-12，oracle 3 轮 ⇒ APPROVE））。
+
+**落地记录（2026-12-12，`8341a7c`）**：盘点里**两条自足**的守卫已落地 ——
+**W6**（`RDDF_COMMIT_OBSERVATIONS_DIR` 覆盖目录落在该仓 `workRoot` 内 ⇒ **忽略覆盖**、写默认**仓外**目录）
+与 **W4**（`config.log` 落在当前会话的 canonical `workRoot` 内 ⇒ **改用默认的仓外落点**，保留记录并标注改写来源）；
+两者共用同一判定 `lib/path-scope.ts::isPathInside`（**symlink 感知**，不各写一份）。
+⚠ **W2 / W3 的守卫未落地**：走「把控制面状态迁出仓内」这条路会改本仓另一篇已签批 ADR
+（`ADR-canonical-root-normalization` 的 **D2 用途标签**）⇒ **归 architect 决策**，不在机制批里单方面做
+（见 inventory §4 待办 1 / 4）。**实现另案只消费结论**、不重复盘点。盘点内容 = `plugins/` 的直接 / 间接写入（默认落点 + 可覆盖落点 + 是否可能在
 delegate 窗口内执行），至少覆盖：`role-gate` 的 `ledger.jsonl`（写 `<stateRoot>/.rddf/state/`）、
 `subagent-contract` 的 `config.log`（可指到仓内任意路径）、`commit-observer` 的
 `RDDF_COMMIT_OBSERVATIONS_DIR`（测试可覆盖到仓内）。发现面已足以触发登记，不必等第三次事故。

@@ -48,9 +48,9 @@ Git 可见集合**的文件，都会被算成「后端的产出」⇒ 既抬高 
 | **W1** | `plugins/commit-gate.ts` | 未声明仓的**留痕账本** | `<git-common-dir>/info/commit-gate-notices.jsonl` | 标准布局下**是**（`<workRoot>/.git/info/`） | **否**（git 排除 `.git`）⇒ 另有**不变式自检**兜住非标准布局 | 后端 / 主会话 | **是**（commit 钩子执行时） | 是 | **已修**（原落点 `.rddf/state/…` 在工作树内且**可见** ⇒ 假越界 + 洗绿 `no_work_evidence`） | ✅ **已闭合**（SU 2026-12-11）：落点迁移 + 不变式自检 + 夹具（4 前置态 / linked worktree / prune）+ **delegate 级回归**（4 例，含判别力反证）。⚠ 「落账」**取决于分支**（部分识别/拒绝分支在留痕前返回或抛错） |
 | **W2** | `plugins/role-gate.ts` → `lib/role-lease.ts` | 治理面写入门控的**放行/拒绝留痕** + **租约文件** | `<stateRoot>/.rddf/state/ledger.jsonl`、`.role.lock`、**`role-claims.json`** | **`stateRoot = workRoot` 时：是**；**linked worktree / submodule 下：否**（控制面落在 stateRoot = 主仓 / superproject，不在该后端 `workRoot` 内） | **`stateRoot = workRoot` 时：是**（未被 ignore 时可见）；**否则：否**（不在该 workRoot 内 ⇒ 不进其 `git status`） | **主 build 会话**（`shouldGateSession`：`parentID` / `registeredBackend` / `partitionRoleClass` / 非 build ⇒ 全部跳过 ⇒ **后端不触发**） | **否**（后端不触发门控） | 否（后端） | 低（后端 session 走不到）⇒ ⚠ 但「主会话在**别的**后端证据窗内写同一 `workRoot`」这一口径**未排除** | ⚠ **登记（未闭合）**：① 租约文件 `role-claims.json` **原表漏登记**，本版补上；② 口径须限定为「**由该后端自己的 role-gate 钩子触发**」；③ 另案加机判（`role-claims.json` 等控制面文件不得进入证据面） |
 | **W3** | `plugins/delegate.ts` → `lib/delegate-core.ts` | **控制面登记**：`role.json` / `pair.json` / `ledger.jsonl` / `.role.lock` / 实例戳 / `writeJsonAtomic` 的 `.tmp-*` | `<stateRoot>/.rddf/state/` | **`stateRoot = workRoot` 时：是**；**linked worktree / submodule 下：否**（落在 stateRoot = 主仓 / superproject） | **`stateRoot = workRoot` 时：是**（未忽略时可见）；**否则：否** | 后端 / 主会话 | 分三组：① **正常主链**：首次 `registerSession` 在 `statusBefore` **之前**、收尾 `registerSession` 在 `statusAfter` **之后** ⇒ 本轮不进 A；② **busy 分支**：`appendLedger` 在 `statusBefore` **之后**、但该分支**直接返回**（无 `statusAfter`、不算 A）；③ **同步拒绝事件**：两处 `appendPriorityBlocked` 均在 `statusBefore` **之前**，随后**抛错** ⇒ 不进本轮 A | **是** —— `lib/delegate-async.ts` 的 `dispatch` 后 `updateSlotState`（写 `pair.json`）、`setPairFields`、名为「只读」的 `sessions` **回填 `pair.json`**、`suspend`/`cancel` 前的 `ensureInstanceStamp`（**真的创建文件**）⇒ **窗口内写入是已存在的现实**，不是「将来改坏时序才有」的假设 | **中—高**（这是本文最需要被消费的一行） | ⚠ **登记（未闭合）**：① 现有异步面**已经**在证据窗内写控制面文件 ⇒ 建议另案：控制面状态迁出仓外，或加机判守卫（不许证据窗内新增/修改控制面文件）；② 注意 `beforeSet` 的**路径级**吸收会连带吞掉后端对同路径的真实修改（漏报） |
-| **W4** | `plugins/subagent-contract.ts` | 契约违约**日志** | `config.log`（**任意字符串**）⇒ 默认 `~/.local/share/opencode/subagent-contract.log` | 默认**否**；**配置可指进 `workRoot`** | 默认**否**；**配置指进 `workRoot` 即是** | 任意会话 | **是** | 是 | **中**：与 W1 同类（写进可见集合即污染） | ⚠ **开放风险 · 未闭合**：登记**不等于**处置完成。**当前无路径校验、无守卫**。另案机判至少覆盖：绝对路径 / 相对路径 / symlink / 兄弟目录前缀；并按**当前会话的 canonical `workRoot`** 判包含关系（不是按进程 cwd） |
+| **W4** | `plugins/subagent-contract.ts` | 契约违约**日志** | `config.log`（**任意字符串**）⇒ 默认 `~/.local/share/opencode/subagent-contract.log` | 默认**否**；**配置可指进 `workRoot`** | 默认**否**；**配置指进 `workRoot` 即是** | 任意会话 | **是** | 是 | **中**：与 W1 同类（写进可见集合即污染） | ✅ **已闭合（2026-12-12，`8341a7c`）**：判定落在**纯逻辑内核** `lib/subagent-contract-core.ts::resolveLogPath`（可单测）—— `config.log` 落在当前会话的 canonical `workRoot` 内 ⇒ **改用默认的仓外落点**并标注 `log_redirected_from` / `log_redirected_reason`（**保留证据、不丢记录**）；相对路径按**当前会话的 `workRoot`** 解析（不是进程 cwd）；判定 symlink 感知（`lib/path-scope.ts::isPathInside`）。⚠ 落地形态是「**改写落点**」而非「抛错拒绝」—— 日志不得影响主流程 |
 | **W5** | `plugins/model-fallback.ts` | 降级**日志** | `~/.local/share/opencode/model-fallback.log`（**常量**） | **否** | **否** | 任意会话 | 是 | 是 | 无 | ✅ **登记即可**（无风险） |
-| **W6** | `plugins/commit-observer.ts` | **提交观测**（归因证据） | `~/.local/share/opencode/commit-observations/<canonical workRoot 哈希>.jsonl` | 默认**否** | 默认**否** | 后端 / 主会话 | 是 | 是 | 低 | ⚠ **登记（未闭合）**：仓内现有 `RDDF_COMMIT_OBSERVATIONS_DIR` setter **只在三个测试文件**里 ⇒「仅测试」是**当前仓的事实**，**运行时没有「仅测试」机制**（无守卫）⇒ 生产 env 指进仓内即污染。约束应写成「**生产 env 不得指向仓内**」，并**另案加守卫** |
+| **W6** | `plugins/commit-observer.ts` | **提交观测**（归因证据） | `~/.local/share/opencode/commit-observations/<canonical workRoot 哈希>.jsonl` | 默认**否** | 默认**否** | 后端 / 主会话 | 是 | 是 | 低 | ✅ **已闭合（2026-12-12，`8341a7c`）**：`RDDF_COMMIT_OBSERVATIONS_DIR` 覆盖目录落在该仓 `workRoot` 内 ⇒ **忽略覆盖**、改用默认的**仓外**目录（写入方与读取方同一函数 ⇒ 口径一致）；落在仓外 ⇒ 照用（测试隔离缝仍有效）。⚠ 落地形态是「**忽略覆盖 + 写默认**」而非「抛错拒绝」—— 观测是**旁路证据**，写不进不得影响调用方。**判别力已反证**（临时去掉守卫 ⇒ 该例变红） |
 
 ### 2.1 边界外（按「调用链不可达」排除，不是「人工触发」）
 
@@ -65,7 +65,7 @@ Git 可见集合**的文件，都会被算成「后端的产出」⇒ 既抬高 
 |---|---|
 | **已消除** | W1（唯一真实发生过污染的实例）⇒ 门禁留痕不再进入交付证据面（真实链路复验 9/9 + 夹具 15 例 + delegate 级 4 例） |
 | **默认不可见** | W5（常量落点，仓外） |
-| **默认不可见但可被配置/环境变量指进可见集合** | W4（配置 `config.log`）、W6（env，**仅当前仓的 setter 在测试里**）⇒ 均为**开放风险** |
+| **默认不可见但可被配置/环境变量指进可见集合** | W4（配置 `config.log`）、W6（env）⇒ **两条均已加机判守卫（2026-12-12，`8341a7c`）**：落在仓内 ⇒ 改写 / 忽略到**仓外**落点 |
 | **落在 `stateRoot`（`stateRoot = workRoot` 时即仓内）、且当前不在后端证据窗内** | W2（后端不触发门控；口径需限定）⇒ ⚠ linked worktree / submodule 下 `stateRoot ≠ workRoot` ⇒ 这些文件**不在该后端的 `workRoot` 内**，不进其 `git status` |
 | **落在 `stateRoot`、且窗口内写入是现实** | **W3**（同步主链靠时序、busy 分支不算 A、同步拒绝在快照前、**异步活跃期已在写**）⇒ 最需要被「实现另案」消费的一行。⚠ 同样受布局约束：`stateRoot ≠ workRoot` 时这些文件不在该后端 `workRoot` 内 ⇒ 不污染该后端的证据面 |
 
@@ -73,10 +73,10 @@ Git 可见集合**的文件，都会被算成「后端的产出」⇒ 既抬高 
 
 | # | 待办 | 归属 | 验收入口（建议） |
 |---|---|---|---|
-| 1 | **W3 的机判守卫**：证据窗内不允许新增/修改控制面文件（或把控制面状态迁出仓外） | builder | 跟踪版 `role.json` 的 **before 脏 / before 净** 两例；**异步活跃期**的实例戳用例；linked worktree（`stateRoot ≠ workRoot`）一例 |
-| 2 | **W4 的机判守卫**：`config.log` 不得指向当前会话 canonical `workRoot` 内 | builder | 绝对 / 相对 / symlink / 兄弟目录前缀 四形态 + 相对路径按 cwd 的歧义 |
-| 3 | **W6 的约束成文**：env 覆盖仅限测试；生产 env 指向仓内 ⇒ 拒 | builder | 生产形态的 env 指向仓内 ⇒ 拒 |
-| 4 | **W2 的口径限定 + `role-claims.json` 守卫** | builder | 主会话在**别的**后端证据窗内写同一 `workRoot` 的形态 |
+| 1 | **W3 的机判守卫** —— ⚠ **已改判为 architect 决策项**（2026-12-12）：守卫若走「把控制面状态迁出仓内」这条路，会改**已签批** `ADR-canonical-root-normalization` 的 **D2 用途标签**（`stateRoot` 的落盘根）⇒ **builder 不得单方面做** ⇒ 由 architect 决定（迁出 / 保留现状 + 只加守卫 / 明确接受残余） | architect | 决策落地后的验收入口：跟踪版 `role.json` 的 **before 脏 / before 净** 两例；**异步活跃期**的实例戳用例；linked worktree（`stateRoot ≠ workRoot`）一例 |
+| 2 | ~~**W4 的机判守卫**~~ | builder | ✅ **已闭合**（`8341a7c`）：`resolveLogPath` + `isPathInside`；形态覆盖绝对 / 相对 / symlink 双向 / 兄弟目录前缀 / 无基准 / 未配置 |
+| 3 | ~~**W6 的约束成文**~~ | builder | ✅ **已闭合**（`8341a7c`）：覆盖目录落在该仓 `workRoot` 内 ⇒ 忽略覆盖、写默认仓外；仓外 ⇒ 照用（测试隔离缝仍有效）。⚠ 落地形态是「忽略覆盖」而非「拒」（观测是旁路证据，不得影响调用方） |
+| 4 | **W2 的口径限定 + `role-claims.json` 守卫** —— `role-claims.json` **已补进本表**（口径补登记完成）；守卫部分与待办 1 **同源**（控制面状态落点）⇒ 一并由 architect 决策 | architect | 主会话在**别的**后端证据窗内写同一 `workRoot` 的形态 |
 | 5 | 本表**随机制变更同步**（新增宿主写入点 ⇒ 同批登记） | architect | 触发条件 = `plugins/` 新增写盘点，或已有写入点的落点 / 可覆盖性变化 |
 
 ## 5. 第 1 轮 oracle（REJECT）的 8 条意见 → 逐条处置
