@@ -34,6 +34,8 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from "n
 import { homedir } from "node:os"
 import path from "node:path"
 
+import { isPathInside } from "./path-scope.ts"
+
 /** 一次**提交成功**的观测（由插件在 `execute.after` 记录）。 */
 export interface CommitObservation {
   /** 执行该提交的**后端 session**（归因键）。 */
@@ -300,23 +302,34 @@ export function gitStatusPathsZ(root: string): string[] {
 //     ⇒ 观测文件本身会被算进 diff ⇒ 自污染。
 //   - 仓外路径不依赖目标仓库的忽略规则 ⇒ 任何仓库都安全。
 // ⚠ `RDDF_COMMIT_OBSERVATIONS_DIR` 是**测试隔离缝**（默认不用）⇒ 插件级夹具不必写真实 HOME。
-function obsDir(): string {
+/**
+ * 观测目录。
+ *
+ * ⚠ **W6 守卫**（`docs/architecture/host-write-inventory.md`）：`RDDF_COMMIT_OBSERVATIONS_DIR` 覆盖目录
+ * **不得落在该仓的 `workRoot` 内** —— 否则观测文件会进入 `delegate` 的交付证据面（工作树差集）
+ * ⇒ 门禁/观测自己的记账被算成后端产出 ⇒ **假越界** + `artifacts` 抬高（可洗绿 `no_work_evidence`）。
+ * ⇒ 落在仓内 ⇒ **忽略覆盖**，改用默认的仓外目录（**不降级写工作树**）。
+ * ⚠ 该 env 是**测试隔离缝**（免得测试写真实 HOME）⇒ 合法用法是「指向仓外的临时目录」。
+ */
+function obsDir(workRoot?: string): string {
   const override = process.env.RDDF_COMMIT_OBSERVATIONS_DIR?.trim()
-  return override && override.length > 0
-    ? override
-    : path.join(homedir(), ".local", "share", "opencode", "commit-observations")
+  if (override && override.length > 0) {
+    if (!workRoot || !isPathInside(override, workRoot)) return override
+    // 落在该仓 workRoot 内 ⇒ 忽略覆盖（写入方与读取方用**同一函数** ⇒ 口径一致）
+  }
+  return path.join(homedir(), ".local", "share", "opencode", "commit-observations")
 }
 
 /** 观测文件路径（按 workRoot 哈希分桶）。 */
 export function observationStorePath(workRoot: string): string {
   const key = createHash("sha1").update(path.resolve(workRoot)).digest("hex").slice(0, 16)
-  return path.join(obsDir(), `${key}.jsonl`)
+  return path.join(obsDir(workRoot), `${key}.jsonl`)
 }
 
 /** 追加一条观测（append-only，一行一条 JSON）。 */
 export function appendObservation(obs: { workRoot: string; sessionID: string; sha: string; paths: string[]; at: number }): void {
   try {
-    mkdirSync(obsDir(), { recursive: true })
+    mkdirSync(obsDir(obs.workRoot), { recursive: true })
     const file = observationStorePath(obs.workRoot)
     appendFileSync(file, JSON.stringify(obs) + "\n", "utf8")
   } catch {

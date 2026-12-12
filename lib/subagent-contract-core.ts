@@ -21,6 +21,10 @@
  *     用关键词豁免 + 父会话状态继承两条兜底，避免把合法复审判成违规。
  */
 
+import path from "node:path"
+
+import { isPathInside } from "./path-scope.ts"
+
 export type ContractMode = "off" | "warn" | "enforce"
 
 export interface ContractPattern {
@@ -600,4 +604,46 @@ export function pruneState(state: CompliantState, ttlMs = REVIEW_ROUND_TTL_MS): 
     }
   }
   return removed
+}
+
+/** 违规日志落点的决策结果。 */
+export interface LogPathDecision {
+  /** 实际写入的绝对路径。 */
+  file: string
+  /** 是否被改写（配置落点落在会话 `workRoot` 内 ⇒ 会污染交付证据面）。 */
+  redirected: boolean
+  /** 被改写的配置原值（仅 `redirected` 时有）。 */
+  configured?: string
+  /** 改写原因（可读）。 */
+  reason?: string
+}
+
+/**
+ * 违规日志落点决策（**W4 守卫**，`docs/architecture/host-write-inventory.md`）。
+ *
+ * ⚠ **为什么不能照配置写**：`config.log` 是任意字符串；一旦它落在**当前会话的 canonical `workRoot`** 内，
+ * 违规日志就会进入 `delegate` 的交付证据面（工作树差集 ∪ 提交观测）⇒ 被算成「后端的产出」
+ * ⇒ **假越界** + `artifacts` 抬高（可洗绿 `no_work_evidence`）—— 与 commit-gate 留痕（D1）**同一类**。
+ *
+ * ⇒ 落在仓内 ⇒ **改用默认的仓外落点**（保留记录，不丢证据），并在记录里标注改写来源与原因。
+ * ⇒ 相对路径按**当前会话的 `workRoot`** 解析（不是进程 cwd）⇒ 与「按 `workRoot` 判包含」同一基准。
+ */
+export function resolveLogPath(
+  config: ContractConfig,
+  workRoot: string | undefined,
+  defaultLog: string,
+): LogPathDecision {
+  const configured = config.log ?? defaultLog
+  const resolved = path.isAbsolute(configured)
+    ? path.resolve(configured)
+    : path.resolve(workRoot ?? process.cwd(), configured)
+  if (workRoot && isPathInside(resolved, workRoot)) {
+    return {
+      file: path.resolve(defaultLog),
+      redirected: true,
+      configured,
+      reason: "config.log 落在会话 workRoot 内（会污染交付证据面）",
+    }
+  }
+  return { file: resolved, redirected: false }
 }

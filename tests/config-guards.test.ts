@@ -1706,6 +1706,9 @@ describe("subagent 输入契约：规则真源 ↔ prompt / description 一致",
         // 交付证据的变更**归因**核心（ADR 草案「可归因已提交变更」B′ 路径）：
         //   可归因集 A（工作树差集 ∪ 本后端 session 观测到的提交）/ 不可归因集 U + 观测存储
         "delegate-commit-attribution.ts",
+        // 宿主写入面盘点的**路径包含判定**单一真源（docs/architecture/host-write-inventory.md
+        //   的 W4 / W6 守卫共用）：symlink 感知 + 未存在路径可判 ⇒ 不各写一份
+        "path-scope.ts",
       ],
     }
     for (const [dir, expected] of Object.entries(EXPECTED)) {

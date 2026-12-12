@@ -20,6 +20,9 @@
  *   相对路径 import ../lib/*.ts 可用。
  */
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs"
+
+import { canonicalRoot } from "../lib/delegate-core.ts"
+import { resolveLogPath } from "../lib/subagent-contract-core.ts"
 import { homedir } from "node:os"
 import path from "node:path"
 
@@ -60,13 +63,43 @@ function loadConfig(): ContractConfig {
   }
 }
 
-function log(config: ContractConfig, record: Record<string, unknown>): void {
+/**
+ * 写一行违规日志。
+ *
+ * ⚠ **W4 守卫**：配置落点 `config.log` 若落在**当前会话的 canonical `workRoot`** 内 ⇒ 该文件会进入
+ * `delegate` 的交付证据面 ⇒ 被算成「后端的产出」（假越界 + `artifacts` 抬高）⇒ 改用默认的**仓外**落点，
+ * 并在记录里标注改写来源与原因（**保留证据，不丢记录**）。判定逻辑在
+ * `lib/subagent-contract-core.ts::resolveLogPath`（纯函数，可单测）。
+ */
+function log(config: ContractConfig, record: Record<string, unknown>, workRoot?: string): void {
   try {
-    const file = config.log ?? DEFAULT_LOG
-    mkdirSync(path.dirname(file), { recursive: true })
-    appendFileSync(file, JSON.stringify({ at: new Date().toISOString(), ...record }) + "\n")
+    const decision = resolveLogPath(config, workRoot, DEFAULT_LOG)
+    mkdirSync(path.dirname(decision.file), { recursive: true })
+    appendFileSync(
+      decision.file,
+      JSON.stringify({
+        at: new Date().toISOString(),
+        ...(decision.redirected
+          ? { log_redirected_from: decision.configured, log_redirected_reason: decision.reason }
+          : {}),
+        ...record,
+      }) + "\n",
+    )
   } catch {
     /* 日志失败不得影响主流程 */
+  }
+}
+
+/** 当前会话的 canonical `workRoot`（判「日志落点是否在仓内」的基准）。 */
+async function sessionWorkRoot(ctx: any, sessionID: unknown): Promise<string | undefined> {
+  if (typeof sessionID !== "string" || sessionID.length === 0) return undefined
+  try {
+    const s = await ctx.session.get({ sessionID })
+    const dir = (s as any)?.location?.directory ?? (s as any)?.directory
+    if (typeof dir !== "string" || dir.length === 0) return undefined
+    return canonicalRoot(dir).workRoot
+  } catch {
+    return undefined
   }
 }
 
@@ -84,7 +117,7 @@ export default Plugin.define({
     })
 
     // ── L1：执行前拦截（父模型刚采样出的 tool call） ───────────────────────────
-    await ctx.tool.hook("execute.before", (event: any) => {
+    await ctx.tool.hook("execute.before", async (event: any) => {
       if (event?.tool !== "subagent") return
       const input = event.input ?? {}
       const agent = typeof input.agent === "string" ? input.agent : ""
@@ -111,6 +144,8 @@ export default Plugin.define({
 
       if (!result.shouldLog) return
 
+      // ⚠ W4：落点判定用**当前会话的 canonical workRoot**（不是进程 cwd）
+      const workRoot = await sessionWorkRoot(ctx, event?.sessionID)
       log(config, {
         // 豁免（复审轮）也记，但用不同 level：线上要能区分"放行因为豁免"与"放行因为合规"
         level: result.evaluation.exempted ? "exempted" : "violation",
@@ -125,7 +160,7 @@ export default Plugin.define({
         profileMissing: result.evaluation.profileMissing === true,
         // 档位缺失单独成事件，便于统计「档位声明率」（复审轮豁免也会命中）
         ...(result.evaluation.profileMissing ? { event: "profile_missing" } : {}),
-      })
+      }, workRoot)
 
       if (result.blocked) throw new Error(result.message ?? "subagent input rejected")
     })
@@ -170,6 +205,10 @@ export default Plugin.define({
       )
       if (!result.shouldLog) return
 
+      // ⚠ W4：同 L1 —— 用**当前会话的 canonical workRoot** 判落点
+      const sessionDir = (session as any)?.location?.directory ?? (session as any)?.directory
+      const workRoot =
+        typeof sessionDir === "string" && sessionDir.length > 0 ? canonicalRoot(sessionDir).workRoot : undefined
       log(config, {
         level: result.evaluation.exempted ? "exempted" : "violation",
         gate: "L2",
@@ -183,7 +222,7 @@ export default Plugin.define({
         violations: result.evaluation.violations,
         profileMissing: result.evaluation.profileMissing === true,
         ...(result.evaluation.profileMissing ? { event: "profile_missing" } : {}),
-      })
+      }, workRoot)
     })
   },
 })

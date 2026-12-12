@@ -28,6 +28,7 @@ import {
   gitCommitReachable,
   gitStatusPathsZ,
   gitTreeDiffPaths,
+  observationStorePath,
   observationWatermark,
   readObservations,
   type CommitObservation,
@@ -376,5 +377,51 @@ describe("G7 路径不得被 trim（合法首尾空格）", () => {
     expect(paths, "状态集不得 trim 路径").toContain(name)
     const sha = commit(repo, "spaced")
     expect(gitCommitPaths(repo, sha), "提交路径不得 trim 路径").toContain(name)
+  })
+})
+
+
+// ════════════════════════════════════════════════════════════════
+// W6 守卫（`docs/architecture/host-write-inventory.md`）：观测目录 env 不得落在该仓 workRoot 内
+// ════════════════════════════════════════════════════════════════
+
+describe("W6 · 观测目录 env 不得落在该仓 workRoot 内", () => {
+  function withObsDir(value: string | undefined, fn: () => void): void {
+    const prev = process.env.RDDF_COMMIT_OBSERVATIONS_DIR
+    if (value === undefined) delete process.env.RDDF_COMMIT_OBSERVATIONS_DIR
+    else process.env.RDDF_COMMIT_OBSERVATIONS_DIR = value
+    try {
+      fn()
+    } finally {
+      if (prev === undefined) delete process.env.RDDF_COMMIT_OBSERVATIONS_DIR
+      else process.env.RDDF_COMMIT_OBSERVATIONS_DIR = prev
+    }
+  }
+
+  test("env 指向 workRoot 内 ⇒ 观测文件**不落在仓内**（改用默认仓外目录）", () => {
+    const repo = mkdtempSync(path.join(tmpdir(), "obs-guard-repo-"))
+    try {
+      withObsDir(path.join(repo, ".obs"), () => {
+        const p = observationStorePath(repo)
+        expect(p.startsWith(path.join(repo, ".obs"))).toBe(false)
+        expect(p.includes(`${repo}${path.sep}`)).toBe(false)
+      })
+    } finally {
+      rmSync(repo, { recursive: true, force: true })
+    }
+  })
+
+  test("env 指向 workRoot 外 ⇒ 照用（测试隔离缝仍有效）", () => {
+    const repo = mkdtempSync(path.join(tmpdir(), "obs-guard-repo-"))
+    const outside = mkdtempSync(path.join(tmpdir(), "obs-guard-out-"))
+    try {
+      withObsDir(outside, () => {
+        const p = observationStorePath(repo)
+        expect(p.startsWith(outside)).toBe(true)
+      })
+    } finally {
+      rmSync(repo, { recursive: true, force: true })
+      rmSync(outside, { recursive: true, force: true })
+    }
   })
 })

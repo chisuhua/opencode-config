@@ -22,6 +22,7 @@ import {
   gate,
   hasContractMarker,
   hasSection,
+  resolveLogPath,
   resolveMode,
   resolveRule,
   sectionHeadings,
@@ -552,5 +553,59 @@ describe("规则真源自洽", () => {
   test("critic 契约登记且字段非空", () => {
     expect(CONTRACTS.find((r) => r.agent === "critic")).toBeDefined()
     expect(CRITIC.requiredSections!.length).toBe(7)
+  })
+})
+
+
+// ════════════════════════════════════════════════════════════════
+// W4 守卫（`docs/architecture/host-write-inventory.md`）：违规日志落点不得落在会话 workRoot 内
+// ════════════════════════════════════════════════════════════════
+
+describe("W4 · 违规日志落点守卫（resolveLogPath）", () => {
+  const WORK_ROOT = "/tmp/opencode/w4-repo"
+  const DEFAULT_LOG = "/tmp/opencode/w4-default.log"
+
+  test("绝对路径落在 workRoot 内 ⇒ 改用默认（仓外）落点并记录改写来源", () => {
+    const d = resolveLogPath({ log: `${WORK_ROOT}/.rddf/state/violations.log` }, WORK_ROOT, DEFAULT_LOG)
+    expect(d.redirected).toBe(true)
+    expect(d.file).toBe(DEFAULT_LOG)
+    expect(d.configured).toBe(`${WORK_ROOT}/.rddf/state/violations.log`)
+    expect(d.reason).toContain("workRoot")
+  })
+
+  test("绝对路径落在 workRoot 外 ⇒ 照写", () => {
+    const d = resolveLogPath({ log: "/tmp/opencode/w4-outside.log" }, WORK_ROOT, DEFAULT_LOG)
+    expect(d.redirected).toBe(false)
+    expect(d.file).toBe("/tmp/opencode/w4-outside.log")
+  })
+
+  test("兄弟目录前缀形态（<workRoot>-sibling）⇒ **不算**落在仓内", () => {
+    const d = resolveLogPath({ log: `${WORK_ROOT}-sibling/violations.log` }, WORK_ROOT, DEFAULT_LOG)
+    expect(d.redirected).toBe(false)
+    expect(d.file).toBe(`${WORK_ROOT}-sibling/violations.log`)
+  })
+
+  test("相对路径按**会话 workRoot** 解析（不是进程 cwd）⇒ 落在仓内则改写", () => {
+    const d = resolveLogPath({ log: "logs/violations.log" }, WORK_ROOT, DEFAULT_LOG)
+    expect(d.redirected).toBe(true)
+    expect(d.file).toBe(DEFAULT_LOG)
+  })
+
+  test("相对路径解析到仓外（../）⇒ 照写", () => {
+    const d = resolveLogPath({ log: "../w4-outside/violations.log" }, WORK_ROOT, DEFAULT_LOG)
+    expect(d.redirected).toBe(false)
+    expect(d.file).toBe("/tmp/opencode/w4-outside/violations.log")
+  })
+
+  test("无 workRoot ⇒ 不判定（没有基准就不猜），照写配置落点", () => {
+    const d = resolveLogPath({ log: `${WORK_ROOT}/x.log` }, undefined, DEFAULT_LOG)
+    expect(d.redirected).toBe(false)
+    expect(d.file).toBe(`${WORK_ROOT}/x.log`)
+  })
+
+  test("未配置 log ⇒ 用默认落点", () => {
+    const d = resolveLogPath({}, WORK_ROOT, DEFAULT_LOG)
+    expect(d.redirected).toBe(false)
+    expect(d.file).toBe(DEFAULT_LOG)
   })
 })
