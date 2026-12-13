@@ -23,7 +23,7 @@
  */
 import { describe, expect, mock, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 
@@ -212,5 +212,87 @@ describe("不变式 · 账本落点不得落在工作树可见面内", () => {
     expect(noticeLedgerPath(root)).toBeUndefined()
     expect(() => appendNotice(root, "未声明 ⇒ x")).not.toThrow()
     expect(existsSync(path.join(root, LEGACY_NOTICE_LEDGER))).toBe(false)
+  })
+})
+
+
+// ════════════════════════════════════════════════════════════════
+// V26⑥ · 不变式的机判：**以真实 `git status` 判定落点可见性**（不是布局启发式）
+// ════════════════════════════════════════════════════════════════
+
+describe("V26⑥ · 落点可见性以真实 git status 为准", () => {
+  /**
+   * 真实 `git status --porcelain -uall` 是否会列出该路径（= git 可见集合）。
+   * ⚠ `git status --porcelain` 输出的是**仓相对路径** ⇒ 比较前须把绝对路径转成相对路径。
+   */
+  function visibleToGitStatus(root: string, abs: string): boolean {
+    const out = execFileSync("git", ["status", "--porcelain", "--untracked-files=all"], {
+      cwd: root,
+      encoding: "utf8",
+    })
+    const rel = path.relative(root, abs)
+    return out
+      .split("\n")
+      .filter(Boolean)
+      .some((line) => {
+        const p = line.slice(3).trim()
+        return p === rel || p.startsWith(`${rel}/`)
+      })
+  }
+
+  test("标准布局：落点被采用，且真实 git status **看不见**它", () => {
+    const root = repo()
+    const file = noticeLedgerPath(root)!
+    expect(file).toBe(path.join(root, ".git", "info", "commit-gate-notices.jsonl"))
+    expect(visibleToGitStatus(root, file)).toBe(false) // git 对自己的元数据目录特殊排除
+    appendNotice(root, "未声明 ⇒ 标准布局")
+    expect(readFileSync(file, "utf8")).toContain("未声明")
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  test("--separate-git-dir 指**仓内** ⇒ 真实 git status **看得见**元数据目录 ⇒ 静默不写", () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "cg-sepgit-"))
+    try {
+      git(root, "init", "-q", "--separate-git-dir=./gd")
+      git(root, "config", "user.email", "cg@test.local")
+      git(root, "config", "user.name", "cg tester")
+      writeFileSync(path.join(root, "seed.txt"), "seed\n", "utf8")
+      git(root, "add", "-A")
+      git(root, "commit", "-qm", "seed")
+
+      // 该布局下 git 会把元数据目录当未跟踪文件列出 ⇒ 落点可见 ⇒ 不变式不满足 ⇒ **静默不写**
+      expect(visibleToGitStatus(root, path.join(root, "gd"))).toBe(true) // 真 git 事实：可见
+      expect(noticeLedgerPath(root)).toBeUndefined() // ⇒ 不给落点（不降级写工作树）
+      appendNotice(root, "未声明 ⇒ 不该被写")
+      expect(existsSync(path.join(root, "gd", "info", "commit-gate-notices.jsonl"))).toBe(false)
+      expect(existsSync(path.join(root, ".rddf", "state", "commit-gate-notices.jsonl"))).toBe(false)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("`.git` 指向**仓外**（symlink）⇒ 落点仓外 ⇒ 被采用且 git status 看不见", () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "cg-symlink-"))
+    const outside = mkdtempSync(path.join(os.tmpdir(), "cg-outside-git-"))
+    try {
+      git(outside, "init", "-q")
+      git(outside, "config", "user.email", "cg@test.local")
+      git(outside, "config", "user.name", "cg tester")
+      writeFileSync(path.join(outside, "seed.txt"), "seed\n", "utf8")
+      git(outside, "add", "-A")
+      git(outside, "commit", "-qm", "seed")
+      // 工作树：`.git` 指向仓外的真实 git dir（symlink 形态）
+      symlinkSync(path.join(outside, ".git"), path.join(root, ".git"))
+      writeFileSync(path.join(root, "seed.txt"), "seed\n", "utf8")
+
+      const file = noticeLedgerPath(root)!
+      expect(file.startsWith(outside)).toBe(true) // 落点在仓外
+      expect(visibleToGitStatus(root, file)).toBe(false)
+      appendNotice(root, "未声明 ⇒ symlink 布局")
+      expect(readFileSync(file, "utf8")).toContain("未声明")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+      rmSync(outside, { recursive: true, force: true })
+    }
   })
 })

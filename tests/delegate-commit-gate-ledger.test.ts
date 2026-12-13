@@ -326,3 +326,43 @@ describe("V26⑤ · 零交付 + 早停 ⇒ 不得被门禁留痕洗绿", () => {
     rmSync(repo, { recursive: true, force: true })
   })
 })
+
+
+describe("V26⑤ · 零交付 + 早停 ⇒ 不得被门禁留痕洗绿（「已跟踪干净账本」前置态）", () => {
+  test("账本**已跟踪且委托前干净** ⇒ 门禁追加它也不该进交付证据（不得抬高 artifacts）", async () => {
+    const repo = fixture()
+    const gate = await gateHook(repo)
+    // 前置态：旧工作树路径的账本**已跟踪且干净**（committed ⇒ 不在 beforeSet 里）
+    const legacy = path.join(repo, LEGACY_NOTICE_LEDGER)
+    mkdirSync(path.dirname(legacy), { recursive: true })
+    writeFileSync(legacy, "旧的已跟踪账本\n", "utf8")
+    execFileSync("git", ["add", "-A"], { cwd: repo })
+    execFileSync("git", ["commit", "-qm", "track legacy ledger"], { cwd: repo })
+
+    const { summary } = await runDelegate(
+      repo,
+      async (session, dir) => {
+        // 触发门禁写留痕（**不**产生任何交付）
+        await gate({
+          tool: "shell",
+          id: "call-4",
+          sessionID: session.id,
+          input: { command: 'git commit -m "nothing"', workdir: dir },
+        })
+      },
+      { assistantText: ROLE_OPENING },
+    )
+
+    // 门禁确实写了留痕（新落点）
+    const ledger = noticeLedgerPath(repo)!
+    expect(existsSync(ledger)).toBe(true)
+    // ⚠ **旧路径必须字节不变**（门禁不再写它）⇒ 它不进工作树差集 ⇒ 不抬高 artifacts
+    expect(readFileSync(legacy, "utf8")).toBe("旧的已跟踪账本\n")
+    expect(summary.changed_files).toEqual([])
+    expect(summary.out_of_scope_files).toEqual([])
+    expect(summary.artifacts).toBe(0)
+    expect(summary.no_work_evidence).toBe(true)
+    expect(summary.outcome).toBe("unverified")
+    rmSync(repo, { recursive: true, force: true })
+  })
+})

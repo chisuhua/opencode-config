@@ -4,7 +4,7 @@
 - 验收对象：`docs/adr/ADR-commit-verification-gate.md` **SU 2026-12-11** 的 **V26**（六项）
 - 机制实现：`778d076`（落点迁 `<git-common-dir>/info/`）＋ `d65092f`（回滚面回填）
 - 判据真源：ADR 的 V26；起因与 D1 取证见 `.rddf/reviews/delegate-committed-change-evidence-ac1-verify.md`
-- 结论：**V26 的真实链路形态 = PASS（9/9）**；**V26 相关用例 = 15 例全绿**（**夹具级 11 例** = `tests/commit-gate-undeclared-trace.test.ts` ＋ **delegate 级 4 例** = `tests/delegate-commit-gate-ledger.test.ts`，2026-12-12 补）；⚠ 另有 `tests/commit-gate-plugin-baseline.test.ts` **6 例**（**V20–V25 的回归面**）仍绿但**不计入** V26 证据；**剩余未闭合 2 项已如实登记**（见 §5）
+- 结论：**V26 的真实链路形态 = PASS（9/9）**；**V26 相关用例 = 19 例全绿**（**夹具级 14 例** = `tests/commit-gate-undeclared-trace.test.ts`，含 2026-12-13 补的 **⑥ 三个落点布局** ＋ **delegate 级 5 例** = `tests/delegate-commit-gate-ledger.test.ts`，含 2026-12-13 补的 **⑤「已跟踪干净账本」零交付**）；⚠ 另有 `tests/commit-gate-plugin-baseline.test.ts` **6 例**（**V20–V25 的回归面**）仍绿但**不计入** V26 证据；**V26 已于 2026-12-13 六项齐备后勾选**（见 §5）
 - 已用轮次：**1**
 
 ## 1. 缺陷是什么（修复前的实测）
@@ -53,7 +53,7 @@ scope=["src"])` → 后端写 `src/commit-probe.txt` 并 `git add` + `git commit
 
 ⇒ **假越界消失**、`artifacts` 回到真实值、留痕**仍可查**（只是换了落点）。
 
-## 4. 夹具级形态（11 例 PASS）+ delegate 级形态（4 例 PASS）⇒ V26 相关 15 例
+## 4. 夹具级形态（14 例 PASS，含 ⑥ 的三个落点布局）+ delegate 级形态（5 例 PASS，含 ⑤ 的第二前置态）⇒ V26 相关 19 例
 
 `tests/commit-gate-undeclared-trace.test.ts`（重写，**真 git 仓**作 `workRoot`）+ `tests/commit-gate-plugin-baseline.test.ts`：
 
@@ -66,7 +66,7 @@ scope=["src"])` → 后端写 `src/commit-probe.txt` 并 `git add` + `git commit
 
 ## 5. 未闭合 / 待他人补（如实登记）
 
-1. ~~**V26②③④⑤ 的 delegate 级夹具未做**~~ → **✅ 已补（2026-12-12，`tests/delegate-commit-gate-ledger.test.ts`，4 例）**：
+1. ~~**V26②③④⑤ 的 delegate 级夹具未做**~~ → **✅ 已补（2026-12-12，`tests/delegate-commit-gate-ledger.test.ts`，4 例；2026-12-13 再补 **⑤ 的「已跟踪干净账本」零交付** ⇒ 共 5 例）**：
    用**假宿主**驱动真实 delegate 工具，并在窗口内**真的**触发门禁写留痕 ——
    ② 后端提交 scope 内文件 ⇒ `changed_files` 只有真实产物、`artifacts==1`、三类字段均不含留痕；
    ③ 后端**自己**写旧工作树路径（未提交 / 已提交两例）⇒ **仍进** `out_of_scope_files`（防「用路径黑名单替代落点」）；

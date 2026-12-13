@@ -30,6 +30,7 @@
  *
  * 已知盲区（登记于 ADR D9③⑥）：`bash -c '…'` / `eval` / `xargs` / 别名 / 函数 等把 `git` 藏进**引号或字符串**的形态。
  */
+import { spawnSync } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import path from "node:path"
 
@@ -1471,16 +1472,37 @@ export function evaluateCommitGate(input: GateInput): GateOutcome {
 export const LEGACY_NOTICE_LEDGER = path.join(".rddf", "state", "commit-gate-notices.jsonl")
 
 /**
+ * 该路径是否被 git **忽略**（⇒ `git status` 不会列出它 ⇒ 不可见）。
+ * ⚠ 用 `git check-ignore --no-index`（对**未存在**的路径也有效）⇒ 这是**真 git 事实**，不是启发式。
+ */
+function isIgnoredByGit(workRoot: string, file: string): boolean {
+  try {
+    const top = gitTopLevel(workRoot)
+    if (!top) return false
+    const rel = path.relative(top, file)
+    if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) return false // 仓外 ⇒ 不适用 ignore
+    const res = spawnSync("git", ["check-ignore", "-q", "--no-index", "--", rel], {
+      cwd: workRoot,
+      encoding: "utf8",
+    })
+    return res.status === 0 // 0 = 被忽略
+  } catch {
+    return false // 判定不可用 ⇒ 保守：当作「未被忽略」⇒ 走「可见」侧
+  }
+}
+
+/**
  * 账本落点是否**落在该仓的 Git 可见集合内**（= 会被 `git status` 看见 ⇒ 会污染交付证据）。
  *
- * ⚠ **不能用「路径字符串包含」判断**（critic 指出）：标准布局下 `<workRoot>/.git` 本来就在工作树目录内，
- * 但 git 对它**特殊排除** ⇒ 不可见；而 `--separate-git-dir=<仓内路径>` 时 git 元数据目录**会被**
- * `git status` 当未跟踪文件列出（实测 2026-12-12）⇒ 可见。
+ * ⚠ **不能用「布局启发式」判断**（oracle 第 1 轮指出）：`gitDir !== top/.git` 这类比较在
+ * `GIT_COMMON_DIR` / `commondir` / `--separate-git-dir` 指仓内时会**误判为不可见** ⇒ 写盘即污染。
  *
- * ⇒ 判定用**git 事实**：
- * 1. 落点不在**仓库顶层**之内 ⇒ 不可见；
- * 2. 在仓库顶层之内、且该仓的 git 目录**就是** `<top>/.git`（标准布局）⇒ git 特殊排除 ⇒ 不可见；
- * 3. 其余布局（元数据目录在仓内但**不叫** `.git`）⇒ **可见** ⇒ 违反不变式。
+ * ⇒ 判定用**git 事实**（与 `git status` 的实际行为对齐）：
+ * 1. 落点不在**仓库顶层**之内 ⇒ **不可见**（`git status` 只报工作树内的路径）；
+ * 2. 落点是**标准 `.git` 目录**之下 ⇒ **不可见**（git 对自己的元数据目录**特殊排除**；
+ *    ⚠ 仅当该仓的 git 目录**就是** `<top>/.git` 时成立 —— 元数据目录被另放仓内时 git **不**排除它）；
+ * 3. 其余 ⇒ 交给 **git 自己**判：`git check-ignore --no-index` 说**被忽略** ⇒ **不可见**；
+ *    否则 ⇒ **可见** ⇒ 违反不变式 ⇒ **静默不写**。
  */
 function ledgerVisibleToGit(workRoot: string, file: string): boolean {
   const top = gitTopLevel(workRoot)
@@ -1488,8 +1510,12 @@ function ledgerVisibleToGit(workRoot: string, file: string): boolean {
   const rel = path.relative(top, file)
   if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) return false // 工作树之外 ⇒ 不可见
   const gitDir = absoluteGitDir(workRoot)
-  if (!gitDir) return true
-  return path.resolve(gitDir) !== path.join(top, ".git") // 标准布局 ⇒ git 特殊排除 ⇒ 不可见
+  if (gitDir && path.resolve(gitDir) === path.join(top, ".git")) {
+    // 标准布局：落点在 `<top>/.git/...` ⇒ git 特殊排除 ⇒ 不可见
+    return rel === ".git" || rel.startsWith(`.git${path.sep}`) ? false : !isIgnoredByGit(workRoot, file)
+  }
+  // 元数据目录被另放（仓内或仓外）：git **不**特殊排除它 ⇒ 交给 git 的 ignore 规则判
+  return !isIgnoredByGit(workRoot, file)
 }
 
 /**
