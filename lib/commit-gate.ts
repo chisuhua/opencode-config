@@ -34,7 +34,8 @@ import { spawnSync } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import path from "node:path"
 
-import { absoluteGitCommonDir, absoluteGitDir, gitTopLevel } from "./delegate-core.ts"
+import { absoluteGitCommonDir } from "./delegate-core.ts"
+import { isGitVisiblePath } from "./path-scope.ts"
 
 export interface CommitInvocation {
   /** 是否是一次 commit 调用 */
@@ -1472,53 +1473,6 @@ export function evaluateCommitGate(input: GateInput): GateOutcome {
 export const LEGACY_NOTICE_LEDGER = path.join(".rddf", "state", "commit-gate-notices.jsonl")
 
 /**
- * 该路径是否被 git **忽略**（⇒ `git status` 不会列出它 ⇒ 不可见）。
- * ⚠ 用 `git check-ignore --no-index`（对**未存在**的路径也有效）⇒ 这是**真 git 事实**，不是启发式。
- */
-function isIgnoredByGit(workRoot: string, file: string): boolean {
-  try {
-    const top = gitTopLevel(workRoot)
-    if (!top) return false
-    const rel = path.relative(top, file)
-    if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) return false // 仓外 ⇒ 不适用 ignore
-    const res = spawnSync("git", ["check-ignore", "-q", "--no-index", "--", rel], {
-      cwd: workRoot,
-      encoding: "utf8",
-    })
-    return res.status === 0 // 0 = 被忽略
-  } catch {
-    return false // 判定不可用 ⇒ 保守：当作「未被忽略」⇒ 走「可见」侧
-  }
-}
-
-/**
- * 账本落点是否**落在该仓的 Git 可见集合内**（= 会被 `git status` 看见 ⇒ 会污染交付证据）。
- *
- * ⚠ **不能用「布局启发式」判断**（oracle 第 1 轮指出）：`gitDir !== top/.git` 这类比较在
- * `GIT_COMMON_DIR` / `commondir` / `--separate-git-dir` 指仓内时会**误判为不可见** ⇒ 写盘即污染。
- *
- * ⇒ 判定用**git 事实**（与 `git status` 的实际行为对齐）：
- * 1. 落点不在**仓库顶层**之内 ⇒ **不可见**（`git status` 只报工作树内的路径）；
- * 2. 落点是**标准 `.git` 目录**之下 ⇒ **不可见**（git 对自己的元数据目录**特殊排除**；
- *    ⚠ 仅当该仓的 git 目录**就是** `<top>/.git` 时成立 —— 元数据目录被另放仓内时 git **不**排除它）；
- * 3. 其余 ⇒ 交给 **git 自己**判：`git check-ignore --no-index` 说**被忽略** ⇒ **不可见**；
- *    否则 ⇒ **可见** ⇒ 违反不变式 ⇒ **静默不写**。
- */
-function ledgerVisibleToGit(workRoot: string, file: string): boolean {
-  const top = gitTopLevel(workRoot)
-  if (!top) return true // 拿不到仓库顶层 ⇒ 保守：视为可见
-  const rel = path.relative(top, file)
-  if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) return false // 工作树之外 ⇒ 不可见
-  const gitDir = absoluteGitDir(workRoot)
-  if (gitDir && path.resolve(gitDir) === path.join(top, ".git")) {
-    // 标准布局：落点在 `<top>/.git/...` ⇒ git 特殊排除 ⇒ 不可见
-    return rel === ".git" || rel.startsWith(`.git${path.sep}`) ? false : !isIgnoredByGit(workRoot, file)
-  }
-  // 元数据目录被另放（仓内或仓外）：git **不**特殊排除它 ⇒ 交给 git 的 ignore 规则判
-  return !isIgnoredByGit(workRoot, file)
-}
-
-/**
  * 留痕账本落点：`<git-common-dir>/info/commit-gate-notices.jsonl`。
  *
  * **口径**：`--git-common-dir`（**不是** `--absolute-git-dir` —— 后者在 linked worktree 下指向
@@ -1534,6 +1488,8 @@ export function noticeLedgerPath(workRoot: string): string | undefined {
   const common = absoluteGitCommonDir(workRoot)
   if (!common) return undefined
   const file = path.join(common, "info", "commit-gate-notices.jsonl")
-  if (ledgerVisibleToGit(workRoot, file)) return undefined // 违反不变式 ⇒ 静默不写
+  // ⚠ 可见性判定走**共用实现** `lib/path-scope.ts::isGitVisiblePath`（单一真源：
+  //   与 `subagent-contract` 的日志落点守卫同口径）⇒ 「**Git 可见**」而非「路径在仓内」。
+  if (isGitVisiblePath(workRoot, file)) return undefined // 违反不变式 ⇒ 静默不写
   return file
 }

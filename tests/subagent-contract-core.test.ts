@@ -7,6 +7,7 @@
  * 运行：bun test tests/subagent-contract-core.test.ts
  */
 import { describe, expect, test } from "bun:test"
+import path from "node:path"
 
 import {
   CONTRACT_MARKER,
@@ -564,47 +565,63 @@ describe("规则真源自洽", () => {
 describe("W4 · 违规日志落点守卫（resolveLogPath）", () => {
   const WORK_ROOT = "/tmp/opencode/w4-repo"
   const DEFAULT_LOG = "/tmp/opencode/w4-default.log"
+  /** 基准：`isVisible` 由**调用方注入 git 事实**（本测试用「路径在 workRoot 内即可见」的简化判定）。 */
+  const basis = (visible = true) => ({
+    workRoot: WORK_ROOT,
+    // ⚠ **按路径段**判定（不是字符串前缀）⇒ 兄弟目录前缀形态（<workRoot>-sibling）不算在内
+    isVisible: (abs: string) => {
+      const rel = path.relative(WORK_ROOT, abs)
+      return visible && rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel)
+    },
+  })
 
-  test("绝对路径落在 workRoot 内 ⇒ 改用默认（仓外）落点并记录改写来源", () => {
-    const d = resolveLogPath({ log: `${WORK_ROOT}/.rddf/state/violations.log` }, WORK_ROOT, DEFAULT_LOG)
+  test("可见路径落在 workRoot 内 ⇒ 改用默认（仓外）落点并记录改写来源", () => {
+    const d = resolveLogPath({ log: `${WORK_ROOT}/.rddf/state/violations.log` }, basis(true), DEFAULT_LOG)
     expect(d.redirected).toBe(true)
     expect(d.file).toBe(DEFAULT_LOG)
     expect(d.configured).toBe(`${WORK_ROOT}/.rddf/state/violations.log`)
-    expect(d.reason).toContain("workRoot")
+    expect(d.reason).toContain("Git 可见集合")
   })
 
-  test("绝对路径落在 workRoot 外 ⇒ 照写", () => {
-    const d = resolveLogPath({ log: "/tmp/opencode/w4-outside.log" }, WORK_ROOT, DEFAULT_LOG)
+  test("可见路径落在 workRoot 外 ⇒ 照写", () => {
+    const d = resolveLogPath({ log: "/tmp/opencode/w4-outside.log" }, basis(true), DEFAULT_LOG)
     expect(d.redirected).toBe(false)
     expect(d.file).toBe("/tmp/opencode/w4-outside.log")
   })
 
   test("兄弟目录前缀形态（<workRoot>-sibling）⇒ **不算**落在仓内", () => {
-    const d = resolveLogPath({ log: `${WORK_ROOT}-sibling/violations.log` }, WORK_ROOT, DEFAULT_LOG)
+    const d = resolveLogPath({ log: `${WORK_ROOT}-sibling/violations.log` }, basis(true), DEFAULT_LOG)
     expect(d.redirected).toBe(false)
     expect(d.file).toBe(`${WORK_ROOT}-sibling/violations.log`)
   })
 
-  test("相对路径按**会话 workRoot** 解析（不是进程 cwd）⇒ 落在仓内则改写", () => {
-    const d = resolveLogPath({ log: "logs/violations.log" }, WORK_ROOT, DEFAULT_LOG)
+  test("相对路径按**会话 workRoot** 解析（不是进程 cwd）", () => {
+    const d = resolveLogPath({ log: "logs/violations.log" }, basis(true), DEFAULT_LOG)
     expect(d.redirected).toBe(true)
     expect(d.file).toBe(DEFAULT_LOG)
   })
 
   test("相对路径解析到仓外（../）⇒ 照写", () => {
-    const d = resolveLogPath({ log: "../w4-outside/violations.log" }, WORK_ROOT, DEFAULT_LOG)
+    const d = resolveLogPath({ log: "../w4-outside/violations.log" }, basis(true), DEFAULT_LOG)
     expect(d.redirected).toBe(false)
     expect(d.file).toBe("/tmp/opencode/w4-outside/violations.log")
   })
 
-  test("无 workRoot ⇒ 不判定（没有基准就不猜），照写配置落点", () => {
+  test("**被 git ignore 的路径不算污染** ⇒ 照写（e2e 的隔离日志形态）", () => {
+    // 基准的 isVisible 返回 false（= git 事实：路径在仓内但被 ignore ⇒ 不可见）
+    const d = resolveLogPath({ log: `${WORK_ROOT}/.tmp-sc/contract.log` }, basis(false), DEFAULT_LOG)
+    expect(d.redirected).toBe(false)
+    expect(d.file).toBe(`${WORK_ROOT}/.tmp-sc/contract.log`)
+  })
+
+  test("无基准 ⇒ 不判定（没有基准就不猜），照写配置落点", () => {
     const d = resolveLogPath({ log: `${WORK_ROOT}/x.log` }, undefined, DEFAULT_LOG)
     expect(d.redirected).toBe(false)
     expect(d.file).toBe(`${WORK_ROOT}/x.log`)
   })
 
   test("未配置 log ⇒ 用默认落点", () => {
-    const d = resolveLogPath({}, WORK_ROOT, DEFAULT_LOG)
+    const d = resolveLogPath({}, basis(true), DEFAULT_LOG)
     expect(d.redirected).toBe(false)
     expect(d.file).toBe(DEFAULT_LOG)
   })

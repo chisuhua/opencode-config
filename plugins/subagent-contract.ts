@@ -22,7 +22,8 @@
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs"
 
 import { canonicalRoot } from "../lib/delegate-core.ts"
-import { resolveLogPath } from "../lib/subagent-contract-core.ts"
+import { type LogBasis, resolveLogPath } from "../lib/subagent-contract-core.ts"
+import { isGitVisiblePath } from "../lib/path-scope.ts"
 import { homedir } from "node:os"
 import path from "node:path"
 
@@ -71,9 +72,9 @@ function loadConfig(): ContractConfig {
  * 并在记录里标注改写来源与原因（**保留证据，不丢记录**）。判定逻辑在
  * `lib/subagent-contract-core.ts::resolveLogPath`（纯函数，可单测）。
  */
-function log(config: ContractConfig, record: Record<string, unknown>, workRoot?: string): void {
+function log(config: ContractConfig, record: Record<string, unknown>, basis?: LogBasis): void {
   try {
-    const decision = resolveLogPath(config, workRoot, DEFAULT_LOG)
+    const decision = resolveLogPath(config, basis, DEFAULT_LOG)
     mkdirSync(path.dirname(decision.file), { recursive: true })
     appendFileSync(
       decision.file,
@@ -88,6 +89,19 @@ function log(config: ContractConfig, record: Record<string, unknown>, workRoot?:
   } catch {
     /* 日志失败不得影响主流程 */
   }
+}
+
+/**
+ * 当前会话的**判定基准**（canonical `workRoot` + **Git 可见性**判定）。
+ *
+ * ⚠ 可见性判定是**注入的 git 事实**（`lib/path-scope.ts::isGitVisiblePath`）⇒
+ * 「被 git ignore 的路径」**不算**污染（实测依据：e2e 的隔离日志在 `<repo>/.tmp-sc/`（被 ignore）⇒
+ * 按「路径包含」判定会误改写并打断 e2e）。
+ */
+async function sessionLogBasis(ctx: any, sessionID: unknown): Promise<LogBasis | undefined> {
+  const workRoot = await sessionWorkRoot(ctx, sessionID)
+  if (!workRoot) return undefined
+  return { workRoot, isVisible: (abs: string) => isGitVisiblePath(workRoot, abs) }
 }
 
 /** 当前会话的 canonical `workRoot`（判「日志落点是否在仓内」的基准）。 */
@@ -117,7 +131,7 @@ export default Plugin.define({
     })
 
     // ── L1：执行前拦截（父模型刚采样出的 tool call） ───────────────────────────
-    await ctx.tool.hook("execute.before", async (event: any) => {
+    await ctx.tool.hook("execute.before", (event: any) => {
       if (event?.tool !== "subagent") return
       const input = event.input ?? {}
       const agent = typeof input.agent === "string" ? input.agent : ""
@@ -144,23 +158,35 @@ export default Plugin.define({
 
       if (!result.shouldLog) return
 
-      // ⚠ W4：落点判定用**当前会话的 canonical workRoot**（不是进程 cwd）
-      const workRoot = await sessionWorkRoot(ctx, event?.sessionID)
-      log(config, {
-        // 豁免（复审轮）也记，但用不同 level：线上要能区分"放行因为豁免"与"放行因为合规"
-        level: result.evaluation.exempted ? "exempted" : "violation",
-        gate: "L1",
-        mode: result.mode,
-        agent,
-        parentSessionID: event?.sessionID,
-        isResume: typeof input.sessionID === "string" && input.sessionID.length > 0,
-        exempted: result.evaluation.exempted,
-        exemption: result.evaluation.exemption,
-        violations: result.evaluation.violations,
-        profileMissing: result.evaluation.profileMissing === true,
-        // 档位缺失单独成事件，便于统计「档位声明率」（复审轮豁免也会命中）
-        ...(result.evaluation.profileMissing ? { event: "profile_missing" } : {}),
-      }, workRoot)
+      // ⚠ W4：落点判定用**当前会话的 canonical workRoot + Git 可见性**（不是进程 cwd）。
+      // ⚠⚠ **必须放在不阻塞的续段里**：拿会话目录要 `await ctx.session.get(...)` ⇒ 若在 `throw` 之前 await，
+      //   **抛错就变成异步 rejection** ⇒ 宿主对 async hook 的抛错语义与同步 throw **不同**
+      //   ⇒ 实测 e2e 的 SC-7 / SC-8「期望被拒」直接失效（门禁不再拦截）。
+      // ⇒ **阻塞判定与抛出保持同步**（与本次改动前的语义逐字一致），日志写入另走续段。
+      void (async () => {
+        const basis = await sessionLogBasis(ctx, event?.sessionID)
+        log(
+          config,
+          {
+            // 豁免（复审轮）也记，但用不同 level：线上要能区分"放行因为豁免"与"放行因为合规"
+            level: result.evaluation.exempted ? "exempted" : "violation",
+            gate: "L1",
+            mode: result.mode,
+            agent,
+            parentSessionID: event?.sessionID,
+            isResume: typeof input.sessionID === "string" && input.sessionID.length > 0,
+            exempted: result.evaluation.exempted,
+            exemption: result.evaluation.exemption,
+            violations: result.evaluation.violations,
+            profileMissing: result.evaluation.profileMissing === true,
+            // 档位缺失单独成事件，便于统计「档位声明率」（复审轮豁免也会命中）
+            ...(result.evaluation.profileMissing ? { event: "profile_missing" } : {}),
+          },
+          basis,
+        )
+      })().catch(() => {
+        /* 日志失败不得影响判定（与既有口径一致） */
+      })
 
       if (result.blocked) throw new Error(result.message ?? "subagent input rejected")
     })
@@ -205,10 +231,13 @@ export default Plugin.define({
       )
       if (!result.shouldLog) return
 
-      // ⚠ W4：同 L1 —— 用**当前会话的 canonical workRoot** 判落点
+      // ⚠ W4：同 L1 —— 用**当前会话的 canonical workRoot + Git 可见性**判落点
       const sessionDir = (session as any)?.location?.directory ?? (session as any)?.directory
       const workRoot =
         typeof sessionDir === "string" && sessionDir.length > 0 ? canonicalRoot(sessionDir).workRoot : undefined
+      const basis: LogBasis | undefined = workRoot
+        ? { workRoot, isVisible: (abs: string) => isGitVisiblePath(workRoot, abs) }
+        : undefined
       log(config, {
         level: result.evaluation.exempted ? "exempted" : "violation",
         gate: "L2",
@@ -222,7 +251,7 @@ export default Plugin.define({
         violations: result.evaluation.violations,
         profileMissing: result.evaluation.profileMissing === true,
         ...(result.evaluation.profileMissing ? { event: "profile_missing" } : {}),
-      }, workRoot)
+      }, basis)
     })
   },
 })

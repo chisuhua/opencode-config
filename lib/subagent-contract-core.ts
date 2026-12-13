@@ -606,6 +606,22 @@ export function pruneState(state: CompliantState, ttlMs = REVIEW_ROUND_TTL_MS): 
   return removed
 }
 
+/**
+ * 日志落点判定的**基准**（由**宿主接线层**注入；纯内核不碰 git）。
+ *
+ * ⚠ **`isVisible` 的语义 = 「该绝对路径是否落在 `workRoot` 的 **Git 可见集合**内」**
+ * （= 会被 `git status` 看见 ⇒ 会污染 `delegate` 的交付证据面）。
+ * ⚠ **不是「路径在 workRoot 内」** —— 被 git **ignore** 的路径**不可见** ⇒ **不构成污染**
+ * ⇒ 不该被改写（实测依据：e2e 仓把隔离日志放在 `<repo>/.tmp-sc/contract.log`（该目录被 ignore）⇒
+ * 按「路径包含」判定会**误改写**并打断 e2e）。
+ */
+export interface LogBasis {
+  /** 会话的 canonical `workRoot`。 */
+  workRoot: string
+  /** 可见性判定（git 事实；实现见 `lib/path-scope.ts::isGitVisiblePath`）。 */
+  isVisible: (absPath: string) => boolean
+}
+
 /** 违规日志落点的决策结果。 */
 export interface LogPathDecision {
   /** 实际写入的绝对路径。 */
@@ -630,19 +646,19 @@ export interface LogPathDecision {
  */
 export function resolveLogPath(
   config: ContractConfig,
-  workRoot: string | undefined,
+  basis: LogBasis | undefined,
   defaultLog: string,
 ): LogPathDecision {
   const configured = config.log ?? defaultLog
   const resolved = path.isAbsolute(configured)
     ? path.resolve(configured)
-    : path.resolve(workRoot ?? process.cwd(), configured)
-  if (workRoot && isPathInside(resolved, workRoot)) {
+    : path.resolve(basis?.workRoot ?? process.cwd(), configured)
+  if (basis && basis.isVisible(resolved)) {
     return {
       file: path.resolve(defaultLog),
       redirected: true,
       configured,
-      reason: "config.log 落在会话 workRoot 内（会污染交付证据面）",
+      reason: "config.log 落在会话 workRoot 的 Git 可见集合内（会污染交付证据面）",
     }
   }
   return { file: resolved, redirected: false }

@@ -18,8 +18,11 @@
  *
  * ⇒ 做法：解析**最近的已存在祖先**的 realpath，再把剩余段接回去 ⇒ 对未存在路径与 symlink 都成立。
  */
+import { execFileSync } from "node:child_process"
 import { existsSync, realpathSync } from "node:fs"
 import path from "node:path"
+
+import { gitTopLevel } from "./delegate-core.ts"
 
 /**
  * 解析「尽可能真实」的绝对路径：对**最近的已存在祖先**取 `realpath`，剩余段原样接回。
@@ -58,4 +61,39 @@ export function isPathInside(child: string, parent: string): boolean {
   if (c === p) return true
   const rel = path.relative(p, c)
   return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel)
+}
+
+/**
+ * 该路径是否落在这个仓的 **Git 可见集合**内（= 会被 `git status` 看见 ⇒ 会污染交付证据面）。
+ *
+ * ⚠ **与 {@link isPathInside} 的区别（关键）**：**路径在仓内 ≠ 可见** ——
+ * 被 `.gitignore` / `.git/info/exclude` **忽略**的路径**不会**出现在 `git status` 里
+ * ⇒ **不构成污染** ⇒ 不该被守卫改写。
+ * ⚠ **实测依据**：e2e 仓把隔离日志放在 `<repo>/.tmp-sc/contract.log`（该目录**被 ignore**）
+ * ⇒ 路径在仓内但**不可见** ⇒ 守卫若按「路径包含」判定就会**误改写** ⇒ 打断 e2e（实测 6/11 用例红）。
+ *
+ * 判定（与 git 的实际行为对齐）：
+ * 1. 拿不到仓库顶层 ⇒ **保守**：视为可见；
+ * 2. 不在仓库顶层之内 ⇒ **不可见**（`git status` 只报工作树内的路径）；
+ * 3. 是**标准 `.git`** 之下 ⇒ **不可见**（git 对自己的元数据目录**特殊排除**）；
+ * 4. 其余 ⇒ 交给 git 判：`git check-ignore -q --no-index` 说**被忽略** ⇒ **不可见**；否则 **可见**。
+ */
+export function isGitVisiblePath(workRoot: string, abs: string): boolean {
+  if (!workRoot || !abs) return false
+  const top = gitTopLevel(workRoot)
+  if (!top) return true // 拿不到仓库顶层 ⇒ 保守：视为可见
+  const rel = path.relative(top, path.resolve(abs))
+  if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) return false // 工作树之外 ⇒ 不可见
+  if (rel === ".git" || rel.startsWith(`.git${path.sep}`)) return false // 标准 .git ⇒ git 特殊排除
+  try {
+    const res = execFileSync("git", ["check-ignore", "-q", "--no-index", "--", rel], {
+      cwd: workRoot,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    })
+    return false // check-ignore 退出码 0 ⇒ 被忽略 ⇒ 不可见
+  } catch (e: any) {
+    // 退出码 1 = 未被忽略；其他 = 判定不可用 ⇒ 保守：视为可见
+    return e?.status === 1
+  }
 }
