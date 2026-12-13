@@ -30,6 +30,7 @@ import path from "node:path"
 
 mock.module("@opencode/plugin", () => ({ Plugin: { define: (x: any) => x } }))
 
+import { appendObservation } from "../lib/delegate-commit-attribution.ts"
 import { delegateToolDefinition } from "../lib/delegate-core.ts"
 import { LEGACY_NOTICE_LEDGER, noticeLedgerPath } from "../lib/commit-gate.ts"
 
@@ -363,6 +364,79 @@ describe("V26⑤ · 零交付 + 早停 ⇒ 不得被门禁留痕洗绿（「已�
     expect(summary.artifacts).toBe(0)
     expect(summary.no_work_evidence).toBe(true)
     expect(summary.outcome).toBe("unverified")
+    rmSync(repo, { recursive: true, force: true })
+  })
+})
+
+// ── AC12 / AC13（`ADR-delegate-committed-change-evidence`）───────────────────
+//
+// AC12：U（不可归因集）**只报告** ⇒ 不得进 `ledger.jsonl` 任何行。
+// AC13：`evidence_base` / `evidence_head` 与窗口首尾 HEAD 一致 ⇒ 复核命令可复算。
+
+describe("AC12 · U 是只报告通道 ⇒ 不得进 ledger", () => {
+  test("窗口内他 session 的提交观测 ⇒ 进 changed_files_unattributed，但 ledger 任何行都不含它", async () => {
+    const repo = fixture()
+    const { summary } = await runDelegate(repo, (_session, dir) => {
+      // 造一个**他人 session** 的提交观测：路径同时出现在窗口树差分里 ⇒ 归因不到本 session ⇒ 进 U
+      mkdirSync(path.join(dir, "notes"), { recursive: true })
+      writeFileSync(path.join(dir, "notes", "u.txt"), "u\n", "utf8")
+      git(dir, ["add", "-A"])
+      git(dir, ["commit", "-qm", "other session commit"])
+      appendObservation({
+        workRoot: dir,
+        sessionID: "ses_other_front",
+        sha: git(dir, ["rev-parse", "HEAD"]),
+        paths: ["notes/u.txt"],
+        at: Date.now(),
+      })
+    })
+
+    // 前置自检：U 确实非空（否则本用例是空判）
+    expect(summary.changed_files_unattributed).toContain("notes/u.txt")
+    // A 不得含它（归因不到本 session）
+    expect(summary.changed_files).not.toContain("notes/u.txt")
+
+    const rows = readFileSync(path.join(repo, ".rddf/state/ledger.jsonl"), "utf8")
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l))
+    expect(rows.length).toBeGreaterThan(0) // 确实落了账（否则「不含」是空判）
+    for (const row of rows) {
+      // 字段面：ledger 行**没有** U 这个键（结构上就不该存在）
+      expect(Object.keys(row)).not.toContain("changed_files_unattributed")
+      // 值面：任何字段都不能出现 U 的路径
+      expect(JSON.stringify(row)).not.toContain("notes/u.txt")
+    }
+    rmSync(repo, { recursive: true, force: true })
+  })
+})
+
+describe("AC13 · evidence_base / evidence_head 与窗口首尾 HEAD 一致（可复算）", () => {
+  test("后端提交 ⇒ base = 派发前 HEAD、head = 返回时 HEAD", async () => {
+    const repo = fixture()
+    const head0 = git(repo, ["rev-parse", "HEAD"])
+    const { summary } = await runDelegate(repo, (_session, dir) => {
+      writeFileSync(path.join(dir, "tests", "new.py"), "# new\n", "utf8")
+      git(dir, ["add", "-A"])
+      git(dir, ["commit", "-qm", "backend commit"])
+    })
+    const head1 = git(repo, ["rev-parse", "HEAD"])
+    expect(head1).not.toBe(head0) // 前置自检：窗口内确有新提交
+    expect(summary.evidence_base).toBe(head0)
+    expect(summary.evidence_head).toBe(head1)
+    // 复算：窗口内的提交确实动过该文件（派发方按这对 sha 能重演）
+    const ranged = git(repo, ["log", `${summary.evidence_base}..${summary.evidence_head}`, "--name-only", "--pretty=format:"])
+    expect(ranged).toContain("tests/new.py")
+    rmSync(repo, { recursive: true, force: true })
+  })
+
+  test("零提交 ⇒ 两者相等（窗口为空，复核命令退化为空集）", async () => {
+    const repo = fixture()
+    const head0 = git(repo, ["rev-parse", "HEAD"])
+    const { summary } = await runDelegate(repo, () => {})
+    expect(summary.evidence_base).toBe(head0)
+    expect(summary.evidence_head).toBe(head0)
     rmSync(repo, { recursive: true, force: true })
   })
 })

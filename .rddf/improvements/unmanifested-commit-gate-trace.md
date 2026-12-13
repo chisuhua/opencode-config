@@ -43,7 +43,8 @@ U7a 已给使用方仓**生成入口**与 doctor 三面检测；本 change 补**
 ## Acceptance
 
 - [ ] **AC1（红→绿）** `tests/commit-gate-undeclared-trace.test.ts`（新）：**未声明**仓 ⇒ commit **放行** + 账本里出现
-      `未声明` 行（`file = .rddf/state/commit-gate-notices.jsonl`）⇒ 修复前红（无该行）；
+      `未声明` 行（⚠ **落点已迁**：`file = <git-common-dir>/info/commit-gate-notices.jsonl`；
+      工作树内的 `.rddf/state/commit-gate-notices.jsonl` 已废 —— 见 A1 的落点迁移说明）⇒ 修复前红（无该行）；
 - [ ] **AC2（红→绿）** 同文件：声明**存在但解析失败** ⇒ 账本出现 `声明不可用` 行，且 **commit 照旧被拒**（D6 不变）；
 - [ ] **AC3（红→绿 · 尽力而为）** 同文件：**写不进**账本（父路径不可写 / 目标是目录）⇒ commit **仍放行** + **不抛错**；
 - [ ] **AC4（零回归）** **已声明且合法**的仓 ⇒ 账本**不新增** `未声明` 行（留痕不误报），既有 commit-gate 用例全绿；

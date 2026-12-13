@@ -134,8 +134,8 @@ change 验收时勾（ADR 的 Verification 章是**前瞻判据**、不在本件
 | 9 | 反例 8：`merge --ff-only` ⇒ 不产生观测；`merge --no-ff` ⇒ 要产生，路径 = 与第一父的差分 | `tests/commit-observer-plugin.test.ts::G4：**fast-forward** 的 \`merge\`…` + `::G4：**真合并**（\`--no-ff\`…）` |
 | 10 | **残余登记**：外部进程恰在窗口内、以调用前 HEAD 为父创建的提交 ⇒ **会**被记到本 session（**当前行为，非「已防止」**） | `tests/commit-observer-plugin.test.ts::G4（残余登记）：**外部进程**在调用窗口内以调用前 HEAD 为父提交…` |
 | 11 | U 不参与 `artifacts` / `out_of_scope_files` 判定；非空条件含「不可达 / 他 session 观测」 | `tests/delegate-commit-attribution.test.ts::纯函数：本 session 的提交观测进 A；别的 session 的进 U` + `::sha 已不可达…不进 A，进 U` |
-| 12 | U **不出现在** `ledger.jsonl` 任何行里 | **未验（结构上成立、无断言挡回归）**：`lib/delegate-core.ts` 的 `ledgerBase` 不含 U。补法：加一条「ledger 行键闭集」断言 |
-| 13 | `evidence_base` / `evidence_head` 与窗口首尾 HEAD 一致 ⇒ 复核命令可复算 | **未验**。补法：断言返回的 `evidence_base` == 派发前 `git rev-parse HEAD`、`evidence_head` == 返回时 HEAD |
+| 12 | U **不出现在** `ledger.jsonl` 任何行里 | **✅ 已验（2026-12-13）**：`tests/delegate-commit-gate-ledger.test.ts::AC12 · U 是只报告通道 ⇒ 不得进 ledger`（真 delegate + 真 git）。**先做前置自检**（`changed_files_unattributed` 含该路径 ⇒ 证明 U 非空，否则「不含」是空判），再逐行断言 ledger **无** `changed_files_unattributed` 键、且任何字段**不含**该路径 |
+| 13 | `evidence_base` / `evidence_head` 与窗口首尾 HEAD 一致 ⇒ 复核命令可复算 | **✅ 已验（2026-12-13）**：`tests/delegate-commit-gate-ledger.test.ts::AC13 · evidence_base / evidence_head 与窗口首尾 HEAD 一致（可复算）` 两例 —— ① **有提交**：`evidence_base` == 派发前 `git rev-parse HEAD`、`evidence_head` == 返回时 HEAD，并用 `git log <base>..<head> --name-only` **复算**到该文件（证明这对 sha 能重演窗口）；② **零提交**：两者相等（复核命令退化为空集） |
 | 14 | 消费面 6 面 × 2 条纪律 + 机判 | `tests/config-guards.test.ts::AC30：消费面必须写明「越界结论只认 \`out_of_scope_files\`」＋「raw status/diff 仅供人工了解窗口」的纪律`（**判别力已反证**：弱化纪律句 ⇒ 红） |
 | 15 | 迁移面同 patch 完成 | **已核**（回溯项，不可「做」）：6 面消费文档 + 字段契约 + `tests/config-guards.test.ts` 的新 `lib/` 文件登记 + CHANGELOG v2.108 + **6 处已签批口径修订**（`ADR-delegate-delivery-evidence` D2/D2.3、`ADR-plan-delegate-engineering-session` D4/D6、`ADR-canonical-root-normalization` D2、`ADR-front-knowledge-capability` D5、`.rddf/state/adr-front-agent-redesign.md` D2 取代标注 —— 逐条见本 ADR 的 D7 表） |
 | 16 | 零回归 | **引用既有证据，不重跑**：`bun test tests/` 1671 pass / 1 skip / 0 fail；`check-upstream-anchors` 31/31；三份回滚清单演练（隔离副本，基线 `7efbaf2`）全 PASS（`last_drill` 已回填，见各清单） |
@@ -147,7 +147,7 @@ change 验收时勾（ADR 的 Verification 章是**前瞻判据**、不在本件
 | 17 | **口径断点可查**：`docs/CHANGELOG.md` 与 ADR D3 各有一句「v2.108 起 `artifacts` = \|A\|，此前为 `git status` 差集」 | 部分（CHANGELOG v2.108 有「口径变化」叙述；**断点句未逐字写**）⇒ 补法：两处各加一句 |
 | 18 | **U 非空时派发方的唯一动作**（现在 6 面只写「不得…」，没写「该做什么」⇒ 要么 U 白建、要么变噪声告警） | **未落** ⇒ 需在 6 面 + `AC30` 里补一句话（归属：消费面文档改动，须走 oracle→critic） |
 | 19 | **H2 残余的登记完整性**：在 ADR 的 D1.7 / D4 / 后果章 **+ 本件 + 至少一处消费面**可见；「用户已接受」可追到拍板记录 | ADR 三处 ✓、本件 Impact ✓、**消费面未落** ⇒ 待补；拍板记录在审稿报告第五轮 |
-| 20 | **`artifacts` 去重口径**：同一路径在树差集与提交观测同时出现只计一次 | 代码有 `uniq`（`lib/delegate-commit-attribution.ts`），**无断言** ⇒ 补法：加一条去重断言 |
+| 20 | **`artifacts` 去重口径**：同一路径在树差集与提交观测同时出现只计一次 | **✅ 已验（2026-12-13）**：`tests/delegate-commit-attribution.test.ts::AC20 · 去重口径：同一路径在多路来源同时出现只计一次` 三例 —— A 侧（工作树差集 × 自己的观测重叠）、A 侧（同观测内重复 + 多观测重叠）、U 侧（树差分 × 他人观测重叠） |
 | 21 | **观测目录生命周期**：保留期 / 是否含敏感路径 / 退役清单是否覆盖**仓外**路径 | **未登记** ⇒ ADR 自己记过「多一个要清理的目录」这一代价 ⇒ 补法：在 ADR D4 登记 + 回滚清单 notes 声明「仓外目录不随回滚删除（需人工清理）」 |
 
 ## Capabilities

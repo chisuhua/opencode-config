@@ -425,3 +425,46 @@ describe("W6 · 观测目录 env 不得落在该仓 workRoot 内", () => {
     }
   })
 })
+
+describe("AC20 · 去重口径：同一路径在多路来源同时出现只计一次", () => {
+  // 同一条路径可以同时来自「工作树差集」与「本 session 的提交观测」（典型：后端改完文件
+  // 既提交、又留下未提交的二次修改）；也可以同时来自「树差分」与「他人观测」。
+  // 若不去重，`artifacts` 会被同一文件重复抬高，U 侧也会出现重复噪声。
+  test("A 侧：路径同时在 afterPaths 与自己的提交观测里 ⇒ 只出现一次", () => {
+    const r = attributeChanges({
+      sessionID: "ses_me",
+      beforePaths: [],
+      afterPaths: ["src/a.ts"],
+      observed: [{ sessionID: "ses_me", sha: "sha1", paths: ["src/a.ts"], at: 1, reachable: true }],
+      treeDiffPaths: ["src/a.ts"],
+    })
+    expect(r.attributable).toEqual(["src/a.ts"])
+    expect(r.unattributable).toEqual([])
+  })
+
+  test("A 侧：同一条观测内路径重复 / 多条观测重叠 ⇒ 只出现一次", () => {
+    const r = attributeChanges({
+      sessionID: "ses_me",
+      beforePaths: [],
+      afterPaths: [],
+      observed: [
+        { sessionID: "ses_me", sha: "sha1", paths: ["src/a.ts", "src/a.ts"], at: 1, reachable: true },
+        { sessionID: "ses_me", sha: "sha2", paths: ["src/a.ts"], at: 2, reachable: true },
+      ],
+      treeDiffPaths: ["src/a.ts"],
+    })
+    expect(r.attributable).toEqual(["src/a.ts"])
+  })
+
+  test("U 侧：路径同时在树差分与「他人观测」里 ⇒ 只出现一次", () => {
+    const r = attributeChanges({
+      sessionID: "ses_me",
+      beforePaths: [],
+      afterPaths: [],
+      observed: [{ sessionID: "ses_other", sha: "sha9", paths: ["src/b.ts"], at: 1, reachable: true }],
+      treeDiffPaths: ["src/b.ts"],
+    })
+    expect(r.attributable).toEqual([])
+    expect(r.unattributable).toEqual(["src/b.ts"])
+  })
+})
