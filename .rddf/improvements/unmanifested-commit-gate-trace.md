@@ -29,8 +29,13 @@ U7a 已给使用方仓**生成入口**与 doctor 三面检测；本 change 补**
 
 | # | 变更 | 落点 |
 |---|---|---|
-| A1 | `readDeclaration` 返回 `decl === null`（**未声明**）⇒ 向 `.rddf/state/commit-gate-notices.jsonl` 追加一行 `未声明 ⇒ 三判据不设门禁（ADR D3）`，**随后照常放行**（不改判定） | `plugins/commit-gate.ts` |
-| A2 | 留痕是**尽力而为**：无 `.rddf/state/` 目录 / 写入失败 ⇒ **静默跳过**，**绝不**影响判定（不得因留痕失败而拒提交） | 同上 |
+| A1 | `readDeclaration` 返回 `decl === null`（**未声明**）⇒ 追加一行 `未声明 ⇒ 三判据不设门禁（ADR D3）`，**随后照常放行**
+  ⚠ **落点已迁（2026-12-12，`ADR-commit-verification-gate` SU 2026-12-11）**：由工作树内的
+  `.rddf/state/commit-gate-notices.jsonl` 迁到 **`<git-common-dir>/info/commit-gate-notices.jsonl`**
+  （目标 = **Git 不可见**；写在工作树内会进入 `delegate` 的交付证据面 ⇒ **假越界** + 抬高 `artifacts`）（不改判定） | `plugins/commit-gate.ts` |
+| A2 | 留痕是**尽力而为**：**非 git 目录**（拿不到 `git-common-dir`）/ **落点违反不变式**（会进入该仓的 Git 可见集合）/
+  写入失败 ⇒ **静默跳过**，**绝不**影响判定（不得因留痕失败而拒提交）；⚠ **失败面已随落点迁移而变**
+  （原「无 `.rddf/state/` 目录」这一形态**已不存在**）⇒ 改判为「**不写**」而非「跳过」 | 同上 |
 | A3 | 声明**存在但解析失败** ⇒ 同样留痕，**但照旧拒**（**D6 fail-closed 不变**：坏的声明 ≠ 未声明） | 同上 |
 | B1 | **D9⑱** 登记：「未声明仓的留痕是尽力而为（无 `.rddf/state/` / 写失败 ⇒ 无痕）」——**ADR 表（真源）+ 三处载体**同批（测试注释 / 主题文档 §2.8.8 / 本 change proposal 的 AC 面） | ADR（治理面）+ MAD（治理面）+ `tests/commit-gate-d9-registration.test.ts` + 本 proposal |
 | B2 | D9 计数的「十七项 → 十八项」随 B1 同批（守卫的期望集从 ADR 表派生 ⇒ 加 ⑱ 行即生效；**多标题兼容**已由 U8 落地） | 同上 |

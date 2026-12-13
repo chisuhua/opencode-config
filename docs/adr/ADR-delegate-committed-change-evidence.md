@@ -9,14 +9,12 @@
 | Author | architect（机制实现与判别夹具：builder） |
 | Parent | **修订（不取代）** 五处已签批口径（**已同批落**，见 D7）：`docs/adr/ADR-delegate-delivery-evidence.md` D2（`artifacts` 口径 + 新增 D2.3 变更集分层）、`docs/adr/ADR-plan-delegate-engineering-session.md` D4（单槽论证）与 D6（不变式清单）、`docs/adr/ADR-canonical-root-normalization.md` D2（证据命令的根 + 用途标签限定）、`docs/adr/ADR-front-knowledge-capability.md` D5（ledger 字段契约）、`.rddf/state/adr-front-agent-redesign.md` D2（差集检测定义）。**各篇的其余决策继续有效** |
 | 关联 change | **尚未立项**（**机制面已实现**：`61711f6` / `7be47a0` / `94c0b4b` / `1e91721` / `8305cb3` / `ce89de0` / `121d506` / `7efbaf2` —— **8 个 commit，均为机制代码**）⇒ 已登记为 `backlog: delegate-committed-change-evidence`，**improvement 草稿已落盘**（`0b0f56a`，只新增该文件、不含机制代码）：`.rddf/improvements/delegate-committed-change-evidence.md`（状态 `已闭合（2026-12-11：机制已落地；AC1 真实链路未验 ⇒ 留在池内可见）` —— 取 **partial** 而非 terminal，正是为了让「AC1 未验」不被终态标记遮蔽）⇒ **立项后回填 `openspec/changes/<name>/` 指针** |
-| AC 映射 | **本篇 Verification 共 16 条**，按号对应 improvement 的 **AC1–16**（证据与补法见该文件 `## Acceptance`）。⚠ **improvement 另有 AC17–21**（后置追加的判据：口径断点可查 / U 非空时派发方的唯一动作 / H2 残余登记完整性 / `artifacts` 去重口径 / 观测目录生命周期）⇒ **未纳入本篇 Verification**（其中 AC17、AC21 的补法会触及本篇 D3/D4，属**后续修订**而非本篇已含）。⇒ 「16 vs 21」来自 improvement 侧新增 5 条，**不是任何一侧缺条**。⚠ **AC1 的状态列仍写「未验」**
-（`.rddf/improvements/delegate-committed-change-evidence.md` 的 AC1 行）⇒ **待 planner 回填**；本篇 **V1** 的 `[x]`
-以**复验报告 §4 的 9/9** 为准（两份文本的「已验 / 未验」并存处**以本篇 + 复验报告为准**）。
+| AC 映射 | **本篇 Verification 共 16 条**，按号对应 improvement 的 **AC1–16**（证据与补法见该文件 `## Acceptance`）。⚠ **improvement 另有 AC17–21**（后置追加的判据：口径断点可查 / U 非空时派发方的唯一动作 / H2 残余登记完整性 / `artifacts` 去重口径 / 观测目录生命周期）⇒ **未纳入本篇 Verification**（其中 AC17、AC21 的补法会触及本篇 D3/D4，属**后续修订**而非本篇已含）。⇒ 「16 vs 21」来自 improvement 侧新增 5 条，**不是任何一侧缺条**。✅ **AC1 已回填**（2026-12-13，planner）：improvement 的 AC1 行已改为「**已验**（2026-12-11 真实链路复验 9/9）」
+⇒ 本篇 **V1** 的 `[x]` 与 improvement 的 AC1 **现已一致**（证据同源：`ac1-verify` §4）。
 **V7 的映射缺口已补**（2026-12-13）：improvement 的 AC7 已扩成**三个子形态**（已提交的 scope 外文件 /
-普通 worktree 内提交 / **删除文件**的提交）⇒ 本篇 V7 的后半现**已覆盖**；⚠ AC7 的状态列仍写「三形态均未验」，
-其中**子形态①已被结构性覆盖**（`tests/delegate-commit-gate-ledger.test.ts` 的「已提交形态：后端直写旧路径并提交 ⇒
-仍进 `out_of_scope_files`」——挂在本篇的 **V26③** 名下 ⇒ **待 planner 回填交叉引用**）、
-**③ 删除形态确无任何夹具** |
+普通 worktree 内提交 / **删除文件**的提交）⇒ 本篇 V7 的后半现**已覆盖**；⚠ AC7 的状态列已改为「**部分验**」（2026-12-13，planner）：**子形态①已被结构性覆盖**
+（`tests/delegate-commit-gate-ledger.test.ts` 的「已提交形态：后端直写旧路径并提交 ⇒ 仍进 `out_of_scope_files`」
+——挂在本篇的 **V26③** 名下 ⇒ 交叉引用已回填）、**②③ 仍未验**（**③ 删除形态确无任何夹具**） |
 | 审稿报告 | `.rddf/reviews/adr-delegate-committed-change-evidence-review.md`（含**被否的第一版**、oracle 三轮的逐条处置与闭合证据、**critic（arch 档）的 BLOCKER 与闭合**） |
 
 ## 背景与问题

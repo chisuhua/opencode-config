@@ -1,5 +1,5 @@
 ---
-状态: "已闭合（2026-12-11：机制已落地；AC1 真实链路未验 ⇒ 留在池内可见）"
+状态: "已闭合（2026-12-13：机制已落地；AC1 **已验**（2026-12-11 真实链路 9/9）；AC7②③ / AC12 / AC13 / AC17–21 仍开放 ⇒ 留在池内可见）"
 优先级: P1
 ---
 
@@ -19,7 +19,8 @@
 > 1. **本条不建 `openspec/changes/`**：机制已实施 ⇒ 无需 proposal/design/tasks 三件套；本条只承载 AC 状态与残项。
 > 2. **禁止按 rdd-builder P0 重新实施**：把本条当「待实施的 5 段草稿」喂进 P0 会**重复实现**已落地的机制
 >    （今日 `.rddf/state/.planner-handoff.json` 不存在 ⇒ P0 前置不满足、不会误启；但**不得**为此创建 handoff）。
-> 3. **残项承接载体**：AC1（真实链路复跑）与 e2e 13 条失败**各自外置**（见文末「已知未闭合」），不留在本条里当「隐式待办」。
+> 3. **残项承接载体**：~~AC1（真实链路复跑）~~ **已于 2026-12-11 验毕（9/9）**；余下残项（AC7②③ / AC12 / AC13 /
+>    AC17–21）与 e2e 13 条失败**各自外置**（见文末「已知未闭合」），不留在本条里当「隐式待办」。
 
 ## metis 审查结论（planner 固定审查者 · 1 轮 · 2026-12-11）
 
@@ -122,13 +123,13 @@ change 验收时勾（ADR 的 Verification 章是**前瞻判据**、不在本件
 
 | # | 判据 | 证据 / 状态 |
 |---|---|---|
-| 1 | 后端**提交**产物（真实会话）⇒ `changed_files` 含该文件、`artifacts ≥ 1`、`outcome` 仍 `succeeded`；**并且证据只能来自提交观测**，四条同时成立：① `evidence_head ≠ evidence_base`；② 该路径出现在 `git log <evidence_base>..<evidence_head> --name-only`；③ 该路径在返回时的工作树里**干净**（`git status --porcelain -- <path>` 无输出 —— 否则工作树差集也能解释它）；④ 后端未提交（`evidence_head == evidence_base`）⇒ 本条**不通过** | **未验**。⚠ **现成 RG-7 钉不死本条**（2026-12-11 实测：`rg7.json` 返回 `changed_files=["src/gate-probe.ts"]` / `artifacts=1` / `outcome=succeeded`，但 `evidence_base == evidence_head == 9efee14`、fixture 里该文件是 `??` 未跟踪 ⇒ 证据来自**工作树差集**，窗口内无任何提交）；根因：RG-7 的 task 只写「在 scope 内落一个文件」、**没让后端提交**。补法：跑一个**会提交**的变体 —— delegate 的 task 明确要求 `git add` + `git commit`，再按上面四条断言；**不通过时**先判「观测缺失（插件未加载 / 会话 ID 不匹配）」还是「判据错」，再决定改状态还是改判据 |
+| 1 | 后端**提交**产物（真实会话）⇒ `changed_files` 含该文件、`artifacts ≥ 1`、`outcome` 仍 `succeeded`；**并且证据只能来自提交观测**，四条同时成立：① `evidence_head ≠ evidence_base`；② 该路径出现在 `git log <evidence_base>..<evidence_head> --name-only`；③ 该路径在返回时的工作树里**干净**（`git status --porcelain -- <path>` 无输出 —— 否则工作树差集也能解释它）；④ 后端未提交（`evidence_head == evidence_base`）⇒ 本条**不通过** | **✅ 已验**（2026-12-11 **真实链路复验**，**9/9 PASS**：3 条交付主判据 + 3 条观测判据 + 3 条旁证）→ 证据见 `.rddf/reviews/delegate-committed-change-evidence-ac1-verify.md` §4。⚠ **判别力说明**：该报告 §1「判别力论证」与 §2（**现成 RG-7 钉不死本条**：实测 `rg7.json` 返回 `changed_files=["src/gate-probe.ts"]` / `artifacts=1` / `outcome=succeeded`，但 `evidence_base == evidence_head == 9efee14`、fixture 里该文件是 `??` 未跟踪 ⇒ 证据来自**工作树差集**，窗口内无任何提交 ⇒ 按**旧措辞**会假绿）正是**本条必须带四条判别子句**的依据；**落点迁移**的「变红反证」另见 `commit-gate-ledger-location-verify.md`（针对 `ADR-commit-verification-gate` 的 V26②⑤，**不是**本条）。**复跑规程**（将来重验）：delegate 的 task 明确要求 `git add` + `git commit`，再按上面四条断言；**不通过时**先判「观测缺失（插件未加载 / 会话 ID 不匹配）」还是「判据错」 |
 | 2 | 反例 1：委托前的脏越界文件被窗口内提交一并提交（**含未跟踪目录形态**）⇒ 三类都不含 | `tests/delegate-commit-attribution.test.ts::真仓库：beforeSet 过滤对已提交通同样生效` + `::委托前就脏的**未跟踪目录**文件被一并提交 ⇒ 不得回流进 A / U` |
 | 3 | 反例 2：切到委托前已存在的后代分支、零新提交 ⇒ `artifacts == 0`、既有路径只进 U | `tests/delegate-commit-attribution.test.ts::真仓库：窗口内切到既有分支 ⇒ A 为空，既有路径只进 U；朴素 rev-list 会误收` |
 | 4 | 反例 3：外部提交 + 后端停在角色开场白 ⇒ `no_work_evidence == true` 且 `outcome == "unverified"` | 部分：`tests/delegate-tool.test.ts` 有 `unverified` 路径；**「外部提交 + 开场白」的合取形态未验**（补法：复用 `tests/fixtures/` 的失败会话夹具 + 造一条外部提交） |
 | 5 | 反例 4：unborn HEAD 首个提交 ⇒ 可见 | `tests/commit-observer-plugin.test.ts::G1：unborn 仓的**首个提交**必须被观测` |
 | 6 | 反例 5：**resume** 第二轮零工作 ⇒ 不继承第一轮 `artifacts` / `changed_files` | `tests/commit-observer-plugin.test.ts::G2（插件级）：**第二轮零工作** ⇒ 本轮窗口**看不到**上一轮的观测` + `tests/delegate-commit-attribution.test.ts::窗口切片的**语义**：上一轮产物不进本轮 A ⇒ 本轮 artifacts 为 0` |
-| 7 | 反例 6：后端提交 scope 外文件 ⇒ 进 `out_of_scope_files`；**普通 worktree 内提交与删除文件同样可见** | **未验（三个子形态全部未验）**：`tests/delegate-tool.test.ts` 只覆盖**工作树**形态。补法（**三条**，逐条断言）：① **已提交的 scope 外文件** ⇒ 出现在 `out_of_scope_files`（集成级夹具）；② **普通 worktree 内提交** ⇒ 出现在 `changed_files` / `artifacts ≥ 1`（区别于「worktree 子工作区」——后者数不到，见 `ADR-delegate-delivery-evidence` D2 的 git 可见口径）；③ **删除文件**的提交 ⇒ `git show --name-only` 会列出被删路径 ⇒ 出现在 `changed_files`（当前**无任何夹具**覆盖删除形态，`tests/delegate-commit-attribution.test.ts` 与 `tests/commit-observer-plugin.test.ts` 均无 `删除` 相关用例） |
+| 7 | 反例 6：后端提交 scope 外文件 ⇒ 进 `out_of_scope_files`；**普通 worktree 内提交与删除文件同样可见** | **部分验**：① **已提交的 scope 外文件** ⇒ ✅ **已被结构性覆盖**（`tests/delegate-commit-gate-ledger.test.ts` 的「已提交形态：后端直写旧路径并提交 ⇒ 仍进 `out_of_scope_files`」，挂在 `ADR-commit-verification-gate` 的 **V26③** 名下）；② **普通 worktree 内提交**、③ **删除文件**的提交 ⇒ **仍未验**（`tests/delegate-tool.test.ts` 只覆盖**工作树**形态；**删除形态无任何夹具**）。补法（逐条断言）：① 已提交的 scope 外文件 ⇒ 出现在 `out_of_scope_files`（**已覆盖**，见上）；② **普通 worktree 内提交** ⇒ 出现在 `changed_files` / `artifacts ≥ 1`（区别于「worktree 子工作区」——后者数不到，见 `ADR-delegate-delivery-evidence` D2 的 git 可见口径）；③ **删除文件**的提交 ⇒ `git show --name-only` 会列出被删路径 ⇒ 出现在 `changed_files`（当前**无任何夹具**覆盖删除形态，`tests/delegate-commit-attribution.test.ts` 与 `tests/commit-observer-plugin.test.ts` 均无 `删除` 相关用例） |
 | 8 | 反例 7：命令含 `commit` 但只做 `checkout` / `reset` ⇒ 不产生观测 | `tests/commit-observer-plugin.test.ts::G4：\`checkout\` 到既有分支…` + `::G4：\`reset --hard\`…` + `::G4：**失败的提交**…` |
 | 9 | 反例 8：`merge --ff-only` ⇒ 不产生观测；`merge --no-ff` ⇒ 要产生，路径 = 与第一父的差分 | `tests/commit-observer-plugin.test.ts::G4：**fast-forward** 的 \`merge\`…` + `::G4：**真合并**（\`--no-ff\`…）` |
 | 10 | **残余登记**：外部进程恰在窗口内、以调用前 HEAD 为父创建的提交 ⇒ **会**被记到本 session（**当前行为，非「已防止」**） | `tests/commit-observer-plugin.test.ts::G4（残余登记）：**外部进程**在调用窗口内以调用前 HEAD 为父提交…` |
@@ -178,7 +179,7 @@ change 验收时勾（ADR 的 Verification 章是**前瞻判据**、不在本件
 
 | # | 未闭合项 | 承接载体 |
 |---|---|---|
-| 1 | **AC1 真实链路未验**（「delegate 摘要里出现已提交产物」） | 本件保持 `已闭合（partial）` ⇒ 留在池内；复跑规程见 AC1 补法 |
+| 1 | **AC1 真实链路未验**（「delegate 摘要里出现已提交产物」） | ✅ **已闭合（2026-12-11 真实链路复验 9/9 PASS）** ⇒ 证据 `.rddf/reviews/delegate-committed-change-evidence-ac1-verify.md` §4（复跑规程见 AC1 行）。⚠ 本件仍保持 `已闭合（partial）` ⇒ **因为其余 AC 仍开放**（AC7②③ / AC12 / AC13 / AC17–21），不是因 AC1 |
 | 2 | **e2e 仓 13 条运行时失败**（逐用例归因：过期断言 / fixture 只清 pair-role 不清 ledger / 解析器只匹配 `sessionID=` / `cs_prompt` 未传 verifier 必需的 `base` / CS-7 转述纪律） | **另开对齐批**（`rdd-workflow-e2e` 仓）；已登记于 CHANGELOG v2.109 与 ADR 审稿报告「收口记录」 |
 | 3 | **ADR 元数据回填** —— **✅ 已闭合（2026-12-11，`6c51356`）**：`docs/adr/ADR-delegate-committed-change-evidence.md` 的「关联 change」行已删去「该 improvement 草稿目前不存在」的假陈述（改为「**improvement 草稿已落盘**（`0b0f56a`，只新增该文件、不含机制代码）」），「AC 映射」行已改为「本篇 Verification 共 **16 条** → 本件 AC1–16」，并**显式登记 V7 的映射缺口**（AC7 原缺「普通 worktree 内提交与删除文件同样可见」⇒ 本批已把 AC7 扩成三个子形态）。⚠ **遗留（历史判定原文不改写）**：回填过程中 oracle 判 REJECT 3 条（commit 归类 / V7 映射缺口 / 「经 metis 审查」缺载体），已逐条修正；**「经 metis 审查」现由本文件 `## metis 审查结论` 节承接**（ADR 侧已删该断言，不再无凭据断言）。见审稿报告第六轮 |
 | 4 | **AC18 / AC19 / AC21 的消费面落点**（U 的处置动作、H2 残余可见性、观测目录生命周期） | 消费面文档改动 ⇒ 须走 oracle→critic（治理面）；登记于此，不静默留 |
