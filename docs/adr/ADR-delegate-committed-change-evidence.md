@@ -9,7 +9,14 @@
 | Author | architect（机制实现与判别夹具：builder） |
 | Parent | **修订（不取代）** 五处已签批口径（**已同批落**，见 D7）：`docs/adr/ADR-delegate-delivery-evidence.md` D2（`artifacts` 口径 + 新增 D2.3 变更集分层）、`docs/adr/ADR-plan-delegate-engineering-session.md` D4（单槽论证）与 D6（不变式清单）、`docs/adr/ADR-canonical-root-normalization.md` D2（证据命令的根 + 用途标签限定）、`docs/adr/ADR-front-knowledge-capability.md` D5（ledger 字段契约）、`.rddf/state/adr-front-agent-redesign.md` D2（差集检测定义）。**各篇的其余决策继续有效** |
 | 关联 change | **尚未立项**（**机制面已实现**：`61711f6` / `7be47a0` / `94c0b4b` / `1e91721` / `8305cb3` / `ce89de0` / `121d506` / `7efbaf2` —— **8 个 commit，均为机制代码**）⇒ 已登记为 `backlog: delegate-committed-change-evidence`，**improvement 草稿已落盘**（`0b0f56a`，只新增该文件、不含机制代码）：`.rddf/improvements/delegate-committed-change-evidence.md`（状态 `已闭合（2026-12-11：机制已落地；AC1 真实链路未验 ⇒ 留在池内可见）` —— 取 **partial** 而非 terminal，正是为了让「AC1 未验」不被终态标记遮蔽）⇒ **立项后回填 `openspec/changes/<name>/` 指针** |
-| AC 映射 | **本篇 Verification 共 16 条**，按号对应 improvement 的 **AC1–16**（证据与补法见该文件 `## Acceptance`）。⚠ **improvement 另有 AC17–21**（后置追加的判据：口径断点可查 / U 非空时派发方的唯一动作 / H2 残余登记完整性 / `artifacts` 去重口径 / 观测目录生命周期）⇒ **未纳入本篇 Verification**（其中 AC17、AC21 的补法会触及本篇 D3/D4，属**后续修订**而非本篇已含）。⇒ 「16 vs 21」来自 improvement 侧新增 5 条，**不是任何一侧缺条**。⚠ **已知映射缺口**：本篇 **V7** 的后半（「普通 worktree 内提交与删除文件同样可见」）在 improvement 的 AC7 里**尚未覆盖**（AC7 只留了「提交 scope 外文件」）⇒ 待 planner 补齐（已登记，见该文件「已知未闭合」） |
+| AC 映射 | **本篇 Verification 共 16 条**，按号对应 improvement 的 **AC1–16**（证据与补法见该文件 `## Acceptance`）。⚠ **improvement 另有 AC17–21**（后置追加的判据：口径断点可查 / U 非空时派发方的唯一动作 / H2 残余登记完整性 / `artifacts` 去重口径 / 观测目录生命周期）⇒ **未纳入本篇 Verification**（其中 AC17、AC21 的补法会触及本篇 D3/D4，属**后续修订**而非本篇已含）。⇒ 「16 vs 21」来自 improvement 侧新增 5 条，**不是任何一侧缺条**。⚠ **AC1 的状态列仍写「未验」**
+（`.rddf/improvements/delegate-committed-change-evidence.md` 的 AC1 行）⇒ **待 planner 回填**；本篇 **V1** 的 `[x]`
+以**复验报告 §4 的 9/9** 为准（两份文本的「已验 / 未验」并存处**以本篇 + 复验报告为准**）。
+**V7 的映射缺口已补**（2026-12-13）：improvement 的 AC7 已扩成**三个子形态**（已提交的 scope 外文件 /
+普通 worktree 内提交 / **删除文件**的提交）⇒ 本篇 V7 的后半现**已覆盖**；⚠ AC7 的状态列仍写「三形态均未验」，
+其中**子形态①已被结构性覆盖**（`tests/delegate-commit-gate-ledger.test.ts` 的「已提交形态：后端直写旧路径并提交 ⇒
+仍进 `out_of_scope_files`」——挂在本篇的 **V26③** 名下 ⇒ **待 planner 回填交叉引用**）、
+**③ 删除形态确无任何夹具** |
 | 审稿报告 | `.rddf/reviews/adr-delegate-committed-change-evidence-review.md`（含**被否的第一版**、oracle 三轮的逐条处置与闭合证据、**critic（arch 档）的 BLOCKER 与闭合**） |
 
 ## 背景与问题
@@ -185,7 +192,26 @@ unborn 首个提交可见 / `checkout`、`reset`、fast-forward `merge`、失败
 
 ## Verification（可勾选验收判据，前瞻）
 
-- [ ] 后端**提交**产物（真实会话）⇒ `changed_files` 含该文件、`artifacts ≥ 1`、`outcome` 仍为 `succeeded`。
+- [x] 后端**提交**产物（真实会话）⇒ `changed_files` 含该文件、`artifacts ≥ 1`、`outcome` 仍为 `succeeded`；
+      **并且证据只能来自提交观测** —— **三条判别子句 + 一条判卷纪律**：① `evidence_head ≠ evidence_base`；② 该路径出现在
+      `git log <evidence_base>..<evidence_head> --name-only`；③ 该路径在返回时的工作树里**干净**
+      （`git status --porcelain -- <path>` 无输出 —— 否则**工作树差集**也能解释它；⚠ ③ 是**排除工作树差集混淆的
+      判别前提**，不是「交付成立」前提：**已提交的删除**仍满足 ③；提交后另有未提交改动属**非判别场景**）；
+      ④ 后端未提交（`evidence_head == evidence_base`）⇒ 本条**不通过**（④ 是 ① 的**逆否命题**，
+      作用是**判卷纪律**：不得用未提交的一次运行勾本条）。
+      ⚠ **为什么必须有这四条**（2026-12-13 补记）：按字面读，**工作树形态**也能满足本条
+      （实测：产物未提交时 `changed_files` 同样含该文件、`artifacts ≥ 1`、`outcome == succeeded`）⇒
+      不加判别子句 ⇒ **假绿**（把旧口径的证据当新口径的证明）。
+      ⚠ **排除「已被否决的推断方案」**：①②③④ 本身**也能**被 `git rev-list <base>..HEAD` 式的可达性推断满足 ⇒
+      真正证明「证据来自**本 session 的提交观测**」的是复验报告的**两条旁证**：观测文件里**有本后端 session 的记录**，
+      且其 `sha == evidence_head`。
+      **证据**（2026-12-11 真实链路复验，**9/9 PASS**）→
+      `.rddf/reviews/delegate-committed-change-evidence-ac1-verify.md`
+      （**§4** 的 9 行 = **3 条交付主判据** + **3 条观测判据**（`evidence_head ≠ base` / 路径在 `base..HEAD` /
+      该路径工作树干净）+ **3 条旁证**；**§1「判别力论证」**与 **§2（RG-7 未提交的反例：产物未提交却
+      `changed_files` 仍含它 ⇒ 按旧措辞会假绿）**是本条必须加判别子句的依据；
+      ⚠ **落点迁移的「变红反证」另见** `commit-gate-ledger-location-verify.md`（针对 `ADR-commit-verification-gate`
+      的 V26②⑤，**不是**本条）。
 - [ ] 反例 1：委托前的脏越界文件被窗口内提交一并提交（**含未跟踪目录形态**）⇒ **不得**出现在 `changed_files` / `out_of_scope_files` / `changed_files_unattributed`。
 - [ ] 反例 2：切到委托前已存在的后代分支、零新提交 ⇒ `artifacts == 0`、`changed_files` 为空、既有路径只进 U。
 - [ ] 反例 3：外部提交 + 后端停在角色开场白 ⇒ `no_work_evidence == true` 且 `outcome == "unverified"`。

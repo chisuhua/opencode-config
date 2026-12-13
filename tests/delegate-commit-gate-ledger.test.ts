@@ -1,5 +1,7 @@
 /**
- * **V26②③④⑤ 的 delegate 级回归**：未声明仓的**门禁留痕**不得进入 delegate 的交付证据面
+ * **V26②③⑤ 的 delegate 级回归**（⚠ **V26④ 仅夹具级覆盖**，见
+ * `tests/commit-gate-undeclared-trace.test.ts` 的 linked worktree / prune 用例）：
+ * 未声明仓的**门禁留痕**不得进入 delegate 的交付证据面
  * （`ADR-commit-verification-gate` SU 2026-12-11）。
  *
  * ## 为什么要有这一层（夹具级不够）

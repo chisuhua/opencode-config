@@ -589,3 +589,24 @@ delegate 窗口内执行），至少覆盖：`role-gate` 的 `ledger.jsonl`（�
      不得只用路径字符串前缀判断；若不满足 ⇒ 实现须**静默不写**（而非降级写工作树），本条判为**红**。
   **变红**：把留痕写回工作树 ⇒ ① 红；在消费侧过滤该路径 ⇒ ③ 红；改用 `--absolute-git-dir` ⇒ ④ 红；
   只按字面旧路径排除 ⇒ ②/⑥ 红。⚠ **无 change 映射**（实现另案立项后回填）。
+  **逐项状态（2026-12-13 核对后如实标注；本条**整体仍未勾**，不得按「六项全验」勾选）**：
+  **①–④ 已验**（④ 为**夹具级**）／**⑤ 部分**（仅「首次创建」前置态）／**⑥ 未验**。
+  - **已验部分**：**夹具级** `tests/commit-gate-undeclared-trace.test.ts` **11 例**（四种前置态 / linked worktree
+    共享 / `worktree prune` 后仍可读 / 非 git 目录静默不写）**+ delegate 级**
+    `tests/delegate-commit-gate-ledger.test.ts` **4 例 = ②×1 + ③×2 + ⑤×1**（**④ 仅夹具级覆盖**）
+    ⇒ **V26 相关合计 15 例全绿**；另有 `tests/commit-gate-plugin-baseline.test.ts` **6 例**（**V20–V25 的回归面**）
+    仍绿，但**不计入** V26 的证据（口径与复验报告一致）；**真实链路复验 9/9 PASS**（`rg7d`：工作树内无旧留痕、
+    新留痕落在 `<common-dir>/info/`、`out_of_scope_files == []`、`artifacts == 1`）。
+    **判别力反证**（针对 ②⑤）：临时把落点改回旧路径 ⇒ 该两例**变红**（还原后全绿）。
+    **证据**：`.rddf/reviews/commit-gate-ledger-location-verify.md`。
+  - **⑤ 的缺口**：本条要求「首次创建」**与**「已跟踪干净账本」**两种**前置态的零交付 delegate 例 ⇒
+    现只覆盖**前者**（夹具不预置旧账本）⇒ **「已跟踪干净账本」下的洗绿面未验**。
+  - **⑥ 的缺口**：**落点面**全仓**无**「以真实 `git status` 判定账本不可见」的机判夹具（无 symlink /
+    `--separate-git-dir` 指仓内 / `GIT_DIR`·`GIT_COMMON_DIR` 指仓内的**落点布局**用例；
+    ⚠ `tests/commit-gate.test.ts` 确有 `GIT_DIR=` 用例，但那是**判定面**（门禁判什么），**不是落点面**）；且现行 `ledgerVisibleToGit`（`lib/commit-gate.ts`）是
+    **路径比较**（`gitDir !== top/.git`）**而非**真实 `git status` ⇒ **⑥ 的字面口径当前不满足**
+    ⇒ 需**另案修正实现 + 补夹具**后才可勾选。
+  - **仍开放（控制面状态 = D5 矩阵 **8 项 ③ 的全表摘录**）**：`role.json` 反向布局场景 / `.tmp-*` 残留 /
+    旧版写旧戳 / 旧戳删除 / `beforeSet` 漏报 / 扩展期旧位置写 / 非标准布局 fallback /
+    `pair.json`·`ledger.jsonl`·`role-claims.json` 开放写入 ⇒ 全表见
+    `docs/adr/ADR-host-control-state-evidence-isolation.md` 的 D5 矩阵（此处即该矩阵 8 行 ③ 的**全表**）。

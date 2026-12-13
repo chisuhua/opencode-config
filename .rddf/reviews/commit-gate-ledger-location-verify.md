@@ -4,7 +4,7 @@
 - 验收对象：`docs/adr/ADR-commit-verification-gate.md` **SU 2026-12-11** 的 **V26**（六项）
 - 机制实现：`778d076`（落点迁 `<git-common-dir>/info/`）＋ `d65092f`（回滚面回填）
 - 判据真源：ADR 的 V26；起因与 D1 取证见 `.rddf/reviews/delegate-committed-change-evidence-ac1-verify.md`
-- 结论：**V26 的真实链路形态 = PASS（9/9）**；夹具级形态 PASS（15 例）；**delegate 级形态 PASS（4 例，2026-12-12 补）**；**剩余未闭合 2 项已如实登记**（见 §5）
+- 结论：**V26 的真实链路形态 = PASS（9/9）**；**V26 相关用例 = 15 例全绿**（**夹具级 11 例** = `tests/commit-gate-undeclared-trace.test.ts` ＋ **delegate 级 4 例** = `tests/delegate-commit-gate-ledger.test.ts`，2026-12-12 补）；⚠ 另有 `tests/commit-gate-plugin-baseline.test.ts` **6 例**（**V20–V25 的回归面**）仍绿但**不计入** V26 证据；**剩余未闭合 2 项已如实登记**（见 §5）
 - 已用轮次：**1**
 
 ## 1. 缺陷是什么（修复前的实测）
@@ -53,7 +53,7 @@ scope=["src"])` → 后端写 `src/commit-probe.txt` 并 `git add` + `git commit
 
 ⇒ **假越界消失**、`artifacts` 回到真实值、留痕**仍可查**（只是换了落点）。
 
-## 4. 夹具级形态（15 例 PASS）
+## 4. 夹具级形态（11 例 PASS）+ delegate 级形态（4 例 PASS）⇒ V26 相关 15 例
 
 `tests/commit-gate-undeclared-trace.test.ts`（重写，**真 git 仓**作 `workRoot`）+ `tests/commit-gate-plugin-baseline.test.ts`：
 
