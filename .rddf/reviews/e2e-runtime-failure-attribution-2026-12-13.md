@@ -258,3 +258,160 @@ lib/delegate-core.ts) echo "test_class_scope_runtime.bats"; echo "test_front_del
 - 巡检历史 fail 的**逐条**原因（无输出，只有 verdict）；
 - `role_gate` 巡检 fail 与本轮 8/8 绿的差异原因；
 - 其它 12 条历史失败（`e2e-runtime.json` 里的 `undetermined` 条目多因额度冷却，未逐一复跑）。
+
+---
+
+## 5. 修复记录（2026-12-13，e2e 仓）
+
+按 §4.3 的顺序修了 5 处，全部在 e2e 仓（本仓无改动）。
+
+| # | 项 | 落点 | 验证 |
+|---|---|---|---|
+| ① | `base` 缺失 | `test_class_scope_runtime.bats::cs_prompt_rc` 注入 `- base: <HEAD sha>` | **class_scope 7/7 绿**（修前 1/7） |
+| ② | CS-7 断言 | 同上文件 | 见下方「第二层问题」 |
+| ③ | L2-1 / L2-16 白名单 | `test_front_delegate_runtime.bats`：加 `plan` + `tolower` 比较 | **两例绿** |
+| ④ | 缓存固化 | `l2_run_scenario`：stamp = `e2e sha : bats mtime`，`L2_FORCE_RUN=1` 逃逸 | L2-11 绿（见下） |
+| ⑤ | fixture 继承 | `l2_fixture_project`：`rm -rf .rddf/state && mkdir -p` | L2-11 绿 |
+
+### 5.1 修复途中挖出的三个「第二层问题」
+
+**(a) agent 名大小写不统一** —— ③ 的第一版按小写字面量写 `grep -v '^plan='`，
+但 `opencode debug agents` 返回的名字是 `Plan` / `Build` / `General`（大写）与 `front` /
+`plan-worker`（小写）**混用** ⇒ `Plan` 直接漏网、仍然红。改为 `tolower` 比较后才绿。
+
+**(b) CS-7 的触发条件不是「只读」，是「早停」** —— 这是**契约理解错误**，不是措辞问题：
+
+```ts
+// lib/delegate-core.ts::summarizeDelivery
+no_work_evidence = (final_is_role_opening || model_switched > 0) && write_tool_calls === 0 && artifacts === 0
+```
+
+原 prompt 让后端「只读回答」⇒ 模型正常作答 ⇒ `final_is_role_opening = false` ⇒ **不降级**。
+实测：同一句 prompt 两次运行分别得到 `unverified` / `succeeded` ⇒ 断言本身不稳定。
+修法：prompt 改为**明确要求早停**（只输出角色开场白后立即结束）⇒ 稳定触发。
+
+**(c) 「禁止出现某词」类断言在自由文本上不可靠** —— ② 的第一版改为
+`! grep -q "已完成"`，结果模型写的是「这**不能**转述为『已完成/已验证交付』」——
+**否定语境是正确表达**，却被判假红。最终改为判**正向语义是否传达**
+（`unverified` 字面 或 「没有可验证…交付证据」）。
+
+### 5.2 完整跑（`L2_FORCE_RUN=1`）暴露的**更根本缺陷**：后端清理假成功
+
+第一次完整重跑（25 条全部真跑，不复用缓存）得到 **14 ok / 11 fail**，而历史缓存跑是 16 ok / 9 fail
+——**真跑比历史绿更差**，因为缓存的「绿」是 Dec 11 的产物。
+
+11 条红里绝大部分是**同一个根因**，报错原文：
+
+```
+并发上限已达（3/3）：先 cancel 或 finish 某个后端再派发
+（占额：ses_d9eea6df…@engproj-cancel-force, ses_d9ef086b…@engproj-roundtrip, ses_d9ef1b47…@engproj-slot）
+```
+
+三个**旧**后端占满全局并发上限 ⇒ 之后所有 `dispatch` 类用例（L2-17/18/19/21/22/23/24）连锁红。
+
+**根因（两层，第一层更根本）**：
+
+**第一层：`ids` 提取的 Python 片段少一个右括号 ⇒ `SyntaxError` ⇒ cleanup 从未执行过。**
+
+```python
+data = json.load(open(sys.argv[1]))
+print("\n".join(sorted((data.get("pairs") or {}).keys()))
+#                                              ↑ 少一个 `)` ⇒ '(' was never closed
+```
+
+`ids` 为空 ⇒ `|| return 0` 直接返回 ⇒ **循环一个都没进**。所以历史上「已清理本场景后端 N 个」
+从未打印过（或 N 恒为 0），后端**一直没被清理**。这是夹具的**原始 bug**（不是本次引入）。
+
+**第二层：即使 ids 正确，原实现的 curl 也判不出失败。**
+
+```bash
+if curl -s -m 10 -o /dev/null -X DELETE -u "opencode:$pw" "http://127.0.0.1:$port/api/session/$sid"; then
+    n=$((n+1))
+fi
+```
+
+`curl -s -o /dev/null` **不看 HTTP 状态码** ⇒ 认证失败（实测全 **401**）也返回 0 ⇒ 假成功。
+认证形态本身是对的（`packages/client/src/service-probe.ts`：Basic auth + username `opencode`），
+但本机 `service.json` 的 password 与服务实际校验的不一致。
+⇒ 改用 `opencode api DELETE`（它自己处理认证与端口发现），并按响应里的 `*Error` 判定成败：
+
+```bash
+resp="$(opencode api DELETE "/api/session/$sid" 2>&1 || true)"
+if printf '%s' "$resp" | grep -qE 'NotFoundError|"_tag":"[A-Za-z]*Error"'; then :; else n=$((n+1)); fi
+```
+
+并配套两条：
+- `l2_fixture_project` 在 `rm -rf "$dest"` **之前**先 `l2_cleanup_backends "$dest"`
+  （⑤ 清空了 `pair.json` ⇒ 旧后端在台账里没有条目 ⇒ 清理找不到它们）；
+- 这一步必须在删除前做 —— 后端按 `workRoot` 占配额，而 fixture 复用同一路径。
+
+**这也解释了为什么 L2-24 的 `cancel` 报 `slot_entry_gone`（「该后端在台账里没有登记条目」）**：
+⑤ 清空 `pair.json` 后，后端还在宿主里活着，但台账已经不认识它了。
+
+### 5.3 第二个自己挖的坑：`L2_FORCE_RUN` 与「场景共享」冲突
+
+第一次完整重跑（带 `L2_FORCE_RUN=1`）得到 **17 ok / 8 fail**，报错仍是「并发上限已达（3/3）」，
+但占额里**两个都是 `engproj-dispatch`**：
+
+```
+占额：ses_d91a27e1…@engproj-dispatch, ses_d91bb777…@engproj-slot, ses_d91bc38c…@engproj-dispatch
+```
+
+根因：**场景产物是多个用例共享的**（`dispatch` 被 L2-17 / L2-18 / L2-21 共用；
+`subagent-guard` 被 L2-12 / L2-13 共用），而 `L2_FORCE_RUN=1` 在整个 bats 进程内**持续生效**
+⇒ 三个用例各自把 `dispatch` 场景跑了一遍 ⇒ 每次建一个后端且按设计不清理 ⇒ **上限当场爆**。
+
+修法：在真正重跑一次之后 `unset L2_FORCE_RUN`（**只对第一次生效**）——
+这才是「强制重跑」的正确语义：每个场景重跑一次，其后复用。
+
+```bash
+printf '%s\n' "$stamp_val" > "$stamp_file"
+unset L2_FORCE_RUN   # 场景产物多用例共享；持续生效会让同一场景被各用例各跑一次
+```
+
+⚠ 教训：**验证手段本身也会制造红**。前两轮 11 红 / 8 红里，有一部分是我自己的
+`L2_FORCE_RUN` 用法导致的，不是被测代码或夹具的问题。判读失败时先分清「被测对象」与「验证工具」。
+
+### 5.4 最后两条：一条是上游文案漂移，一条是断言被 ADR 取代
+
+**(a) L2-12 / L2-13：`subagent` 工具的 output 文案变了，正则没跟上**
+
+夹具用正则从 output 里抓子会话 id：
+
+```python
+m = re.search(r'sessionID="?([A-Za-z0-9_]+)"?', out)   # 只认等号形态
+```
+
+而当前上游实际输出是（`run-subagent-guard.json` 实证）：
+
+```
+The subagent is working in the background (sessionID: ses_d917f9e91ffe0algaNXdS8COlX). ...
+```
+
+**`sessionID:`（冒号）不是 `sessionID=`（等号）** ⇒ 抓不到 ⇒ `session_id=None` ⇒
+用例报「explore/librarian 的 subagent 调用没有子 session id」（**假红**，subagent 确实调了）。
+
+修：正则容忍三种形态 —— `sessionID\s*[=:]\s*"?([A-Za-z0-9_]+)"?`
+（覆盖 `sessionID="x"` / `(sessionID: x)` / `{"sessionID":"x"}`）。
+
+**(b) L2-21：断言与 ADR D3 冲突（又是「断言过时」这一类）**
+
+用例名是「front 换代后 sessions **仍能找回旧后端**（兜底路径：全库 list + cursor 续扫 + metadata 过滤）」。
+
+而 `ADR-plan-delegate-engineering-session` **D3**（Accepted 2026-11-13）明确规定：
+
+> `sessions` 按 owner 过滤；跨 owner 只经「占槽者 id」暴露
+
+实现也已落地（`lib/delegate-async.ts`：`metadata.front_session_id === toolContext.sessionID`）。
+⇒ 换代（新 front session id）**看不到**旧后端，是**设计现状**。
+
+修法：**改断言跟随 D3** —— 名字改为「按 owner 隔离（D3）」，断言改为
+「新 front 的 `sessions` 调用**成功完成**，且响应里不含旧后端 id」。
+「同 owner 看得到」由 L2-18 覆盖（它用同一 front 会话查名册并断言名册非空）。
+
+⚠ 断言写法上的要点：**「看不到」必须以「调用成功」为前提** —— 否则调用失败 / 根本没跑，
+也会被读成「看不到」（空判）。所以同时断言 `status=completed` 且 `error` 为空。
+
+⚠ 连带的新发现：`prompts/front.md:193` 与 `.rddf/improvements/front-agent-redesign.md:172`
+仍写「delegate 只应 front 可见」「仅 front 可得」—— 这两处文案与 D3（plan 并列派发）
+和本节（owner 隔离）**方向不同但同属未同步**，一并留给 architect / planner。

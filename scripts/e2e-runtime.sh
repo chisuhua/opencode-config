@@ -33,6 +33,11 @@ STATE_DIR="$ROOT/.rddf/state"
 STATE="$STATE_DIR/e2e-runtime.json"
 LOCK="$STATE_DIR/e2e-runtime.lock"
 LOG="$STATE_DIR/e2e-runtime.log"
+# 逐用例的 bats 原始输出落盘目录（每轮清空）。
+# ⚠ 2026-12-13 之前这里**丢弃** bats 输出（`out` 用完即弃）⇒ 长期 fail 的用例集无法事后归因，
+#   只能重新花 20–40 分钟复跑（实测：`.rddf/reviews/e2e-runtime-failure-attribution-2026-12-13.md`）。
+#   ⇒ 每轮把每个用例集的 TAP 全文写到 `e2e-runtime-cases/<file>.log`，`--summary` 会提示路径。
+CASE_LOG_DIR="$STATE_DIR/e2e-runtime-cases"
 E2E_REPO="${E2E_REPO:-/workspace/main/rdd-workflow-e2e}"
 OPENCODE_BIN="${OPENCODE_BIN:-$(command -v opencode || true)}"
 LOCK_STALE_SECONDS="${LOCK_STALE_SECONDS:-21600}"   # 6h
@@ -110,6 +115,10 @@ if cd:
 PY
   local n; n="$(behind_count)"
   [[ -n "$n" ]] && echo "e2e-runtime: 未测提交数 = $n"
+  # 逐用例 bats 原始输出（本轮取证）—— 没有它就只能重新复跑（20–40 分钟）
+  if [[ -d "$CASE_LOG_DIR" ]] && compgen -G "$CASE_LOG_DIR/*.log" >/dev/null 2>&1; then
+    echo "e2e-runtime: 用例原始输出 = $CASE_LOG_DIR/<file>.log"
+  fi
 }
 
 # ── 锁（目录原子 mkdir；陈旧回收）───────────────────────────────────────────
@@ -303,6 +312,9 @@ fi
 
 # ── 逐文件跑（解析 TAP）────────────────────────────────────────────────────
 mkdir -p "$E2E_REPO/.tmp-rt" 2>/dev/null
+# 本轮取证目录：**每轮清空**（它是「这一轮发生了什么」的快照，不承担历史）。
+rm -rf "$CASE_LOG_DIR" 2>/dev/null || true
+mkdir -p "$CASE_LOG_DIR" 2>/dev/null || true
 AGG="ok"
 CASES_JSON="[]"
 declare -a CASES_REC=()
@@ -319,7 +331,11 @@ for c in "${CASES[@]}"; do
   # 单文件超时：**按用例数自适应**（真会话实测 ≈ 2.6~3 min/条）
   #   ⇒ 固定值必然截断大文件（2026-12-10：8 条文件被 900s 截断在第 7 条 ⇒ 假 fail）。
   #   ⇒ 300s 启动余量 + 每条 240s；`CASE_TIMEOUT` 环境变量可强制覆盖。
-  local case_timeout_s n_tests
+  # ⚠ 不能用 `local`：本段在**主层 for 循环**里（不在函数内）⇒ `local` 会报
+  #   「can only be used in a function」并把错误打到 stderr（且**不赋值**）。
+  #   2026-12-13 实测：这行一直在往巡检日志里刷这行错误。直接作为普通变量即可（循环内无冲突）。
+  case_timeout_s=""
+  n_tests=""
   if [[ -n "$CASE_TIMEOUT" ]]; then
     case_timeout_s="$CASE_TIMEOUT"
   else
@@ -330,6 +346,9 @@ for c in "${CASES[@]}"; do
   out="$(cd "$E2E_REPO" && E2E_REAL_RUNTIME=1 TMPDIR="$E2E_REPO/.tmp-rt" \
         timeout "$case_timeout_s" bats --formatter tap "tests/integration/$c" 2>&1)"
   rc=$?
+  # 原始输出落盘（**先写再判** —— 即便下面判 fail 也要留下取证材料）。
+  # 不改变 `out` 的语义：落盘是纯附加动作，不引入 tee 的管道副作用（pipefail 下会污染 rc）。
+  printf '%s\n' "$out" > "$CASE_LOG_DIR/$c.log" 2>/dev/null || true
   fail=0; und=0; okn=0
   while IFS= read -r line; do
     case "$line" in
