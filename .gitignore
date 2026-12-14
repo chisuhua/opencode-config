@@ -50,3 +50,9 @@ skills.disable/
 .rddf/state/e2e-runtime.json
 .rddf/state/e2e-runtime.log
 .rddf/state/e2e-runtime.lock/
+# 巡检的**逐用例 bats 原始输出**（每轮清空，纯取证快照）
+# ⚠ 本仓的 `.gitignore` 是**逐项列出** `.rddf/state/*`（不是整体忽略该目录）
+#   ⇒ 新增状态子目录**必须在此同批登记**，否则它会出现在 `git status` 里
+#   ⇒ `scripts/e2e-runtime.sh` 的 dirty 检查把整批判成「工作树脏」⇒ **巡检直接停摆**
+#   （2026-12-13 实测：新增该目录后巡检输出「工作树脏 ⇒ 本次不运行」）。
+.rddf/state/e2e-runtime-cases/

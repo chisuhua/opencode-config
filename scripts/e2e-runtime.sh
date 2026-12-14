@@ -189,7 +189,22 @@ TESTED_HEAD="$(git_head)"
 
 # 工作树脏度（`-z` 解析，防空格 / 重命名；状态文件本身已被 gitignore）
 DIRTY=0
-[[ -n "$(git -C "$ROOT" status --porcelain -z 2>/dev/null | tr -d '\0' | head -c1)" ]] && DIRTY=1
+# ⚠ **必须真的排除运行时状态**（不是只看「status 非空」）：
+#   - `.rddf/state/**`：台账 / 租约 / 巡检取证 …（本仓 `.gitignore` 是**逐项列出**该目录下的文件，
+#     新增子目录未登记就会出现在 status 里 ⇒ 只登记 ignore 不足以防「巡检自己把自己弄脏」）；
+#   - `model-fallback.json`：**已跟踪**的运行时配置，插件每次运行都追加实际 provider 链
+#     ⇒ 任何一次会话都会让它变脏 ⇒ 不排除它，巡检**永远**判「工作树脏 ⇒ 不运行」。
+#   ⚠ 原注释写「排除 `.rddf/state/**`，该目录已 gitignore」——**实测不成立**（2026-12-13），
+#     实现是取 `git status` 的第一个字节、根本没做排除 ⇒ 改为逐条判定。
+#   ⚠ rename 的 `-z` 形态是 `XY old\0new\0`（第二条无前缀）⇒ `${entry:3}` 会切错
+#     ⇒ 保守判脏（fail-closed 方向，可接受）。
+while IFS= read -r -d '' entry; do
+  case "${entry:3}" in
+    .rddf/state/*|model-fallback.json) continue ;;
+  esac
+  DIRTY=1
+  break
+done < <(git -C "$ROOT" status --porcelain -z 2>/dev/null)
 
 CHANGED=()
 while IFS= read -r -d '' p; do CHANGED+=("$p"); done < <(git -C "$ROOT" diff --name-only -z "$BASE..$TESTED_HEAD" 2>/dev/null)
