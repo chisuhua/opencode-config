@@ -22,8 +22,12 @@ build agent ──请求模型 X──▶ X 挂了（401 / 403 / 5xx / 429 …�
 |---|---|
 | **只降级"模型/服务不可用"** | 内容策略拒绝、上下文超长、参数错误一律**不换模型** —— 换弱模型重试这些既无意义又有风险 |
 | **链头 = 你正在用的模型** | 失败时正在用的那个模型就是链首；配置文件里写的是它后面的后备候选 |
-| **不是静默的** | 切换会触发 TUI 模型指示器变化，并落一行日志 |
+| **两段链：free 段 + 付费段** | 有效链 = `[当前模型] + free 段（免费档） + 付费段（chains）`。**硬不可用**（额度耗尽 / 401·403·404 / model-not-found）⇒ **先落 free 段**；**瞬时错误与普通限流** ⇒ **跳过** free 段（原地退避后落付费段） |
+| **不是静默的** | 切换会触发 TUI 模型指示器变化，并落一行日志（日志行带 `[free]` / `[paid]` 标出落点段） |
 | **链耗尽就停** | 所有候选都不可用时直接报错给用户，不无限循环 |
+
+> ⚠ **free 段不判定「是不是真的免费」** —— 仓内没有价格元数据，**「免费」是你在配置里声明的**（把候选放进 `free` 段即表示「它属于免费档」）。
+> ⚠ **去重以付费段归属优先**：同一模型同时出现在 `free` 与 `chains` ⇒ **`free` 段的副本被丢弃** ⇒ 若你把免费模型留在 `chains` 里，`free` 段会**被吃空** ⇒ 配了但没反应（且单测仍全绿）。**迁移时必须把免费模型从 `chains` 移除。**
 
 ## 2. 快速上手
 
@@ -54,6 +58,12 @@ build agent ──请求模型 X──▶ X 挂了（401 / 403 / 5xx / 429 …�
       { "providerID": "kimi-code",    "id": "kimi-for-coding" },
       { "providerID": "opencode", "id": "minimax-m3" }
     ]
+  },
+  "free": {
+    "build": [
+      { "providerID": "opencode", "id": "deepseek-v4.1-flash-free" },
+      { "providerID": "opencode", "id": "mimo-v2.6-flash-free" }
+    ]
   }
 }
 ```
@@ -62,6 +72,8 @@ build agent ──请求模型 X──▶ X 挂了（401 / 403 / 5xx / 429 …�
 
 ```
 alibaba-token-plan-cn/qwen3.8-flash（链头 = build 的默认模型）
+  → opencode/deepseek-v4.1-flash-free   ← free 段（免费档；硬不可用时**先落这里**）
+  → opencode/mimo-v2.6-flash-free       ← free 段
   → opencode/deepseek-v4.1-flash
   → minimax-cn/MiniMax-M3.1-Flash
   → kimi-code/kimi-for-coding
@@ -69,6 +81,9 @@ alibaba-token-plan-cn/qwen3.8-flash（链头 = build 的默认模型）
 ```
 
 —— 链头是**自动补在第一位的**，候选里重复写了它也不会出现两次。`providerID` / `id` 就是模型 id 本身（用 `opencode models` 查全量），不是配置里的 `providers` 段写法。
+
+> ⚠ **`free` 段与 `chains` 的去重方向 = 付费段归属优先** ⇒ **同一个模型不能两处都写**（`free` 段的副本会被丢弃 ⇒ `free` 段被吃空 ⇒ **配了但没反应**，且单测仍全绿）。
+> ⚠ **免费档候选仍要实测可用**（免费档被上游下架的频率高于付费档；`opencode models` 在清单里 ≠ 还能跑 ⇒ 用 `scripts/probe-models.sh` 探）。
 
 > ⚠ **候选必须是「实跑可用」的模型，不能只看 `opencode models` 的清单**（2026-12-03 现场教训）：
 > ① `opencode models` 列的是 **catalog**，不含「本账号能不能用」——`opencode-go` 的 `deepseek-v4.1-flash-free` /
@@ -172,10 +187,16 @@ opencode service restart
 
 ### 换到哪里、还回不回来
 
+- **按错误类选段**（两段链）：
+  - **硬不可用**（额度耗尽 / `401`·`403`·`404` / `model not found` / 变体不可用）⇒ **先落 free 段**（免费档）；free 段用完 ⇒ 落付费段。
+  - **瞬时错误**（5xx / 网络）与**普通限流**（429）⇒ **跳过 free 段**（原地退避 / 等待后落付费段）⇒ 不误切到弱模型。
+  - **已经在 free 档内**（当前模型就是免费模型）⇒ 瞬时错误**优先在 free 段内**换候选，**不回落付费段**；free 段用完 ⇒ 直接放弃（把原始错误报给你）。
 - 按候选顺序往后跳，**跳过冷却中的模型**（失败的模型冷却 5 分钟，冷却是**进程级**的：provider 挂了就是挂了，所有会话都跳它）。
-- 走到链尾还能**绕回链首**（如果链首的冷却已过、它已恢复）。
-- 一轮用户输入内的换链次数有上限（链长 × 2），超了直接放弃。
+- 走到链尾还能**绕回链首**（如果链首的冷却已过、它已恢复）—— 绕回发生在**段内**。
+- 一轮用户输入内的换链次数有上限（链长 × 2），超了直接放弃；**free 段的切换单独计数**，不吃付费链的这个上限。
 - **降级是会话级粘滞的**：切到哪个模型，本会话后续轮次继续用它，直到你 `/model` 改回或重开会话。
+
+> ⚠ **额度耗尽的文案要认得准**：三种常见写法（`insufficient_quota` / `quota exceeded` / `insufficient credits`）都算硬失败（⇒ 会进 free 段）；而 `rate limit exceeded` 是**速率限流**（⇒ 等一等，不进 free 段）。文案写别的变体（如 `quota exhausted`）可能落到限流类 ⇒ 留在付费模型上继续撞墙。
 
 ### 放弃时是什么样
 
@@ -196,6 +217,18 @@ opencode service restart
 - 想换掉**默认模型** → 改 `opencode.jsonc` 的 `agent.<名>.model`，别在这里写链头（写了也只是去重后仍排在第二位）。
 - 当前各 agent 的默认模型见 `opencode debug agents`（输出里的 `model` 字段）—— **以它为准**，别照抄配置文件某一时点的内容。
 - **删掉这个文件 = 退回内置默认**：内置默认只有 `build` 一个 agent（4 节候选，含 `openstarry`），其余 agent 会静默失去降级能力。
+
+### `free` —— 各 agent 的**免费档**候选（两段链的第一段）
+
+```json
+{ "free": { "<agent 名>": [ { "providerID": "...", "id": "..." }, ... ] } }
+```
+
+- **段序**：有效链 = `[当前模型] + free 段 + 付费段（chains）` ⇒ **硬不可用时先落 free 段**。
+- **无内置默认**：缺省即空 ⇒ 该 agent 没有 free 档 ⇒ 行为与今天一致（`oracle` / `metis` 当前即如此）。
+- **同一个模型不能与 `chains` 重复**：去重**以付费段归属优先** ⇒ 重复项的 `free` 副本被丢弃 ⇒ `free` 段被吃空 ⇒ **配了但没反应**（单测仍全绿）。
+- **不判定「是不是真的免费」**（无价格元数据）⇒ 「免费」由你在配置里声明；仍需实测可用（免费档被下架更频繁）。
+- **catalog 存活守卫覆盖本段**（`scripts/model-catalog-check.ts`）⇒ free 段的死 id 会在核验里报出来（否则解析期硬失败，降级接不住）。
 
 ### `policy` —— 策略参数
 

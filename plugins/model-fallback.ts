@@ -14,12 +14,20 @@
  * 文件格式：
  *   {
  *     "chains":  { "build": [{ "providerID": "minimax-cn", "id": "MiniMax-M3.1-Flash" }] },
+ *     "free":    { "build": [{ "providerID": "opencode", "id": "deepseek-v4.1-flash-free" }] },
  *     "policy":  { "maxSameModelRetries": 2, "maxRateLimitWaits": 2, "cooldownMs": 300000 },
  *     "notify":  "log"
  *   }
  *
  * 链头不单独配：**失败时正在用的那个模型就是链首**（即 agent 的默认模型，或用户
  * 临时 /model 切过去的模型），文件里的 chains 是它后面的后备候选。
+ *
+ * **两段链（ADR D1）**：有效链 = `[当前模型] + free 段 + 付费段（chains）`。
+ *  - `free` 段 = **免费档**候选（无内置默认 ⇒ 缺省即空 ⇒ 该 agent 无 free 档）。
+ *  - 硬不可用（额度耗尽 / 401·403·404 / model-not-found）⇒ **先落 free 段**；
+ *    瞬时错误与普通限流 ⇒ **跳过** free 段（原地退避后落付费段）。
+ *  - ⚠ **去重以付费段归属优先**：同一模型同时出现在两段 ⇒ free 段副本被丢弃
+ *    ⇒ 留在 `chains` 里的同名模型会**吃空** free 段（配了但没反应）⇒ 迁移时必须从 chains 移除。
  *
  * 可见性：切换模型会触发 session.model.selected，TUI 的模型指示器会立即变化；
  * 另有日志可追溯。默认**不**发 synthetic 消息 —— 实测它会被当作新输入再触发一轮
@@ -37,15 +45,16 @@ import path from "node:path"
 
 import { Plugin } from "@opencode/plugin"
 import {
-  DEFAULT_FALLBACKS,
   DEFAULT_POLICY,
-  buildChain,
+  buildChainWithTiers,
   createState,
   formatModel,
   indexOfModel,
+  mergedCandidates,
   parseConfig,
   planRetry,
   resetState,
+  type BuiltChain,
   type FallbackPolicy,
   type FallbackState,
   type ModelRef,
@@ -67,8 +76,8 @@ const SESSION_TTL_MS = 30 * 60_000
  * 并用事件级标记保证同一个 retry 事件只被处理一次。
  */
 const states = new Map<string, FallbackState>()
-/** 每个 session 的降级链（首次失败时按"当时正在用的模型"构链） */
-const chains = new Map<string, ModelRef[]>()
+/** 每个 session 的降级链（首次失败时按"当时正在用的模型"构链；含段标记） */
+const chains = new Map<string, BuiltChain>()
 /** 进程级冷却表：provider 挂了就是挂了，不该每个 session 各记一份 */
 const cooldown = new Map<string, number>()
 /** sessionID -> 最近活跃时间，用于淘汰过期状态 */
@@ -97,7 +106,8 @@ export default Plugin.define({
     const config = parseConfig(loadConfig())
     const policy: FallbackPolicy = { ...DEFAULT_POLICY, ...config.policy }
     const notifyMode: NotifyMode = config.notify
-    const candidates = mergedCandidates(config.chains)
+    // ⚠ 合并逻辑在**内核**（可单测）⇒ 只配了 `free` 段的 agent 也不会被整段跳过
+    const { free, paid } = mergedCandidates(config)
 
     if (!announced) {
       announced = true
@@ -125,8 +135,10 @@ export default Plugin.define({
       }
 
       const agent = String(event?.agent ?? "")
-      const agentCandidates = candidates[agent]
-      if (!agentCandidates || agentCandidates.length === 0) return
+      const freeCandidates = free[agent] ?? []
+      const paidCandidates = paid[agent] ?? []
+      // ⚠ 「该 agent 是否有候选」= **free ∪ paid 任一非空**（只看 chains 会把只配 free 段的 agent 整段跳过）
+      if (freeCandidates.length === 0 && paidCandidates.length === 0) return
 
       const model: ModelRef = {
         providerID: String(event.model?.providerID ?? ""),
@@ -138,14 +150,16 @@ export default Plugin.define({
       if (!model.providerID || !model.id) return
 
       // 链头 = 失败时正在用的模型；用户中途 /model 切过就重新构链
-      let chain = chains.get(event.sessionID)
-      if (!chain || indexOfModel(chain, model) === -1) {
-        chain = buildChain(model, agentCandidates)
-        chains.set(event.sessionID, chain)
+      let built = chains.get(event.sessionID)
+      if (!built || indexOfModel(built.chain, model) === -1) {
+        // ⚠ 段模型（ADR D1）：链 = [当前模型] + free 段 + 付费段，段标记随链返回
+        built = buildChainWithTiers(model, freeCandidates, paidCandidates)
+        chains.set(event.sessionID, built)
         // 换了一条链 → 旧的推进下标不再成立，重置推进状态（冷却表保留）
         const existing = states.get(event.sessionID)
         states.set(event.sessionID, existing ? resetState(existing) : createState(cooldown))
       }
+      const chain = built.chain
       if (chain.length < 2) return
 
       const current = stateFor(event.sessionID)
@@ -153,6 +167,8 @@ export default Plugin.define({
       const plan = planRetry({
         state: current,
         chain,
+        tiers: built.tiers,
+        freeKeys: built.freeKeys,
         model,
         error,
         now: Date.now(),
@@ -188,7 +204,8 @@ export default Plugin.define({
       }
 
       states.set(event.sessionID, plan.state)
-      log(`${agent}: ${formatModel(from)} -> ${formatModel(to)}; ${describeError(error)}`)
+      const tier = built.tiers[chain.indexOf(to)] === "free" ? "free" : "paid"
+      log(`${agent}: ${formatModel(from)} -> ${formatModel(to)} [${tier}]; ${describeError(error)}`)
       if (notifyMode === "synthetic") {
         await sendNotice(
           ctx,
@@ -237,18 +254,6 @@ function loadConfig(): unknown {
     }
     return undefined
   }
-}
-
-/** 配置文件里的候选覆盖内置默认；未覆盖的 agent 用内置默认。 */
-function mergedCandidates(configured: Record<string, ModelRef[]>): Record<string, ModelRef[]> {
-  const merged: Record<string, ModelRef[]> = {}
-  for (const [agent, list] of Object.entries(DEFAULT_FALLBACKS)) {
-    merged[agent] = list.map((model) => ({ ...model }))
-  }
-  for (const [agent, list] of Object.entries(configured)) {
-    merged[agent] = list.map((model) => ({ ...model }))
-  }
-  return merged
 }
 
 function describeError(error: RetryError): string {

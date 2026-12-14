@@ -57,7 +57,15 @@ export interface FallbackState {
   index: number
   sameModelRetries: number
   rateLimitWaits: number
+  /**
+   * **付费段**的换链次数（换链预算 `chain.length * 2` 只数它）。
+   *
+   * ⚠ ADR D3：free 段的切换**独立计数**（`freeSwitches`）⇒ 免费档的抖动不会提前
+   *   掐断付费链的推进（否则 free 段耗尽 ⇒ 付费链也走不动 ⇒ 会话直接死）。
+   */
   switches: number
+  /** **free 段**的换链次数（不占付费链的换链预算） */
+  freeSwitches: number
   /** modelKey -> 冷却截止 epoch ms */
   cooldownUntil: Map<string, number>
 }
@@ -91,6 +99,14 @@ export type NotifyMode = "log" | "synthetic"
 export interface FallbackConfig {
   /** 每个 agent 的后备候选（链头由 agent 自身配置决定） */
   chains: Record<string, ModelRef[]>
+  /**
+   * 每个 agent 的**免费档**候选（ADR D1 的 `free` 段）。
+   *
+   * ⚠ **必须显式解析**：`parseConfig` 只认已知键 ⇒ **未知键静默忽略** ⇒ 漏解析 ⇒
+   *   配置里的 `free` 段**静默不生效**（功能看起来「配了但没反应」）。
+   * ⚠ **无内置默认**（与 `chains` 不同）⇒ 缺省即空 ⇒ 该 agent 没有 free 档 ⇒ 行为与今天一致。
+   */
+  free: Record<string, ModelRef[]>
   policy: Partial<FallbackPolicy>
   notify: NotifyMode
 }
@@ -112,9 +128,61 @@ export function buildChain(head: ModelRef | undefined, candidates: readonly Mode
   return out
 }
 
+/** 链上某一候选所属的段（ADR D1 的两段模型）。 */
+export type ChainTier = "free" | "paid"
+
+/** 组链结果：链 + 段标记 + free 候选集合（`design.md` §1 的段模型）。 */
+export interface BuiltChain {
+  /** 有效链（去重后，顺序 = `[当前模型] + free 段 + 付费段`） */
+  chain: ModelRef[]
+  /** 与 `chain` 等长的段标记（索引对齐） */
+  tiers: ChainTier[]
+  /** free 段的成员 key 集合（= 去重后的 free 段）⇒ 判「当前模型是否在 free 档」 */
+  freeKeys: Set<string>
+}
+
+/**
+ * 组链 + 段标记（ADR D1 / D2 的数据基础）。
+ *
+ * **去重方向 = 付费段归属优先**：同一模型同时出现在 `free` 与 `paid` 时，**丢弃 free 段的副本**
+ * ⇒ 该模型留在付费段位置 ⇒ 付费段扫描得到它、free 段不被它吃空。
+ * ⚠ **这条是「功能静默为零」的主要来源**：若不按此方向去重，`chains` 里的同名模型会先占位
+ *   ⇒ free 段被整段吃空 ⇒ 配了 free 段却毫无效果（而 fixture 单测全绿）。见 `design.md` §5。
+ *
+ * **链首的 tier** 由「链首是否属于 free 段」决定（`freeKeys`）⇒ 当前模型本身是免费模型时，
+ * 位置规则（已在 free 段内 ⇒ 不回落付费段）据此生效。
+ */
+export function buildChainWithTiers(
+  head: ModelRef | undefined,
+  free: readonly ModelRef[],
+  paid: readonly ModelRef[],
+): BuiltChain {
+  const paidKeys = new Set(paid.map(modelKey))
+  // free 段里与付费段重复的成员被丢弃（付费段归属优先）
+  const freeOnly = free.filter((model) => !paidKeys.has(modelKey(model)))
+  const freeKeys = new Set(freeOnly.map(modelKey))
+
+  const chain: ModelRef[] = []
+  const tiers: ChainTier[] = []
+  const seen = new Set<string>()
+  const push = (model: ModelRef | undefined, tier: ChainTier): void => {
+    if (!model || !model.providerID || !model.id) return
+    const key = modelKey(model)
+    if (seen.has(key)) return
+    seen.add(key)
+    chain.push({ ...model })
+    tiers.push(tier)
+  }
+
+  if (head) push(head, freeKeys.has(modelKey(head)) ? "free" : "paid")
+  for (const model of freeOnly) push(model, "free")
+  for (const model of paid) push(model, "paid")
+  return { chain, tiers, freeKeys }
+}
+
 /** 解析用户配置文件；任何非法项一律忽略，不让坏配置炸掉插件加载。 */
 export function parseConfig(raw: unknown): FallbackConfig {
-  const result: FallbackConfig = { chains: {}, policy: {}, notify: "log" }
+  const result: FallbackConfig = { chains: {}, free: {}, policy: {}, notify: "log" }
   if (!raw || typeof raw !== "object") return result
   const source = raw as Record<string, unknown>
 
@@ -138,9 +206,11 @@ export function parseConfig(raw: unknown): FallbackConfig {
     }
   }
 
-  const chains = source.chains
-  if (chains && typeof chains === "object") {
-    for (const [agent, list] of Object.entries(chains as Record<string, unknown>)) {
+  /** 逐 agent 收集候选（过滤非法项；空数组不落键 ⇒ 「该 agent 未配置」可判） */
+  const collect = (raw: unknown): Record<string, ModelRef[]> => {
+    const out: Record<string, ModelRef[]> = {}
+    if (!raw || typeof raw !== "object") return out
+    for (const [agent, list] of Object.entries(raw as Record<string, unknown>)) {
       if (!Array.isArray(list)) continue
       const models = list.filter(
         (item): item is ModelRef =>
@@ -149,15 +219,50 @@ export function parseConfig(raw: unknown): FallbackConfig {
           typeof (item as ModelRef).providerID === "string" &&
           typeof (item as ModelRef).id === "string",
       )
-      if (models.length > 0) result.chains[agent] = models.map((model) => ({ ...model }))
+      if (models.length > 0) out[agent] = models.map((model) => ({ ...model }))
     }
+    return out
   }
+
+  result.chains = collect(source.chains)
+  // ⚠ `free` 段与 `chains` 同构，但**无内置默认**（缺省即空 ⇒ 该 agent 无 free 档）
+  result.free = collect(source.free)
 
   return result
 }
 
 export function modelKey(model: ModelRef): string {
   return `${model.providerID}/${model.id}`
+}
+
+/** 两段候选合并的结果（ADR D1）。 */
+export interface MergedCandidates {
+  /** 每个 agent 的**免费档**候选（只来自配置；**无内置默认** ⇒ 缺省即空） */
+  free: Record<string, ModelRef[]>
+  /** 每个 agent 的**付费**候选（配置覆盖内置默认） */
+  paid: Record<string, ModelRef[]>
+}
+
+/**
+ * 两段候选合并（ADR D1）：`free` 段（免费档）与 `paid` 段（既有付费链）。
+ *
+ * ⚠ **落在内核而不是插件**：插件里的合并函数是**模块私有**的 ⇒ 宿主层「该 agent 是否有候选」
+ *   的判定**无法被单测覆盖** ⇒ 只配了 `free` 的 agent 曾被整段跳过（early return）而**无任何红灯**。
+ *   移到内核才可机判（ADR D13：free 段对所有 agent 生效）。
+ */
+export function mergedCandidates(config: FallbackConfig): MergedCandidates {
+  const free: Record<string, ModelRef[]> = {}
+  for (const [agent, list] of Object.entries(config.free)) {
+    free[agent] = list.map((model) => ({ ...model }))
+  }
+  const paid: Record<string, ModelRef[]> = {}
+  for (const [agent, list] of Object.entries(DEFAULT_FALLBACKS)) {
+    paid[agent] = list.map((model) => ({ ...model }))
+  }
+  for (const [agent, list] of Object.entries(config.chains)) {
+    paid[agent] = list.map((model) => ({ ...model }))
+  }
+  return { free, paid }
 }
 
 export function formatModel(model: ModelRef): string {
@@ -169,7 +274,7 @@ export function formatModel(model: ModelRef): string {
  * 对所有会话都是挂了，冷却表应当是进程级的，不该每个 session 各一份。
  */
 export function createState(cooldownUntil: Map<string, number> = new Map()): FallbackState {
-  return { index: -1, sameModelRetries: 0, rateLimitWaits: 0, switches: 0, cooldownUntil }
+  return { index: -1, sameModelRetries: 0, rateLimitWaits: 0, switches: 0, freeSwitches: 0, cooldownUntil }
 }
 
 /** 新用户轮开始时重置推进状态，但保留冷却表（避免立刻再撞刚失败的模型）。 */
@@ -179,6 +284,7 @@ export function resetState(state: FallbackState): FallbackState {
     sameModelRetries: 0,
     rateLimitWaits: 0,
     switches: 0,
+    freeSwitches: 0,
     cooldownUntil: state.cooldownUntil,
   }
 }
@@ -193,11 +299,17 @@ const CONTEXT_LIMIT_PATTERN =
   /(context[ _-]?(length|window|limit)|maximum context|context_length_exceeded|too many tokens|token[ _-]?limit|input[ _-]?too[ _-]?long|prompt[ _-]?too[ _-]?long|max_tokens|request too large)/i
 /**
  * 订阅 / 额度耗尽型硬失败：换模型才有意义（原地等也等不来）。
- * quota 系词条的归属以本条为准 —— 下面 RATE_LIMIT_PATTERN 只认 `quota exceeded`，
- * 两边不要互相添加对方的词根。
+ *
+ * ⚠ **额度系词条一律归本条**（`quota exceeded` / `insufficient[ _-]?(quota|balance|credit)`）
+ *   —— `RATE_LIMIT_PATTERN` **不**收额度词条。
+ *   理由（ADR D2 载荷表）：额度耗尽是「付费墙」⇒ 必须进 **free 段**；而速率限流是「等一会儿就好」
+ *   ⇒ 应当原地退避重试。若两者混在同一类，要么额度耗尽永远进不了 free 段（继续烧付费额度），
+ *   要么速率限流被误升级成硬失败（跳过退避、直接换链）。
+ *   ⚠ 2026-12-14 改：原 `RATE_LIMIT_PATTERN` 认 `quota exceeded`、`insufficient` 只认空格形态
+ *   ⇒ 三种常见写法落两个类（实测 `insufficient_quota` / `quota exceeded` 均落 `rate-limited`）。
  */
 const SUBSCRIPTION_PATTERN =
-  /(subscription (quota|not (configured|active|enabled)|expired)|insufficient (quota|balance|credit)|not configured subscription|订阅额度|未配置订阅|额度不足)/i
+  /(subscription (quota|not (configured|active|enabled)|expired)|quota exceeded|insufficient[ _-]?(quota|balance|credit)|not configured subscription|订阅额度|未配置订阅|额度不足)/i
 /** 明确的模型级信号：只在文案直接点名"模型"时才命中，泛化的 forbidden/unauthorized 不算。 */
 const MODEL_UNAVAILABLE_PATTERN =
   /(model[ _-]?(not[ _-]?(found|available|supported|enabled|exist)|does not exist|unavailable)|no such model|unknown[ _-]?model|invalid[ _-]?model|unsupported[ _-]?model|model_not_found|model[ _-]?disabled)/i
@@ -214,7 +326,12 @@ const MODEL_UNAVAILABLE_PATTERN =
  */
 const VARIANT_UNAVAILABLE_PATTERN =
   /(variant[ _-]?(not[ _-]?(found|available|supported|enabled|exist)|does not exist|unavailable)|no such variant|unknown[ _-]?variant|invalid[ _-]?variant|unsupported[ _-]?variant)/i
-const RATE_LIMIT_PATTERN = /(rate[ _-]?limit|too many requests|quota exceeded|并发.{0,4}限|限流)/i
+/**
+ * 速率限流：等一会儿就好 ⇒ 原地退避重试（`maxRateLimitWaits`）后才换链。
+ * ⚠ **不收额度词条**（`quota exceeded` / `insufficient quota` 等归 `SUBSCRIPTION_PATTERN`）——
+ *   否则「付费墙」会被当成「等一下就好」⇒ 永远进不了 free 段。
+ */
+const RATE_LIMIT_PATTERN = /(rate[ _-]?limit|too many requests|并发.{0,4}限|限流)/i
 const TRANSIENT_PATTERN =
   /(network|timeout|timed out|econn|socket|fetch failed|connection (reset|refused)|overloaded|service unavailable|internal server|bad gateway|gateway timeout)/i
 
@@ -265,24 +382,52 @@ function currentIndex(state: FallbackState, chain: readonly ModelRef[], model: M
 }
 
 /**
- * 从 fromIndex 之后找第一个未冷却的候选；走到链尾后绕回链首（跳过当前模型与冷却中的模型）。
- * 绕回是必要的：链尾模型失败时，链首可能已恢复（冷却到期）。
+ * 段扫描结果（ADR D2 的两态 + 三态）：
+ * - `hit`：**首选段**内命中的下标；
+ * - `otherHit`：首选段内没有可用候选，但**另一段**还有 ⇒ 「段耗尽」（可回落）；
+ * - 两者皆无 ⇒ 「全链耗尽」⇒ give-up。
  */
-function nextAvailableIndex(
+interface SegmentScan {
+  hit?: number
+  otherHit?: number
+}
+
+/**
+ * 段感知候选扫描（ADR D2）。
+ *
+ * - **只在首选段内**选下一个未冷却候选；走到段尾后**在段内绕回**（跳过当前模型与冷却中的候选）；
+ * - 首选段内没有 ⇒ 再看**另一段**（`otherHit`）⇒ 调用方据此区分「段耗尽」与「全链耗尽」。
+ *
+ * ⚠ **段内绕回保留了既有「绕回链首」的语义**：链首的段归属由 `freeKeys` 判定 ⇒ 典型形态
+ *   （当前模型是付费模型）下链首属付费段 ⇒ 付费段绕回会经过它。
+ * ⚠ **无段信息时（`tiers` 缺省）全部按 `paid` 处理** ⇒ 行为与今天一致（向后兼容）。
+ */
+function scanSegments(
   state: FallbackState,
   chain: readonly ModelRef[],
   fromIndex: number,
   now: number,
-): number | undefined {
-  const start = fromIndex < 0 ? -1 : fromIndex
-  for (let step = 1; step <= chain.length; step++) {
-    const i = (start + step + chain.length) % chain.length
-    if (i === fromIndex) continue
-    const key = modelKey(chain[i])
-    const until = state.cooldownUntil.get(key) ?? 0
-    if (until <= now) return i
+  tiers: readonly ChainTier[] | undefined,
+  prefer: ChainTier,
+): SegmentScan {
+  const tierAt = (i: number): ChainTier => (tiers && tiers[i] === "free" ? "free" : "paid")
+  const scan = (want: ChainTier): number | undefined => {
+    const start = fromIndex < 0 ? -1 : fromIndex
+    for (let step = 1; step <= chain.length; step++) {
+      const i = (start + step + chain.length) % chain.length
+      if (i === fromIndex) continue
+      if (tierAt(i) !== want) continue
+      const key = modelKey(chain[i])
+      const until = state.cooldownUntil.get(key) ?? 0
+      if (until <= now) return i
+    }
+    return undefined
   }
-  return undefined
+  const hit = scan(prefer)
+  if (hit !== undefined) return { hit }
+  const other: ChainTier = prefer === "free" ? "paid" : "free"
+  const otherHit = scan(other)
+  return otherHit !== undefined ? { otherHit } : {}
 }
 
 export interface RetryInput {
@@ -292,6 +437,18 @@ export interface RetryInput {
   error: RetryError
   now: number
   policy?: FallbackPolicy
+  /**
+   * 链的**段标记**（与 `chain` 等长；ADR D1）。
+   *
+   * ⚠ **缺省 = 无段信息** ⇒ 全部候选按 `paid` 处理 ⇒ 行为与今天一致（向后兼容）。
+   */
+  tiers?: readonly ChainTier[]
+  /**
+   * free 段的成员 key 集合 ⇒ 判「当前模型是否在 free 档」（ADR D2 的位置规则）。
+   *
+   * ⚠ **缺省 = 当前模型不在 free 档** ⇒ 瞬时错误按「跳过 free 段」处理。
+   */
+  freeKeys?: ReadonlySet<string>
 }
 
 export interface RetryPlan {
@@ -327,7 +484,7 @@ export function planRetry(input: RetryInput): RetryPlan {
         return { action: { kind: "retry", delay }, state, cooldown: new Map() }
       }
     }
-    return switchPlan(state, chain, index, input, policy)
+    return switchPlan(state, chain, index, input, policy, cls)
   }
 
   if (cls === "transient") {
@@ -339,19 +496,31 @@ export function planRetry(input: RetryInput): RetryPlan {
         cooldown: new Map(),
       }
     }
-    return switchPlan(state, chain, index, input, policy)
+    return switchPlan(state, chain, index, input, policy, cls)
   }
 
   // model-unavailable：不原地重试，直接换链
-  return switchPlan(state, chain, index, input, policy)
+  return switchPlan(state, chain, index, input, policy, cls)
 }
 
+/**
+ * 换链决策（段选择 + 两态处理；ADR D2 / D3）。
+ *
+ * **选段规则**（见 `design.md` §2）：
+ *
+ * | 错误类 | 当前模型 ∈ freeKeys | 首选段 | 段耗尽时 |
+ * |---|---|---|---|
+ * | `model-unavailable`（硬不可用） | 任意 | **free** | **落另一段**（付费段） |
+ * | `transient` / `rate-limited` | 是（已在 free 档） | free | **give-up**（不回落付费段） |
+ * | `transient` / `rate-limited` | 否 | **paid** | **give-up**（跳过 free 段） |
+ */
 function switchPlan(
   state: FallbackState,
   chain: readonly ModelRef[],
   index: number,
   input: RetryInput,
   policy: FallbackPolicy,
+  cls: ErrorClass,
 ): RetryPlan {
   const from = input.model
   // 冷却条目不在这里落盘：交给调用方写进进程级冷却表，保持本函数纯
@@ -359,7 +528,7 @@ function switchPlan(
     [modelKey(from), input.now + policy.cooldownMs],
   ])
 
-  // 防止状态漂移导致无限换链
+  // 防止状态漂移导致无限换链（预算只数**付费段**的切换 ⇒ free 段不挤占它）
   if (state.switches >= chain.length * 2) {
     return {
       action: { kind: "give-up", from, reason: "switch budget exhausted" },
@@ -368,20 +537,38 @@ function switchPlan(
     }
   }
 
-  const next = nextAvailableIndex(state, chain, index, input.now)
-  if (next === undefined) {
+  const inFree = !!input.freeKeys && input.freeKeys.has(modelKey(from))
+  const prefer: ChainTier = cls === "model-unavailable" || inFree ? "free" : "paid"
+  // 硬不可用才允许「首选段耗尽 ⇒ 落另一段」；位置规则（已在 free 档）**不回落**付费段
+  const allowOtherSegment = cls === "model-unavailable"
+
+  const scan = scanSegments(state, chain, index, input.now, input.tiers, prefer)
+  let target = scan.hit
+  if (target === undefined && scan.otherHit !== undefined && allowOtherSegment) {
+    target = scan.otherHit
+  }
+  if (target === undefined) {
+    const reason =
+      scan.otherHit !== undefined
+        ? `${prefer === "free" ? "free" : "付费"} 段耗尽（不回落另一段）`
+        : "no available fallback model"
     return {
-      action: { kind: "give-up", from, reason: "no available fallback model" },
+      action: { kind: "give-up", from, reason },
       state,
       cooldown,
     }
   }
 
-  state.index = next
-  state.switches += 1
+  state.index = target
+  // ⚠ ADR D3：free 段的切换**独立计数** ⇒ 不吃付费链的换链预算
+  if (input.tiers && input.tiers[target] === "free") {
+    state.freeSwitches += 1
+  } else {
+    state.switches += 1
+  }
   state.sameModelRetries = 0
   state.rateLimitWaits = 0
-  return { action: { kind: "switch", from, to: chain[next], delay: 0 }, state, cooldown }
+  return { action: { kind: "switch", from, to: chain[target], delay: 0 }, state, cooldown }
 }
 
 function cloneState(state: FallbackState): FallbackState {
@@ -390,6 +577,7 @@ function cloneState(state: FallbackState): FallbackState {
     sameModelRetries: state.sameModelRetries,
     rateLimitWaits: state.rateLimitWaits,
     switches: state.switches,
+    freeSwitches: state.freeSwitches,
     // 冷却表按引用共享：决策是纯函数，但冷却语义是进程级的
     cooldownUntil: state.cooldownUntil,
   }

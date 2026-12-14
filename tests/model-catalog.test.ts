@@ -82,7 +82,8 @@ function repoRefs() {
   const fallbackPath = path.join(ROOT, "model-fallback.json")
   if (existsSync(fallbackPath)) {
     const fallbackConf = JSON.parse(readFileSync(fallbackPath, "utf8"))
-    chain.push(...collectChainRefs(fallbackConf.chains ?? {}))
+    // ⚠ 两段都要收（与脚本同口径）⇒ 否则测试算出的引用集与脚本算的不一致 ⇒ 摘要断言假红
+    chain.push(...collectChainRefs(fallbackConf.chains ?? {}, fallbackConf.free ?? {}))
   }
   const corePath = path.join(ROOT, "lib", "model-fallback-core.ts")
   if (existsSync(corePath)) {
@@ -365,6 +366,24 @@ describe("§3 已核验清单判据：仓内配置的每个模型 id 都得在�
       const missing = findUnverified(refs, list!)
       expect(missing.map((m) => `${m.providerID}/${m.id}`), `${name} 里有未核验的 id`).toEqual([])
     }
+  })
+
+  test("free 段（免费档）也被收集 ⇒ 守卫覆盖它（ADR D1：两段都是会被实际调用的候选）", () => {
+    const { chain } = repoRefs()
+    const freeRefs = chain.filter((r) => r.source.startsWith("free."))
+    expect(freeRefs.length, "free 段未被收集 ⇒ free 段死 id 不被核验 ⇒ 解析期硬失败（降级接不住）").toBeGreaterThan(0)
+    const missing = findUnverified(freeRefs, list!)
+    expect(missing.map((m) => `${m.source}: ${m.providerID}/${m.id}`), "free 段里有未核验的 id").toEqual([])
+  })
+
+  test("判别力（free 段）：清单缺一条 free id ⇒ 判据**必须**报出那一条", () => {
+    const { chain } = repoRefs()
+    const target = chain.find((r) => r.source.startsWith("free."))
+    expect(target, "free 段未被收集 ⇒ 无从做判别力验证").toBeDefined()
+    const key = `${target!.providerID}/${target!.id}`
+    const shrunk: VerifiedList = { ...list!, verified: list!.verified.filter((m) => m !== key) }
+    const missing = findUnverified([target!], shrunk)
+    expect(missing.map((m) => `${m.providerID}/${m.id}`), "删掉一条 free id 后判据没报出来 ⇒ 守卫对 free 段无判别力").toEqual([key])
   })
 
   test("判别力：清单缺一条 ⇒ 判据**必须**报出那一条（不是静默放过）", () => {

@@ -150,17 +150,27 @@ function normVariant(raw: unknown): string | null {
  * ⚠ **链候选的 `variant` 字段要收**（`lib/model-fallback-core.ts` 的 `ModelRef.variant`
  *   会被插件原样透传给宿主 ⇒ 链里 pin 了本地未声明的变体 = 同样解析期硬失败）。
  */
-export function collectChainRefs(chains: Record<string, unknown>): ModelRef[] {
+export function collectChainRefs(
+  chains: Record<string, unknown>,
+  free?: Record<string, unknown>,
+): ModelRef[] {
   const out: ModelRef[] = []
-  for (const [agent, raw] of Object.entries(chains ?? {})) {
-    if (!Array.isArray(raw)) continue
-    for (const item of raw) {
-      const m = item as { providerID?: unknown; id?: unknown; variant?: unknown }
-      if (typeof m?.providerID !== "string" || typeof m?.id !== "string") continue
-      if (!m.providerID || !m.id) continue
-      out.push({ providerID: m.providerID, id: m.id, variant: normVariant(m.variant), source: `chains.${agent}` })
+  // ⚠ **两段都要收**（ADR D1）：`free` 段（免费档）与 `chains`（付费段）都是**会被实际调用**的候选
+  //   ⇒ 只收 chains ⇒ free 段的死 id **不被核验** ⇒ 解析期硬失败（`ModelUnavailableError`
+  //   早于 retry 钩子 ⇒ 降级接不住）⇒ 整条 agent 链路哑火。
+  const push = (raw: Record<string, unknown> | undefined, prefix: string): void => {
+    for (const [agent, list] of Object.entries(raw ?? {})) {
+      if (!Array.isArray(list)) continue
+      for (const item of list) {
+        const m = item as { providerID?: unknown; id?: unknown; variant?: unknown }
+        if (typeof m?.providerID !== "string" || typeof m?.id !== "string") continue
+        if (!m.providerID || !m.id) continue
+        out.push({ providerID: m.providerID, id: m.id, variant: normVariant(m.variant), source: `${prefix}.${agent}` })
+      }
     }
   }
+  push(chains, "chains")
+  push(free, "free")
   return out
 }
 
@@ -625,8 +635,16 @@ export function loadRefs(): {
   const chainRefs: ModelRef[] = []
   if (existsSync(paths.fallback)) {
     try {
-      const fallback = JSON.parse(readFileSync(paths.fallback, "utf8")) as { chains?: Record<string, unknown> }
-      chainRefs.push(...collectChainRefs((fallback.chains ?? {}) as Record<string, unknown>))
+      const fallback = JSON.parse(readFileSync(paths.fallback, "utf8")) as {
+        chains?: Record<string, unknown>
+        free?: Record<string, unknown>
+      }
+      chainRefs.push(
+        ...collectChainRefs(
+          (fallback.chains ?? {}) as Record<string, unknown>,
+          (fallback.free ?? {}) as Record<string, unknown>,
+        ),
+      )
     } catch (e) {
       return {
         refs: [],

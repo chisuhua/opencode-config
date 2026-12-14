@@ -5,15 +5,17 @@
 
 ## 阶段 0：解除提交门基线红
 
-- [ ] T1 回滚登记：`registry.json` 增条目（`proving`）+ 既有条目退 `proving`；`model-fallback.json` 增 `adr_related` + **删 `last_drill`** ⇒ `bun test tests/rollback-registry.test.ts` 绿（基线红 → 绿）
-- [ ] T2 提交规划批次（ADR + 规格 + 审稿报告 + 两份 improvement + 两份 proposal + 登记改动）⇒ 提交门两条命令全绿
+- [x] T1 回滚登记：`registry.json` 增条目（`proving`）+ 既有条目退 `proving`；`model-fallback.json` 增 `adr_related` + **删 `last_drill`** ⇒ `bun test tests/rollback-registry.test.ts` 绿（基线红 → 绿）
+- [x] T2 提交规划批次（ADR + 规格 + 审稿报告 + 两份 improvement + 两份 proposal + 登记改动）⇒ 提交门两条命令全绿（commit `ad07514`；全量 1709 pass / 1 skip / 0 fail）
 
 ## 阶段 1：内核（纯逻辑）
 
-- [ ] T3 分类器修正：额度三写法同档 + `rate limit exceeded` 仍 `rate-limited`（红 → 绿）+ `:196-197` 注释改写
-- [ ] T4 `parseConfig` 解析 `free` 段 + `FallbackConfig.free`
-- [ ] T5 候选合并移入内核（`mergedCandidates` ⇒ free/paid 分列）+ 插件 early return 改 `chains ∪ free`
-- [ ] T6 `buildChainWithTiers`：段标记 + 付费归属优先去重 + `freeKeys`
+> ⚠ **实施顺序合并说明**：T4（候选合并）与 T5（组链段标记）的**内核部分**已连续完成；**插件接线（T9）延到内核全部就绪后一次做完** ⇒ 避免出现「free 段已解析但还没进链」的半截实现态（那正是 ADR D13 点名的「配了但没反应」静默失效形态）。
+
+- [x] T3 分类器修正：额度三写法同档 + `rate limit exceeded` 仍 `rate-limited`（红 → 绿）+ `:196-197` 注释改写
+- [x] T4 `parseConfig` 解析 `free` 段 + `FallbackConfig.free`
+- [x] T5 候选合并移入内核（`mergedCandidates` ⇒ free/paid 分列）
+- [x] T6 `buildChainWithTiers`：段标记 + 付费归属优先去重 + `freeKeys`
 - [ ] T7 选段（按错误类 × 当前位置）+ 两态返回（段耗尽 ≠ 全链耗尽）
 - [ ] T8 free 段独立计数（不吃付费链预算）
 

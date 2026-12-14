@@ -5,15 +5,18 @@
  *
  * 运行：bun test tests/
  */
+import { readFileSync } from "node:fs"
 import { describe, expect, test } from "bun:test"
 
 import {
   DEFAULT_FALLBACKS,
   DEFAULT_POLICY,
   buildChain,
+  buildChainWithTiers,
   classifyError,
   createState,
   formatModel,
+  mergedCandidates,
   modelKey,
   parseConfig,
   planRetry,
@@ -61,6 +64,16 @@ describe("classifyError", () => {
   test("429 与 rate limit 文案是 rate-limited", () => {
     expect(classifyError(err({ status: 429 }))).toBe("rate-limited")
     expect(classifyError(err({ message: "rate limit exceeded" }))).toBe("rate-limited")
+  })
+
+  test("额度耗尽的三种写法落同一类（model-unavailable）—— ADR D2 载荷表", () => {
+    // ⚠ 现状：`quota exceeded` 被 RATE_LIMIT_PATTERN 截走、`insufficient_quota`（下划线）
+    //   两条 pattern 都不命中 ⇒ 三种写法落两个类 ⇒ 额度耗尽被误判成「可退避的限流」⇒ 永远进不了 free 段。
+    for (const message of ["insufficient_quota", "quota exceeded", "insufficient credits"]) {
+      expect(classifyError(err({ status: 429, message }))).toBe("model-unavailable")
+    }
+    // ⚠ 对照：真正的速率限流**不得**被额度词条带走（否则会跳过退避重试、直接换链）
+    expect(classifyError(err({ status: 429, message: "rate limit exceeded" }))).toBe("rate-limited")
   })
 
   test("文案里的模型级错误优先于 400", () => {
@@ -344,5 +357,226 @@ describe("parseConfig", () => {
   test("非对象输入返回默认", () => {
     expect(parseConfig(undefined).chains).toEqual({})
     expect(parseConfig("x").notify).toBe("log")
+  })
+})
+
+describe("parseConfig — free 段（ADR D1）", () => {
+  test("解析 free 段（未知键静默忽略 ⇒ 不显式解析则 free 段静默不生效）", () => {
+    const cfg = parseConfig({ free: { build: [{ providerID: "opencode", id: "x-free" }] } })
+    expect(cfg.free.build?.[0]?.id).toBe("x-free")
+  })
+
+  test("free 段的非法项被过滤（与 chains 同构）", () => {
+    const cfg = parseConfig({
+      free: { build: [{ providerID: "opencode", id: "ok-free" }, { id: "no-provider" }, "junk"], other: "not-a-list" },
+    })
+    expect(cfg.free.build?.map((m) => m.id)).toEqual(["ok-free"])
+    expect(cfg.free.other).toBeUndefined()
+  })
+
+  test("free 段缺省即空（无内置默认 ⇒ 该 agent 无 free 档）", () => {
+    expect(parseConfig({ chains: { build: [{ providerID: "p", id: "m" }] } }).free).toEqual({})
+  })
+})
+
+describe("mergedCandidates — 两段候选合并（ADR D1 / D13）", () => {
+  test("free/paid 分列；配置覆盖内置默认；free 无内置默认", () => {
+    const merged = mergedCandidates(parseConfig({ chains: { build: [{ providerID: "p", id: "paid-1" }] } }))
+    // 配置里的 chains 覆盖内置默认（内置只有 build 的 4 个候选）
+    expect(merged.paid.build?.map((m) => m.id)).toEqual(["paid-1"])
+    expect(merged.free.build).toBeUndefined()
+  })
+
+  test("free 段原样保留（配置里的免费模型）", () => {
+    const merged = mergedCandidates(parseConfig({ free: { build: [{ providerID: "opencode", id: "x-free" }] } }))
+    expect(merged.free.build?.[0]?.id).toBe("x-free")
+  })
+
+  test("未配置该 agent 时两段都没有它（⇒ 插件按 chains ∪ free 判空 ⇒ 只配 free 的 agent 也有候选）", () => {
+    const merged = mergedCandidates(parseConfig({}))
+    expect(merged.paid.explore).toBeUndefined()
+    expect(merged.free.explore).toBeUndefined()
+  })
+})
+
+describe("真实配置（model-fallback.json）—— free 段迁移不变量（AC11 / AC12）", () => {
+  const realConfig = () =>
+    parseConfig(JSON.parse(readFileSync(new URL("../model-fallback.json", import.meta.url), "utf8")))
+
+  test("每个已配 free[agent] 的 agent：free 段非空，且首个 free 候选不在 chains[agent] 中（dedup 未削）", () => {
+    const merged = mergedCandidates(realConfig())
+    expect(Object.keys(merged.free).length).toBeGreaterThan(0)
+    for (const [agent, list] of Object.entries(merged.free)) {
+      expect(list.length, `${agent} 的 free 段为空`).toBeGreaterThan(0)
+      const paidKeys = new Set((merged.paid[agent] ?? []).map(modelKey))
+      expect(paidKeys.has(modelKey(list[0])), `${agent} 的首个 free 候选仍在付费段 ⇒ 会被 dedup 吃掉`).toBe(false)
+    }
+  })
+
+  test("负例①：free 段缺省 ⇒ 该 agent 的链与今天逐字相等（无 free 档）", () => {
+    const cfg = realConfig()
+    const merged = mergedCandidates(parseConfig({ chains: cfg.chains }))
+    const head = { providerID: "p", id: "head" }
+    const built = buildChainWithTiers(head, [], merged.paid.explore ?? [])
+    expect(built.chain).toEqual(buildChain(head, merged.paid.explore ?? []))
+    expect(built.tiers.every((t) => t === "paid")).toBe(true)
+  })
+
+  test("负例②：某 free 候选同时留在 chains ⇒ free 段被 dedup 削短（迁移漏做的形态）", () => {
+    const cfg = realConfig()
+    const agent = "explore"
+    const first = cfg.free[agent][0]
+    const polluted = parseConfig({
+      chains: { ...cfg.chains, [agent]: [...cfg.chains[agent], first] },
+      free: cfg.free,
+    })
+    const merged = mergedCandidates(polluted)
+    const built = buildChainWithTiers(
+      { providerID: "p", id: "head" },
+      merged.free[agent],
+      merged.paid[agent],
+    )
+    // 该模型同时在付费段 ⇒ free 段的副本被丢弃 ⇒ free 段少一个
+    expect(built.tiers.filter((t) => t === "free").length).toBe(merged.free[agent].length - 1)
+  })
+})
+
+describe("planRetry — 选段与两态（ADR D2 / D3）", () => {
+  const FREE = [
+    { providerID: "opencode", id: "free-1" },
+    { providerID: "opencode", id: "free-2" },
+  ]
+  const PAID = [
+    { providerID: "p", id: "paid-1" },
+    { providerID: "p", id: "paid-2" },
+  ]
+  const HEAD = { providerID: "p", id: "head" }
+  const QUOTA = err({ status: 429, message: "insufficient_quota" })
+  const TRANSIENT = err({ status: 503 })
+
+  const planSeg = (
+    state: FallbackState,
+    model: ModelRef,
+    error: RetryError,
+    built = buildChainWithTiers(HEAD, FREE, PAID),
+    now = 1_000_000,
+  ) =>
+    planRetry({
+      state,
+      chain: built.chain,
+      tiers: built.tiers,
+      freeKeys: built.freeKeys,
+      model,
+      error,
+      now,
+      policy: POLICY,
+    })
+
+  test("硬不可用 ⇒ 先落 free 段（额度耗尽的第一落点）", () => {
+    const result = planSeg(createState(), HEAD, QUOTA)
+    expect(result.action.kind).toBe("switch")
+    if (result.action.kind !== "switch") throw new Error("unreachable")
+    expect(modelKey(result.action.to)).toBe("opencode/free-1")
+  })
+
+  test("瞬时错误 ⇒ 跳过 free 段（退避用尽后落付费段）", () => {
+    let state = createState()
+    for (let i = 0; i < POLICY.maxSameModelRetries; i++) {
+      const step = planSeg(state, HEAD, TRANSIENT)
+      expect(step.action.kind).toBe("retry")
+      state = step.state
+    }
+    const final = planSeg(state, HEAD, TRANSIENT)
+    expect(final.action.kind).toBe("switch")
+    if (final.action.kind !== "switch") throw new Error("unreachable")
+    expect(modelKey(final.action.to)).toBe("p/paid-1")
+  })
+
+  test("已在 free 段内 + 瞬时 ⇒ 换链落 free 段内的下一个（不回落付费段）", () => {
+    const built = buildChainWithTiers({ providerID: "opencode", id: "free-1" }, FREE, PAID)
+    let state = createState()
+    for (let i = 0; i < POLICY.maxSameModelRetries; i++) {
+      const step = planSeg(state, built.chain[0], TRANSIENT, built)
+      expect(step.action.kind).toBe("retry")
+      state = step.state
+    }
+    const final = planSeg(state, built.chain[0], TRANSIENT, built)
+    expect(final.action.kind).toBe("switch")
+    if (final.action.kind !== "switch") throw new Error("unreachable")
+    expect(modelKey(final.action.to)).toBe("opencode/free-2")
+  })
+
+  test("已在 free 段内 + 瞬时 + free 段候选全冷却 ⇒ give-up（不回落付费段）", () => {
+    const built = buildChainWithTiers({ providerID: "opencode", id: "free-1" }, FREE, PAID)
+    const state = {
+      ...createState(new Map([["opencode/free-2", 2_000_000]])),
+      sameModelRetries: POLICY.maxSameModelRetries,
+    }
+    const result = planSeg(state, built.chain[0], TRANSIENT, built)
+    expect(result.action.kind).toBe("give-up")
+  })
+
+  test("两态：硬不可用 + free 段全冷却 ⇒ 落付费段首候选（不是 give-up）", () => {
+    const state = createState(
+      new Map([
+        ["opencode/free-1", 2_000_000],
+        ["opencode/free-2", 2_000_000],
+      ]),
+    )
+    const result = planSeg(state, HEAD, QUOTA)
+    expect(result.action.kind).toBe("switch")
+    if (result.action.kind !== "switch") throw new Error("unreachable")
+    expect(modelKey(result.action.to)).toBe("p/paid-1")
+  })
+
+  test("free 段独立计数：free 段的切换不吃付费链的换链预算", () => {
+    const first = planSeg(createState(), HEAD, QUOTA)
+    expect(first.action.kind).toBe("switch")
+    // 切进 free 段 ⇒ 只增 free 计数，付费链的 switches 保持 0
+    expect(first.state.switches).toBe(0)
+    expect(first.state.freeSwitches).toBe(1)
+  })
+})
+
+describe("buildChainWithTiers — 段标记与付费归属优先去重（ADR D1）", () => {
+  test("段标记与链等长；付费归属优先（同一模型在两段 ⇒ free 副本被丢弃）", () => {
+    const built = buildChainWithTiers(
+      { providerID: "paid0", id: "m0" },
+      [{ providerID: "paid0", id: "dup" }, { providerID: "opencode", id: "only-free" }],
+      [{ providerID: "paid0", id: "dup" }, { providerID: "paid0", id: "m1" }],
+    )
+    // 「dup」在两段都有（同一 provider+id）⇒ 按付费段归属 ⇒ free 副本被丢弃 ⇒ 它留在付费段位置
+    expect(built.chain.map((m) => m.id)).toEqual(["m0", "only-free", "dup", "m1"])
+    expect(built.tiers).toEqual(["paid", "free", "paid", "paid"])
+    expect([...built.freeKeys].sort()).toEqual(["opencode/only-free"])
+  })
+
+  test("当前模型本身是 free 候选时：链首的 tier 是 free（位置规则据此生效）", () => {
+    const built = buildChainWithTiers(
+      { providerID: "opencode", id: "only-free" },
+      [{ providerID: "opencode", id: "only-free" }, { providerID: "opencode", id: "f2" }],
+      [{ providerID: "paid0", id: "m1" }],
+    )
+    expect(built.chain.map((m) => m.id)).toEqual(["only-free", "f2", "m1"])
+    expect(built.tiers).toEqual(["free", "free", "paid"])
+  })
+
+  test("free 段缺省时：全部是 paid（行为与今天一致）", () => {
+    const built = buildChainWithTiers({ providerID: "p", id: "m0" }, [], [{ providerID: "p", id: "m1" }])
+    expect(built.tiers).toEqual(["paid", "paid"])
+    expect(built.freeKeys.size).toBe(0)
+  })
+
+  test("成员集合与既有 buildChain 相同（段标记只改顺序与去重方向，不丢候选）", () => {
+    const head = { providerID: "p", id: "m0" }
+    const free = [{ providerID: "p", id: "dup" }, { providerID: "opencode", id: "f" }]
+    const paid = [{ providerID: "p", id: "dup" }, { providerID: "p", id: "m1" }]
+    const legacy = buildChain(head, [...free, ...paid])
+    const built = buildChainWithTiers(head, free, paid)
+    expect(new Set(built.chain.map(modelKey))).toEqual(new Set(legacy.map(modelKey)))
+    // ⚠ **顺序会变**：既有 buildChain 是「首次出现即占位」⇒ 「dup」留在 free 段位置；
+    //   新组链按**付费段归属优先** ⇒ 「dup」移到付费段位置（free 段不被它吃空）。
+    expect(built.chain.map((m) => m.id)).toEqual(["m0", "f", "dup", "m1"])
+    expect(built.tiers).toEqual(["paid", "free", "paid", "paid"])
   })
 })

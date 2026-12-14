@@ -49,6 +49,26 @@
       "path": "docs/SUBAGENT-ORCHESTRATION.md",
       "find": "（配置真源 = `opencode.jsonc`；降级链见 `docs/model-fallback-usage.md`）",
       "replace": "（配置真源 = `opencode.jsonc`）"
+    },
+    {
+      "path": "scripts/model-catalog-check.ts",
+      "find": "export function collectChainRefs(\n  chains: Record<string, unknown>,\n  free?: Record<string, unknown>,\n): ModelRef[] {\n  const out: ModelRef[] = []\n  // ⚠ **两段都要收**（ADR D1）：`free` 段（免费档）与 `chains`（付费段）都是**会被实际调用**的候选\n  //   ⇒ 只收 chains ⇒ free 段的死 id **不被核验** ⇒ 解析期硬失败（`ModelUnavailableError`\n  //   早于 retry 钩子 ⇒ 降级接不住）⇒ 整条 agent 链路哑火。\n  const push = (raw: Record<string, unknown> | undefined, prefix: string): void => {\n    for (const [agent, list] of Object.entries(raw ?? {})) {\n      if (!Array.isArray(list)) continue\n      for (const item of list) {\n        const m = item as { providerID?: unknown; id?: unknown; variant?: unknown }\n        if (typeof m?.providerID !== \"string\" || typeof m?.id !== \"string\") continue\n        if (!m.providerID || !m.id) continue\n        out.push({ providerID: m.providerID, id: m.id, variant: normVariant(m.variant), source: `${prefix}.${agent}` })\n      }\n    }\n  }\n  push(chains, \"chains\")\n  push(free, \"free\")\n  return out\n}\n\n",
+      "replace": "export function collectChainRefs(chains: Record<string, unknown>): ModelRef[] {\n  const out: ModelRef[] = []\n  for (const [agent, raw] of Object.entries(chains ?? {})) {\n    if (!Array.isArray(raw)) continue\n    for (const item of raw) {\n      const m = item as { providerID?: unknown; id?: unknown; variant?: unknown }\n      if (typeof m?.providerID !== \"string\" || typeof m?.id !== \"string\") continue\n      if (!m.providerID || !m.id) continue\n      out.push({ providerID: m.providerID, id: m.id, variant: normVariant(m.variant), source: `chains.${agent}` })\n    }\n  }\n  return out\n}\n\n"
+    },
+    {
+      "path": "scripts/model-catalog-check.ts",
+      "find": "      const fallback = JSON.parse(readFileSync(paths.fallback, \"utf8\")) as {\n        chains?: Record<string, unknown>\n        free?: Record<string, unknown>\n      }\n      chainRefs.push(\n        ...collectChainRefs(\n          (fallback.chains ?? {}) as Record<string, unknown>,\n          (fallback.free ?? {}) as Record<string, unknown>,\n        ),\n      )\n",
+      "replace": "      const fallback = JSON.parse(readFileSync(paths.fallback, \"utf8\")) as { chains?: Record<string, unknown> }\n      chainRefs.push(...collectChainRefs((fallback.chains ?? {}) as Record<string, unknown>))\n"
+    },
+    {
+      "path": "tests/model-catalog.test.ts",
+      "find": "    chain.push(...collectChainRefs(fallbackConf.chains ?? {}, fallbackConf.free ?? {}))",
+      "replace": "    chain.push(...collectChainRefs(fallbackConf.chains ?? {}))"
+    },
+    {
+      "path": "tests/model-catalog.test.ts",
+      "find": "  test(\"free 段（免费档）也被收集 ⇒ 守卫覆盖它（ADR D1：两段都是会被实际调用的候选）\", () => {\n    const { chain } = repoRefs()\n    const freeRefs = chain.filter((r) => r.source.startsWith(\"free.\"))\n    expect(freeRefs.length, \"free 段未被收集 ⇒ free 段死 id 不被核验 ⇒ 解析期硬失败（降级接不住）\").toBeGreaterThan(0)\n    const missing = findUnverified(freeRefs, list!)\n    expect(missing.map((m) => `${m.source}: ${m.providerID}/${m.id}`), \"free 段里有未核验的 id\").toEqual([])\n  })\n",
+      "replace": ""
     }
   ],
   "retire": [

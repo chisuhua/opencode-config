@@ -41,6 +41,8 @@ skills.disable/
 # plan 侧多会话协作的运行态绑定（活的 session id ↔ topic/node，非版本化）
 # D5 修订：改为**每会话一文件**（`.rddf/state/plan-sessions/<session_id>.json`）⇒ 天然免并发覆盖
 .rddf/state/plan-sessions/
+# planner 阶段的交接面（`.planner-handoff.json`：builder P0 的入口信号；含活的 session id，非版本化）
+.rddf/state/.planner-handoff.json
 
 # rddf CLI 运行时状态（计数器 / 目录锁），不入库
 .rddf/improvements/.feedback-counters.json
