@@ -34,6 +34,16 @@
 - [x] T16 全量回归 **1731 pass / 1 skip / 0 fail** ⇒ 提交实现批次（`4b341ef`）
 - [x] T17 隔离副本演练 PASS（回滚后 `bun test tests/` 全绿）⇒ 回填 `last_drill`（sha `4b341ef`）+ 两条目转 `active`
 
+## 验收发现后的修复（verifier 第 1 轮 → 第 2 轮）
+
+> 来源：`.rddf/reviews/model-fallback-free-tier-verify.md` §4（verdict `needs-revision`，1 条边界回归）。
+
+- [x] F1 链首（主模型）的 tier **恒为 `paid`**（`buildChainWithTiers`）
+- [x] F2 「在 free 档内」判定改用**当前模型在链上的位置**（`tiers[index] === "free"`），不再用 `freeKeys.has(currentModel)`；`RetryInput` 去掉 `freeKeys`
+- [x] F3 规格 §2.1 增 A14（定义订正）+ design.md §1/§2 同步
+- [x] F4 用例：A6/A12 改为**先经硬不可用切进 free 段**再测；新增 AC16 用例（主模型是免费模型 ⇒ 瞬时空 free 段后仍落付费段）
+- [x] F5 把验收时的一次性取证**固化为套件用例**：AC13（真实配置落点）/ AC4-②（真实配置 chains 全付费段）/ AC6-429（限流分支）
+
 ## 遗留（不在本 change）
 
 - [ ] 登记 `backlog: free-tier-stickiness-bound`（free 档在非交接会话上的停留上界 = 架构决策 ⇒ architect 处理）

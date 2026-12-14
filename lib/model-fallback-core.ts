@@ -174,7 +174,12 @@ export function buildChainWithTiers(
     tiers.push(tier)
   }
 
-  if (head) push(head, freeKeys.has(modelKey(head)) ? "free" : "paid")
+  // ⚠ **链首（主模型）恒为 paid**（2026-12-15 verifier 验收 finding）：链首是「当前模型」，
+  //   不属于任何段。此前按 freeKeys 判定 ⇒ 主模型本身是免费模型的 agent（explore / librarian /
+  //   title / context-builder）**开局即被判「在 free 档内」** ⇒ 瞬时错误永不回落付费段 ⇒
+  //   回归（改动前会降级到付费候选）。
+  //   ⇒ 「在 free 档内」的唯一判据 = **当前模型在链上的位置属于 free 段**（见 switchPlan）。
+  if (head) push(head, "paid")
   for (const model of freeOnly) push(model, "free")
   for (const model of paid) push(model, "paid")
   return { chain, tiers, freeKeys }
@@ -455,12 +460,6 @@ export interface RetryInput {
    * ⚠ **缺省 = 无段信息** ⇒ 全部候选按 `paid` 处理 ⇒ 行为与今天一致（向后兼容）。
    */
   tiers?: readonly ChainTier[]
-  /**
-   * free 段的成员 key 集合 ⇒ 判「当前模型是否在 free 档」（ADR D2 的位置规则）。
-   *
-   * ⚠ **缺省 = 当前模型不在 free 档** ⇒ 瞬时错误按「跳过 free 段」处理。
-   */
-  freeKeys?: ReadonlySet<string>
 }
 
 export interface RetryPlan {
@@ -520,11 +519,11 @@ export function planRetry(input: RetryInput): RetryPlan {
  *
  * **选段规则**（见 `design.md` §2）：
  *
- * | 错误类 | 当前模型 ∈ freeKeys | 首选段 | 段耗尽时 |
+ * | 错误类 | 当前模型在链上的位置 ∈ free 段 | 首选段 | 段耗尽时 |
  * |---|---|---|---|
  * | `model-unavailable`（硬不可用） | 任意 | **free** | **落另一段**（付费段） |
- * | `transient` / `rate-limited` | 是（已在 free 档） | free | **give-up**（不回落付费段） |
- * | `transient` / `rate-limited` | 否 | **paid** | **give-up**（跳过 free 段） |
+ * | `transient` / `rate-limited` | 是（经降级进入 free 段） | free | **give-up**（不回落付费段） |
+ * | `transient` / `rate-limited` | 否（含链首 / 主模型） | **paid** | **give-up**（跳过 free 段） |
  */
 function switchPlan(
   state: FallbackState,
@@ -549,7 +548,9 @@ function switchPlan(
     }
   }
 
-  const inFree = !!input.freeKeys && input.freeKeys.has(modelKey(from))
+  // 「已在 free 档内」= **当前模型在链上的位置属于 free 段**（不是「当前模型是免费模型」——
+  //   主模型本身是免费模型的 agent 因此不再被误判，verifier 2026-12-15 finding）
+  const inFree = !!input.tiers && index >= 0 && input.tiers[index] === "free"
   const prefer: ChainTier = cls === "model-unavailable" || inFree ? "free" : "paid"
   // 硬不可用才允许「首选段耗尽 ⇒ 落另一段」；位置规则（已在 free 档）**不回落**付费段
   const allowOtherSegment = cls === "model-unavailable"

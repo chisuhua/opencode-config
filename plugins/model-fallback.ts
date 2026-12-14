@@ -169,7 +169,6 @@ export default Plugin.define({
         state: current,
         chain,
         tiers: built.tiers,
-        freeKeys: built.freeKeys,
         model,
         error,
         now: Date.now(),

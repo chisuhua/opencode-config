@@ -46,6 +46,7 @@
 | AC13 | 真实配置下的档位落点：硬不可用错误序列 + **真实配置** ⇒ 第一次切换落 `free[agent]` 首候选（fixture 版 AC5 不能替代） | 同上 | §4-2 |
 | AC14 | `parseConfig` 显式解析 `free` 段；`chains ∪ free` 任一非空 ⇒ 该 agent 有候选（`oracle` / `metis` 无 free 候选 ⇒ 行为与今天一致） | 同上 + `plugins/model-fallback.ts` | §1 #12 / A9 |
 | AC15 | catalog 守卫覆盖 free 段：`collectChainRefs` 收集到 free 段 id、`refs_digest` 含 free 段；**判别力负例**（从已核验清单删掉一条 free id ⇒ `tests/model-catalog.test.ts` **报红**） | `tests/model-catalog.test.ts` | §1 #1 |
+| AC16 | **主模型本身是免费模型的 agent**（`explore` / `librarian` / `title` / `context-builder`）：瞬时 / 普通 429 在 free 段候选用尽后**仍落付费段**（**不** give-up）；**链首（主模型）的段标记恒为 `paid`**（「在 free 档内」= 当前模型**在链上的位置**属 free 段，**不是**「当前模型是免费模型」） | `tests/model-fallback-core.test.ts`（AC16 用例 + 链首 tier 用例） | §2.1 **A14**（2026-12-15 verifier 验收 finding 的订正） |
 
 **回归口径（非本功能判据，单列）**
 

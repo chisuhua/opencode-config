@@ -28,8 +28,8 @@ export interface BuiltChain {
 1. `paidKeys` = 付费候选的 key 集合。
 2. `freeOnly` = free 候选中 **key ∉ paidKeys** 的项（保持 free 段配置顺序）⇒ **付费段归属优先**（D1 的去重方向：同一模型在两段 ⇒ free 副本被丢弃 ⇒ 付费段可扫描到它）。
 3. `chain` = 去重后的 `[head, ...freeOnly, ...paid]`（**保留首次出现**）。
-4. `tiers`：`head` ⇒ `freeKeys.has(headKey) ? "free" : "paid"`；`freeOnly` 项 ⇒ `"free"`；付费项 ⇒ `"paid"`。
-   ⚠ `head` 若与某个 free 候选重复 ⇒ 去重保留 head 在索引 0，其 tier 仍按 `freeKeys` 判定 ⇒ **free 段的首项就是当前模型** ⇒ 位置规则据此生效。
+4. `tiers`：`head` ⇒ **恒 `"paid"`**（链首是「当前模型」，**不属于任何段** —— 2026-12-15 verifier 验收后订正）；`freeOnly` 项 ⇒ `"free"`；付费项 ⇒ `"paid"`。
+   ⚠ `head` 若与某个 free 候选重复 ⇒ 去重保留 head 在索引 0（tier `paid`）⇒ 该候选不再出现在 free 段（等价于「主模型不可作为自己的降级候选」）。
 5. `freeKeys` = `freeOnly` 的 key 集合。
 
 **为什么不用 `freeEnd` 下标**：head 的 tier 取决于它自己是否在 free 集合里 ⇒ 段**不连续**（典型形态：head 是付费模型 ⇒ 索引 0 付费，索引 1..k 免费，之后付费）⇒ 下标边界表达不了 ⇒ 用等长 tier 数组。
@@ -41,8 +41,10 @@ export interface BuiltChain {
 | 错误类 | 当前模型 ∈ `freeKeys`（在 free 档内） | 备选段顺序 |
 |---|---|---|
 | `model-unavailable`（硬不可用） | 任意 | **free 段优先**（段内按链序向后、段内绕回）⇒ free 段耗尽 ⇒ 落**付费段** |
-| `transient` / `rate-limited` | **是** | **只在 free 段内**换候选（段内绕回）⇒ free 段耗尽 ⇒ **give-up**（**不回落付费段**，ADR D2 的位置规则） |
-| `transient` / `rate-limited` | 否 | **只在付费段内**换候选 ⇒ 付费段耗尽 ⇒ **give-up**（**跳过 free 段**，ADR D2 的错误类规则） |
+| `transient` / `rate-limited` | **是**（当前模型**在链上的位置** ∈ free 段） | **只在 free 段内**换候选（段内绕回）⇒ free 段耗尽 ⇒ **give-up**（**不回落付费段**，ADR D2 的位置规则） |
+| `transient` / `rate-limited` | 否（**含链首 / 主模型**） | **只在付费段内**换候选 ⇒ 付费段耗尽 ⇒ **give-up**（**跳过 free 段**，ADR D2 的错误类规则） |
+
+⚠ **verifier 2026-12-15 验收 finding 的订正**：「在 free 档内」= **当前模型在链上的位置属于 free 段**（`tiers[index] === "free"`），**不是**「当前模型是免费模型」。否则主模型本身是免费模型的 agent（`explore` / `librarian` / `title` / `context-builder`）开局即被判「在 free 档内」⇒ 瞬时错误下 free 段耗尽即 give-up、**永不回落付费段**（回归）。
 
 **两态返回（ADR D2 要求）**：候选查找返回三态 —— 找到下标 / **段耗尽**（本段无候选，但别的段有）/ **全链耗尽**（全链无候选）。
 ⇒ 「段耗尽」**不是** give-up：硬不可用时它表示「本段用完 ⇒ 落另一段」；「全链耗尽」才是 give-up（既有 reason `no available fallback model` 保留）。

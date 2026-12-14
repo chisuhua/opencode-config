@@ -422,6 +422,40 @@ describe("真实配置（model-fallback.json）—— free 段迁移不变量（
     expect(built.tiers.every((t) => t === "paid")).toBe(true)
   })
 
+  test("AC13：真实配置下硬不可用 ⇒ 每个已配 free 段的 agent 都落其 free 首候选", () => {
+    const merged = mergedCandidates(realConfig())
+    const head = { providerID: "x", id: "any-head" }
+    for (const [agent, freeList] of Object.entries(merged.free)) {
+      if (freeList.length === 0) continue
+      const built = buildChainWithTiers(head, freeList, merged.paid[agent] ?? [])
+      const plan = planRetry({
+        state: createState(),
+        chain: built.chain,
+        tiers: built.tiers,
+        model: head,
+        error: err({ status: 429, message: "insufficient_quota" }),
+        now: 1_000_000,
+        policy: POLICY,
+      })
+      expect(plan.action.kind, `${agent}: 硬不可用应换链`).toBe("switch")
+      if (plan.action.kind !== "switch") throw new Error("unreachable")
+      expect(modelKey(plan.action.to), `${agent}: 硬不可用应落 free 首候选`).toBe(modelKey(freeList[0]))
+    }
+  })
+
+  test("AC4-②：真实配置下 chains 的每个 id 都落在付费段（free 段没把它吃空）", () => {
+    const merged = mergedCandidates(realConfig())
+    const head = { providerID: "x", id: "any-head" }
+    for (const [agent, paidList] of Object.entries(merged.paid)) {
+      const built = buildChainWithTiers(head, merged.free[agent] ?? [], paidList)
+      for (const m of paidList) {
+        const i = built.chain.findIndex((c) => modelKey(c) === modelKey(m))
+        expect(i, `${agent}: chains 的 ${modelKey(m)} 不在链上`).toBeGreaterThan(-1)
+        expect(built.tiers[i], `${agent}: chains 的 ${modelKey(m)} 不在付费段`).toBe("paid")
+      }
+    }
+  })
+
   test("负例②：某 free 候选同时留在 chains ⇒ free 段被 dedup 削短（迁移漏做的形态）", () => {
     const cfg = realConfig()
     const agent = "explore"
@@ -465,7 +499,6 @@ describe("planRetry — 选段与两态（ADR D2 / D3）", () => {
       state,
       chain: built.chain,
       tiers: built.tiers,
-      freeKeys: built.freeKeys,
       model,
       error,
       now,
@@ -492,28 +525,52 @@ describe("planRetry — 选段与两态（ADR D2 / D3）", () => {
     expect(modelKey(final.action.to)).toBe("p/paid-1")
   })
 
-  test("已在 free 段内 + 瞬时 ⇒ 换链落 free 段内的下一个（不回落付费段）", () => {
-    const built = buildChainWithTiers({ providerID: "opencode", id: "free-1" }, FREE, PAID)
-    let state = createState()
-    for (let i = 0; i < POLICY.maxSameModelRetries; i++) {
-      const step = planSeg(state, built.chain[0], TRANSIENT, built)
-      expect(step.action.kind).toBe("retry")
-      state = step.state
-    }
-    const final = planSeg(state, built.chain[0], TRANSIENT, built)
+  test("已在 free 段内（经硬不可用切进来）+ 瞬时 ⇒ 换链落 free 段内的下一个（不回落付费段）", () => {
+    // ① 硬不可用 ⇒ 切进 free 段（free-1）
+    const entered = planSeg(createState(), HEAD, QUOTA)
+    expect(entered.action.kind).toBe("switch")
+    if (entered.action.kind !== "switch") throw new Error("unreachable")
+    const inFreeModel = entered.action.to
+    expect(modelKey(inFreeModel)).toBe("opencode/free-1")
+    // ② 现在当前模型在链上的位置属 free 段 ⇒ 瞬时错误：退避用尽后仍在 free 段内换候选
+    let state = { ...entered.state, sameModelRetries: POLICY.maxSameModelRetries }
+    const final = planSeg(state, inFreeModel, TRANSIENT)
     expect(final.action.kind).toBe("switch")
     if (final.action.kind !== "switch") throw new Error("unreachable")
     expect(modelKey(final.action.to)).toBe("opencode/free-2")
   })
 
   test("已在 free 段内 + 瞬时 + free 段候选全冷却 ⇒ give-up（不回落付费段）", () => {
-    const built = buildChainWithTiers({ providerID: "opencode", id: "free-1" }, FREE, PAID)
+    const entered = planSeg(createState(), HEAD, QUOTA)
+    expect(entered.action.kind).toBe("switch")
+    if (entered.action.kind !== "switch") throw new Error("unreachable")
     const state = {
-      ...createState(new Map([["opencode/free-2", 2_000_000]])),
+      ...entered.state,
       sameModelRetries: POLICY.maxSameModelRetries,
+      cooldownUntil: new Map([["opencode/free-2", 9_999_999]]),
     }
-    const result = planSeg(state, built.chain[0], TRANSIENT, built)
+    const result = planSeg(state, entered.action.to, TRANSIENT)
     expect(result.action.kind).toBe("give-up")
+  })
+
+  test("AC6（429 分支）：普通限流 + 段信息 ⇒ 退避用尽后落**付费段**（不落 free 段）", () => {
+    const state = { ...createState(), rateLimitWaits: POLICY.maxRateLimitWaits }
+    const result = planSeg(state, HEAD, err({ status: 429, message: "rate limit exceeded" }))
+    expect(result.action.kind).toBe("switch")
+    if (result.action.kind !== "switch") throw new Error("unreachable")
+    expect(modelKey(result.action.to)).toBe("p/paid-1")
+  })
+
+  test("AC16（verifier 2026-12-15 finding）：主模型本身是免费模型 ⇒ **开局不算「在 free 档内」** ⇒ 瞬时空 free 段后仍落付费段", () => {
+    // head 是 free-1（主模型 = 免费模型）；free 段还有 free-1/free-2
+    const head = { providerID: "opencode", id: "free-1" }
+    const built = buildChainWithTiers(head, FREE, PAID)
+    expect(built.tiers[0], "链首（主模型）恒为 paid —— 它不属于任何段").toBe("paid")
+    const state = { ...createState(), sameModelRetries: POLICY.maxSameModelRetries }
+    const result = planSeg(state, head, TRANSIENT, built)
+    expect(result.action.kind, "主模型是免费模型不该导致 give-up（改动前的回归）").toBe("switch")
+    if (result.action.kind !== "switch") throw new Error("unreachable")
+    expect(modelKey(result.action.to)).toBe("p/paid-1")
   })
 
   test("两态：硬不可用 + free 段全冷却 ⇒ 落付费段首候选（不是 give-up）", () => {
@@ -551,14 +608,15 @@ describe("buildChainWithTiers — 段标记与付费归属优先去重（ADR D1�
     expect([...built.freeKeys].sort()).toEqual(["opencode/only-free"])
   })
 
-  test("当前模型本身是 free 候选时：链首的 tier 是 free（位置规则据此生效）", () => {
+  test("链首（主模型）的 tier **恒为 paid**；主模型即使是免费模型也不属于 free 段（AC16）", () => {
     const built = buildChainWithTiers(
       { providerID: "opencode", id: "only-free" },
       [{ providerID: "opencode", id: "only-free" }, { providerID: "opencode", id: "f2" }],
       [{ providerID: "paid0", id: "m1" }],
     )
+    // ⚠ 「在 free 档内」的判据是**链上位置**（tiers[index]），不是「当前模型是免费模型」
     expect(built.chain.map((m) => m.id)).toEqual(["only-free", "f2", "m1"])
-    expect(built.tiers).toEqual(["free", "free", "paid"])
+    expect(built.tiers).toEqual(["paid", "free", "paid"])
   })
 
   test("free 段缺省时：全部是 paid（行为与今天一致）", () => {
