@@ -27,6 +27,7 @@ bun test tests/delegate-tool.test.ts   # 假 ctx 端到端
 | ⚠ **环境依赖**：优先复用 `rdd-workflow-e2e` 的 fixture 床（`E2E_BED_DIR`）；**床不在时走脚本自带的本地兜底，仍全量执行 64 条断言**（不再静默 skip）
 | 降级**可见**：输出含 `项目形状：e2e-bed` / `项目形状：local-fallback`；用例同时断言两条路径都 `FAIL=0` 且 `PASS=64` |
 | `model-fallback-core.test.ts` | 模型降级链内核（链推进 / 冷却 / 换链） |
+| `model-fallback-plugin.test.ts` | **插件接线层**：`setup()` 不抛错（接线层未定义引用会让宿主加载插件失败 ⇒ 降级全失且内核单测全绿）、硬不可用落 free 段、瞬时错误跳过 free 段、只配 free 段的 agent 不被 early return 跳过 |
 | `plan-topics.test.ts` | 协作 topic 判据库 + CLI 契约：schema / node id / 成环 / 悬空 / progress·status 派生 / 缓存双向（`cache_ahead` 违规 vs `cache_behind` info）/ brief 完整性 / 孤儿 / 退出码四值 / `ready` / `scope-check` / `lock` |
 | `plan-topics-dag.test.ts` | **L1 语义 e2e**（真文件 + 真 git fixture）：5 级链·fan-out·fan-in·菱形·4 层跨层 DAG·森林·120 节点长链·800 级深栈 / 交付物门控 / 动态改图（增删节点、改 deps、改 BRIEF）/ 调度并发（重复派发·锁·scope-check 并行假阳性·baseline 漂移）/ 收敛信号 / `--phase dispatch\|final` 契约。带「钉住」字样的用例断言的是**已登记缺陷**的现状 |
 | `plan-topics-lifecycle.test.ts` | **生命周期语义**（ADR D9 取消 / D10 在飞与 fence / D11 收敛）：V16–V36 —— 取消派生与豁免·`cancelled_dep_active` 不变量·claim 互斥·close/reap·`stale_inputs` 逐成分指名·`inputs_reviewed` 豁免·图结构投影哈希（溯源）·`converged` + 七桶明细·dispatch 口径下的刻意不一致（`ok=true ∧ converged=false`） |

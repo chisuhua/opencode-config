@@ -46,6 +46,7 @@ import path from "node:path"
 import { Plugin } from "@opencode/plugin"
 import {
   DEFAULT_POLICY,
+  agentIds,
   buildChainWithTiers,
   createState,
   formatModel,
@@ -112,7 +113,7 @@ export default Plugin.define({
     if (!announced) {
       announced = true
       log(
-        `loaded; config=${configPath()}; agents=${Object.keys(candidates).join(",")}; notify=${notifyMode}`,
+        `loaded; config=${configPath()}; agents=${agentIds({ free, paid }).join(",")}; notify=${notifyMode}`,
       )
     }
 

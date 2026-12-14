@@ -244,6 +244,18 @@ export interface MergedCandidates {
 }
 
 /**
+ * 两段候选里出现过的全部 agent 名（升序去重）。
+ *
+ * ⚠ **抽成内核函数的理由**：这行以前写在插件的加载日志里、直接引用插件内的局部变量 ⇒
+ *   该变量一旦被改名 / 被解构掉，**加载日志行会在 `setup()` 里抛错** ⇒
+ *   **宿主加载插件失败 ⇒ 整个降级机制消失**（而仓内单测全绿 —— 真实事故 2026-12-15）。
+ *   放进内核 + 单测 ⇒ 这类「接线层静默失效」有机械判据。
+ */
+export function agentIds(merged: MergedCandidates): string[] {
+  return [...new Set([...Object.keys(merged.free), ...Object.keys(merged.paid)])].sort()
+}
+
+/**
  * 两段候选合并（ADR D1）：`free` 段（免费档）与 `paid` 段（既有付费链）。
  *
  * ⚠ **落在内核而不是插件**：插件里的合并函数是**模块私有**的 ⇒ 宿主层「该 agent 是否有候选」
