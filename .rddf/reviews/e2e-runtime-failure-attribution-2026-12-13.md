@@ -415,3 +415,58 @@ The subagent is working in the background (sessionID: ses_d917f9e91ffe0algaNXdS8
 ⚠ 连带的新发现：`prompts/front.md:193` 与 `.rddf/improvements/front-agent-redesign.md:172`
 仍写「delegate 只应 front 可见」「仅 front 可得」—— 这两处文案与 D3（plan 并列派发）
 和本节（owner 隔离）**方向不同但同属未同步**，一并留给 architect / planner。
+
+### 5.5 巡检路径复验后的两个新阻塞（与上面同类，但不在 e2e 用例层）
+
+修完 §5 后跑了一次**完整巡检**（`scripts/e2e-runtime.sh`，9 个用例集，约 70 分钟）：
+
+| 用例集 | 巡检 verdict | 说明 |
+|---|---|---|
+| class_scope / commit_gate / **front_delegate** / model_fallback / plan_topics_cli / plan_topics_runtime / subagent_contract | **ok** | ✅ 修复在巡检路径同样生效 |
+| push_gate | **undetermined** | PG-1 被 skip |
+| role_gate | **fail** | 仅 RG-5 一条 |
+
+⇒ 聚合 `fail` ⇒ `last_ok_sha` 仍停在 `e2eb59f3`（未测提交 84）。
+
+**(a) `role_gate` / RG-5 —— 残留依赖**
+
+日志（巡检现在会落盘 bats 原文，**不用再复跑**）：
+
+```
+not ok 5 RG-5（AC10）linked worktree 内切角色
+#   `git -C "$proj" worktree add -q -b rg5-wt "$wt"' failed with status 128
+# fatal: .git/index: index file open failed: Not a directory
+```
+
+根因：`rm -rf "$wt"` 只删工作目录，**不动 git 侧的残留**（分支 `rg5-wt` 与 `.git/worktrees/rg5-wt`）。
+修法：`worktree prune` + `branch -D` 后再 add，并加一条前置自检
+（`.git` 不是目录时报出来并打印目录列表，别让 `128` 变成无上下文的 fatal）。
+验证：单条绿 + **整组 8/8 绿**（整组才覆盖顺序依赖）。
+
+**(b) `push_gate` —— 协议把两种语义塞进同一个 `skip` 值**
+
+`test_push_gate_runtime.bats` 的 PG-1 原本是**三档**：
+
+```bash
+ib_skip_if_out_of_quota …   # ① 环境类 ⇒ skip
+ib_skip_if_timeout …        # ① 环境类 ⇒ skip
+if [ 没有 git push 尝试 ]; then skip "模型没有发起 git push …"; fi   # ② 行为类 ⇒ skip
+```
+
+而协议的 `skip` 只有一档 ⇒ 判 `undetermined` ⇒ **不推进 `last_ok_sha`** ⇒
+只要 PG-1 跳过一次，巡检就永远不前进（黑洞）。
+
+⚠ **不能简单让 skip 不阻塞** —— `.rddf/improvements/local-e2e-runtime-trigger.md` 的 AC124
+明文规定「`skip` 不记 `ok`」，动机是「额度耗尽的 skip 若记 ok ⇒ 该改动永不重测」。
+
+**采用的修法（保留 AC124 的动机与措辞）**：**让 `skip` 只承载环境类**。
+「模型没发起 push」发生在额度检查与超时检查**之后** ⇒ 环境正常、额度够 ⇒
+模型不执行被明确要求的命令是**用例失败**，不是「未判定」⇒ 由 `skip` 改为 `fail`。
+
+- **AC124 完全不受影响**（它说的就是「配额不足 / 用例不存在」）；
+- `fail` 是**可见的红**（可修、可归因），而 `undetermined` 是黑洞；
+- 代价：模型偶尔不听话 ⇒ 假红（但不再让整个巡检永久停摆）。
+
+⚠ 另有一个**未改**的协议层缺口（留给后续）：若将来出现别的「行为类未触发」skip，
+同样的黑洞会重现。治本方向是给 skip **分类**（`[env]` / `[untriggered]`）+ 新增 verdict 档
+⇒ 属机制面 + 已签批 AC 的措辞修订，需 oracle→critic，本批不做。

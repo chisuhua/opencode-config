@@ -2,6 +2,10 @@
   "chains": {
     "build": [
       {
+        "providerID": "commandcode",
+        "id": "deepseek/deepseek-v4.1-flash"
+      },
+      {
         "providerID": "opencode-go",
         "id": "deepseek-v4.1-flash"
       },
