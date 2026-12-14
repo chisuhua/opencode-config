@@ -1,5 +1,5 @@
 ---
-状态: 已立项（待实施；前置：ADR 转 Accepted）
+状态: "✅ **已完成并归档**（2026-12-15 归档）"
 优先级: P1
 revision_count: 0
 ---
@@ -7,11 +7,12 @@ revision_count: 0
 # improvement: model-fallback-free-tier — 降级链分档：free 收尾档（额度墙后不再继续烧付费）
 
 > 5 段草稿（Why / What Changes / Acceptance / Capabilities / Impact）。planner 产出。
-> **实施状态**：已立项（2026-12-14）—— 方案已定、change 已建（`openspec/changes/model-fallback-free-tier/`），待实施；**实施前置 = `docs/adr/ADR-model-fallback-handoff-tier.md` 转 `Accepted`**。
+> **实施状态**：✅ **已归档**（2026-12-15）⇒ `openspec/changes/archive/2026-12-15-model-fallback-free-tier/`；验收报告 `.rddf/reviews/model-fallback-free-tier-verify.md`（verdict **pass**，第 2 轮；第 1 轮曾判 needs-revision —— 见报告 §4/§8）。
+> 逐条验收：**以归档 change 的 `proposal.md` AC 表为准**（AC1–AC16；本文件不复述判据）。
 > 决策：`docs/adr/ADR-model-fallback-handoff-tier.md`（**Proposed**，2026-12-14；metis 1 轮 + oracle 2 轮 + critic 4 轮，BLOCKER 全闭并经复审验闭合）
 > 规格：`.rddf/reviews/model-fallback-handoff-spec.md`（落地登记清单 + 判据全表 A/B/C/D/E/F 六组）
 > 审稿报告：`.rddf/reviews/model-fallback-handoff-arch-review.md`
-> 逐条验收：**以 `openspec/changes/model-fallback-free-tier/proposal.md` 的 AC 表为准**（本文件不复述判据）
+> 逐条验收：**以 `openspec/changes/archive/2026-12-15-model-fallback-free-tier/proposal.md` 的 AC 表为准**（本文件不复述判据）
 > planner 审查：metis 1 轮（**19 条 finding 已逐条处置**，记录见文末「§7 metis 处置记录」）
 > ⚠ **本 change 是「两刀」的第一刀**：`model-fallback-free-tier`（本条，A）｜`model-fallback-handoff-tier`（B+C，见 `.rddf/improvements/model-fallback-handoff-tier.md`）。切点依据见「§ 范围 · 切点依据」。
 
@@ -93,7 +94,7 @@ ADR 的解法是把链分两段 —— **free 段**（免费模型）与既有**
 
 ## Acceptance
 
-**逐条验收以 `openspec/changes/model-fallback-free-tier/proposal.md` 的 AC 表为唯一真源**（AC1–AC16）—— 本文件不复述判据（复述 ⇒ 两份必然漂移）。
+**逐条验收以 `openspec/changes/archive/2026-12-15-model-fallback-free-tier/proposal.md` 的 AC 表为唯一真源**（AC1–AC16）—— 本文件不复述判据（复述 ⇒ 两份必然漂移）。
 
 本 change 的 AC 覆盖三组（规格 §2.1 / §2.5）：**链与档位**（A1–A13）｜**配置迁移**（真实配置下的判别力负例）｜**登记与回归**。
 

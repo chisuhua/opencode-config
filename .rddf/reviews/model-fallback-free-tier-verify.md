@@ -4,7 +4,7 @@
 > 判据来源（按 `prompts/build.md` §verifier 产出契约 的优先级）：
 > ① 用户本次未额外给验收条件 ⇒ ② `openspec/changes/model-fallback-free-tier/proposal.md` 的「验收标准」段（AC1–AC15，**唯一真源**）
 > ③ 变更自身声明（commit `4b341ef` / `1e355df` / `48569c3` 的承诺）④ ADR 的 Verification 摘要（V1–V12 分组）。
-> 判定结论：**needs-revision**（AC1–AC15 全部通过，但**边界实测发现一个未覆盖的行为回归** —— 见 §4）。
+> 判定结论：**pass**（第 2 轮闭合；第 1 轮曾判 `needs-revision`，见 §4 与 §8）。
 
 ## 1. 门禁（早失败早停，全部通过）
 
@@ -90,3 +90,28 @@ explore           opencode/hy4-flash-free                  free   give-up(同上
 
 - 轮次：**1 / 3**（`RDDF_VERIFIER_MAX_LOOPS=3`）。
 - 第 2 轮恢复点：只复核 §4 的回归是否闭合（head tier 恒 paid + 位置判定改用链上位置 + 新 AC 用例），外加 §5 建议 1 的三条固化用例；其余 AC 不复审。
+
+
+## 8. 第 2 轮（只复核 §4 的回归，2026-12-15）
+
+**轮次**：2 / 3（第 1 轮恢复点只要求复核该回归 + 固化用例，其余 AC 不复审）。
+
+| 复核项 | 证据 | 结论 |
+|---|---|---|
+| 链首（主模型）tier 恒 `paid` | `lib/model-fallback-core.ts:182`「if (head) push(head, "paid")」+ 用例「链首（主模型）的 tier **恒为 paid**」 | ✅ |
+| 「在 free 档内」改按链上位置 | `lib/model-fallback-core.ts:553`「const inFree = !!input.tiers && index >= 0 && input.tiers[index] === "free"」 | ✅ |
+| `freeKeys` 退出决策面 | `RetryInput` 已无该字段（`grep` 6 处残留全部是 `BuiltChain` 的结构字段 / 注释 / 测试断言 ⇒ 不再是决策输入，「两个真相源」消除） | ✅ |
+| **回归闭合（4 个 agent）** | 一次性探针（只读）：`librarian` / `title` / `context-builder` / `explore` 的瞬时错误现在 **switch→`minimax-cn/MiniMax-M3.1-Flash`**（改动前是 `give-up`）；`build` 行为不变（switch→`opencode-go/deepseek-v4.1-flash`） | ✅ |
+| AC16 用例 | `tests/model-fallback-core.test.ts`「AC16（verifier 2026-12-15 finding）：主模型本身是免费模型 ⇒ 开局不算「在 free 档内」⇒ 瞬时空 free 段后仍落付费段」 | ✅ |
+| A6/A12 用例改为「先经硬不可用切进 free 段」再测（不再用 head 是免费模型模拟收尾态） | 同名两例已改写并通过 | ✅ |
+| 固化用例（§5 建议 1） | AC13（真实配置落点）/ AC4-②（真实配置 chains 全付费段）/ AC6-429（限流分支）三例已进套件 | ✅ |
+| 全量回归 | `bun test tests/` ⇒ **1739 pass / 1 skip / 0 fail（exit=0）**；`check-upstream-anchors.sh` 31/31 | ✅ |
+| 工作树 | `git status --porcelain` 只剩一处**非本 change 的**改动：`opencode.jsonc.opencode-go` 新增模型条目 `DeepSeek-V4.1-Flash-1214`（**不是本 change 作者所改**，未纳入本 change 提交，另行报告） | ⚠ 已登记 |
+
+**第 2 轮结论：§4 的回归已闭合，全部 AC（AC1–AC16）通过 ⇒ verdict = `pass` ⇒ 可进入 archive。**
+
+**遗留（不阻断归档，已登记）**：
+1. `openspec/changes/model-fallback-free-tier/tasks.md` 的 2 条未勾项 = architect 动作（`backlog: free-tier-stickiness-bound` + ADR 元数据回填）—— 不在本 change 范围。
+2. `opencode.jsonc.opencode-go` 的非本 change 改动（见上表最后一行）。
+3. e2e 巡检的 `test_role_gate_runtime` 环境性失败（`EACCES: mkdir '/tmp/rg-plugin-...'`）—— 既有问题，另行登记。
+4. 全量套件的 `真实仓 git` 守卫在高负载（load ≈ 16）下会因 12s 预算超时而**假红**；单跑 1.63s 全绿 —— 属资源争用，非本 change 缺陷（复跑已确认 0 fail）。
