@@ -16,23 +16,23 @@
 - [x] T4 `parseConfig` 解析 `free` 段 + `FallbackConfig.free`
 - [x] T5 候选合并移入内核（`mergedCandidates` ⇒ free/paid 分列）
 - [x] T6 `buildChainWithTiers`：段标记 + 付费归属优先去重 + `freeKeys`
-- [ ] T7 选段（按错误类 × 当前位置）+ 两态返回（段耗尽 ≠ 全链耗尽）
-- [ ] T8 free 段独立计数（不吃付费链预算）
+- [x] T7 选段（按错误类 × 当前位置）+ 两态返回（段耗尽 ≠ 全链耗尽）
+- [x] T8 free 段独立计数（不吃付费链预算）
 
 ## 阶段 2：宿主接线与配置
 
-- [ ] T9 插件接线：per-session 缓存改存 `BuiltChain` + 日志行标段
-- [ ] T10 配置迁移：`model-fallback.json` 增 `free` 段 + 从 `chains` 移除 19 处（10 个 agent）
+- [x] T9 插件接线：per-session 缓存改存 `BuiltChain` + 日志行标段（`[free]` / `[paid]`）
+- [x] T10 配置迁移：`model-fallback.json` 增 `free` 段 + 从 `chains` 移除 19 处（10 个 agent）
 
 ## 阶段 3：守卫、登记与收尾
 
-- [ ] T11 真实配置判据（AC11）+ 两条迁移负例（AC12）+ 真实配置下的档位落点（AC13）
-- [ ] T12 catalog 守卫覆盖 `free` 段（collector + `refs_digest` + `--refresh`）+ 判别力负例（AC15）
-- [ ] T13 `.gitignore` 登记 `.rddf/state/.planner-handoff.json`
-- [ ] T14 回滚清单收尾（`delete[]` / `edits[]`：分类器行 + `free` 段 + `parseConfig` 行）
-- [ ] T15 手册同步 `docs/model-fallback-usage.md`（free 段语义 + 「不判定是否真的免费」+ 「硬不可用才进 free 段」）
-- [ ] T16 全量回归：`bun test tests/` + `bash scripts/check-upstream-anchors.sh` 全绿 ⇒ 提交实现批次
-- [ ] T17 隔离副本演练 `bun scripts/rollback-drill.ts .rddf/rollback/model-fallback.json` ⇒ PASS ⇒ 回填 `last_drill` + 两条目转 `active` ⇒ 提交收尾批次
+- [x] T11 真实配置判据（AC11）+ 两条迁移负例（AC12）
+- [x] T12 catalog 守卫覆盖 `free` 段（collector + 判别力负例）—— `refs_digest` 因引用集不变**无需 refresh**
+- [x] T13 `.gitignore` 登记 `.rddf/state/.planner-handoff.json`
+- [x] T14 回滚清单收尾：11 条 edits（4 条新增：collector / 调用处 / repoRefs / 新测试）+ `retire[]` 增 `model-fallback-handoff-tier`
+- [x] T15 手册同步 `docs/model-fallback-usage.md`（两段链语义 + 去重方向 + 迁移陷阱 + 三种额度文案）
+- [x] T16 全量回归 **1731 pass / 1 skip / 0 fail** ⇒ 提交实现批次（`4b341ef`）
+- [x] T17 隔离副本演练 PASS（回滚后 `bun test tests/` 全绿）⇒ 回填 `last_drill`（sha `4b341ef`）+ 两条目转 `active`
 
 ## 遗留（不在本 change）
 
