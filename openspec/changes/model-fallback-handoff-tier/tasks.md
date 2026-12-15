@@ -34,3 +34,5 @@
 ## 遗留（不在本 change）
 
 - [ ] `backlog: free-tier-stickiness-bound`（free 档粘滞上界 = 另一条决策 ⇒ architect 另立 ADR；已在 ADR 已知边界登记）
+- [ ] critic SHOULD_FIX #1 / #3（ADR/规格口径澄清：default-general 继承语义；D10 停工第 ① 条宣称面收窄）⇒ 见 `design.md` §3，归 architect（builder 不改决策正文）
+- [ ] critic SHOULD_FIX #4（补探针记录 `ctx.session.create` 返回的 parentID / location / permissions 形状，V13）⇒ 见 `design.md` §3

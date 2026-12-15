@@ -652,6 +652,11 @@ export async function runHandoff(opts: RunHandoffOptions): Promise<HandoffOutcom
   // 幂等锁（盘级）
   const acquired = acquireHandoffMarker(stateRoot, fromSession, { now, ttlMs: opts.ttlMs })
   if (!acquired.ok) {
+    // 终态 ②（交接确定不会发生）：尝试次数用尽 / 频率超限 / marker 损坏 / 已有墓碑 ⇒ 删除收尾态标记
+    // （「交接进行中」不删：在途尝试仍需冻结）
+    const terminal =
+      isTombstoned(stateRoot, fromSession) || /尝试次数|频率超限|损坏/.test(acquired.reason ?? "")
+    if (terminal) removeFreePhase(stateRoot, fromSession)
     log(`handoff aborted (marker): ${acquired.reason}`)
     return { status: "aborted", stage: "marker", reason: acquired.reason ?? "marker 被占" }
   }

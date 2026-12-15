@@ -652,6 +652,31 @@ describe("T5/T7 补充：并发幂等 + permissions 相等 + 落点登记", () =
   })
 })
 
+describe("D12② 交接确定不会发生 ⇒ 收尾态标记释放（critic SHOULD_FIX 2）", () => {
+  test("尝试次数用尽 ⇒ 标记删除（收尾态释放）；在途持有 ⇒ 不删", async () => {
+    const { root, role } = makeTxFixture()
+    const dir = path.join(root, ".rddf", "state", "handoff-marker")
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(
+      path.join(dir, `${OLD_SID}.json`),
+      JSON.stringify({ holder: null, since: null, ttl: 0, attempts: 2, window: [] }),
+    )
+    const { ctx } = makeCtx()
+    const outcome = await runHandoff(baseOpts(root, ctx, role))
+    expect(outcome.status).toBe("aborted")
+    expect((outcome as any).stage).toBe("marker")
+    expect(isFreePhaseFrozen(root, OLD_SID)).toBe(false)
+
+    // 在途持有（另一尝试正在跑）⇒ 不释放收尾态
+    const { root: root2, role: role2 } = makeTxFixture()
+    expect(acquireHandoffMarker(root2, OLD_SID, { now: NOW, ttlMs: 60_000 }).ok).toBe(true)
+    const { ctx: ctx2 } = makeCtx()
+    const outcome2 = await runHandoff(baseOpts(root2, ctx2, role2))
+    expect(outcome2.status).toBe("aborted")
+    expect(isFreePhaseFrozen(root2, OLD_SID)).toBe(true)
+  })
+})
+
 describe("D12 预检 + 收尾态终态（AC15/AC16）", () => {
   test("预检不过 ⇒ 治理面写入不被拒（不冻结）", () => {
     const root = makeStateRoot()

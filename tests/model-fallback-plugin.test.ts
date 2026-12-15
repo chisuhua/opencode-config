@@ -424,6 +424,16 @@ describe("handoff 接线（T9 / T10）", () => {
     expect(synthetics.length).toBe(1)
   })
 
+  test("终态 ②：收尾态会话预检复检不过（租约不在本会话）⇒ idle 兜底删除收尾态、不建新会话", async () => {
+    const sid = "ses_hp_idle_precheck_0012"
+    const { repo, hooks, created } = await setupHandoff({ sid, lease: false })
+    writeFreePhaseMarker(repo, sid, "free-provider/free-model")
+    const marker = path.join(repo, ".rddf", "state", "free-phase", `${sid}.json`)
+    await hooks["experimental.idle"]({ sessionID: sid })
+    expect(existsSync(marker)).toBe(false)
+    expect(created).toEqual([])
+  })
+
   test("终态 ④：会话离开 free 段（switch 到 paid）⇒ 删除收尾态标记", async () => {
     const sid = "ses_hp_leave_0011"
     const { repo, hooks, switches } = await setupHandoff({ sid })

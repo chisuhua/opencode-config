@@ -273,10 +273,13 @@ export default Plugin.define({
         if (!info) return { status: "aborted", stage: "session", reason: "取不到会话信息" }
         const check = checkHandoffFeasibility(info.feasibility)
         if (!check.ok || !info.role) {
+          // 终态 ②：交接确定不会发生（预检复检不过）⇒ 删除收尾态标记（治理面恢复可写）
+          removeFreePhase(info.stateRoot, sessionID)
           return { status: "aborted", stage: "precheck", reason: `预检不过：${check.failures.join("; ")}` }
         }
         const target = pickPaidTarget(agent, sessionID)
         if (!target) {
+          removeFreePhase(info.stateRoot, sessionID)
           return { status: "aborted", stage: "target", reason: "付费段无可选候选（全部冷却或未配置）" }
         }
         // git 事实来源 = ctx.vcs（探针 P4：不假定 child_process）
