@@ -28,8 +28,8 @@
 - [x] T12 配置 `handoff` 段（`enabled` 缺省 false / `confirmTimeoutMs` / `freezeTimeoutMs`）
 - [x] T13 `.gitignore` 四目录 + `git check-ignore` + `git status` 干净
 - [x] T14 `host-write-inventory` 四行（登记 ≠ 闭合）+ 手册同步
-- [ ] T15 回滚清单（`delete[]` / `edits[]`）+ 撤 `last_drill` + 退 `proving` ⇒ 演练 PASS ⇒ 回填转 `active`
-- [ ] T16 全量回归 + 提交
+- [x] T15 回滚清单（`delete[]` / `edits[]`）+ 撤 `last_drill` + 退 `proving` ⇒ 演练 PASS ⇒ 回填转 `active`
+- [x] T16 全量回归 + 提交
 
 ## 遗留（不在本 change）
 
