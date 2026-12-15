@@ -62,7 +62,7 @@ ADR 的解法（B+C）：收尾完成后生成 **handoff 上下文文件**，**�
 
 ### 与既有未归档 change 的顺序约束
 
-`openspec/changes/model-fallback-single-source/`（tasks **6/6 已勾**、未归档）的 AC3 是「`model-fallback.json` 内容**逐字未变**」⇒ **与本 change 必然互斥**（本 change 要改 `model-fallback.json` 加 `free` 段 —— 该文件属第一刀）。⇒ **它必须先归档**；若本刀先落地，则它的 AC3 在复验时恒假 ⇒ 须在其 proposal 的 AC3 行标注「历史证据、非持续不变量」。
+`openspec/changes/archive/2026-12-15-model-fallback-single-source/`（**已于 2026-12-15 归档**，tasks 6/6）的 AC3 是「`model-fallback.json` 内容**逐字未变**」⇒ **与本刀互斥**（本刀的前置第一刀已改 `model-fallback.json` 加 `free` 段）⇒ ✅ **顺序约束已满足**（它先归档，本刀随后）。⚠ 其 AC3 是**当时**的证据（归档记录），**不是**跨 change 的持续不变量。
 
 ## Why
 
