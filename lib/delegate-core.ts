@@ -47,7 +47,8 @@ import path from "node:path"
 // ⚠ 与 `lib/role-lease.ts` 存在**循环引用**（role-lease 反向 import 本文件的 withLock /
 //   writeJsonAtomic / appendLedgerLine）。两边都只在**函数体**内使用，不在模块顶层求值
 //   ⇒ ESM 循环安全（与 `delegate-async.ts` ↔ `role-lease.ts` 同形）。
-import { acquireLeaseLocked, releaseLeaseLocked } from "./role-lease.ts"
+import { acquireLeaseLocked, releaseLeaseLocked, roleLockDir } from "./role-lease.ts"
+import type { Role } from "./role-identity.ts"
 import { ROLE_WRITE_POLICY, resolveArchPaths } from "./role-policy.ts"
 
 const TOOL_NAME = "delegate"
@@ -1818,6 +1819,50 @@ export function writeRoleSession(root: string, sessionID: string, agent: string,
   // ⚠ **不写顶层**（AC6 负向 / 身份 ADR D2）：顶层是「最近一次**角色切换**的镜像」，
   //   派发动作不得改写它 —— 否则一次派发就把主会话身份抹成 builder（旧 `??` 回填正是这个洞）。
   writeJsonAtomic(roleFile, role)
+}
+
+/**
+ * 会话角色分区写入（**调用方必须已持有 `.role.lock`**）—— handoff 专用（ADR-model-fallback-handoff-tier D7）。
+ *
+ * ⚠ **不得复用 `writeRoleSession`**（它恒写 `builder` + `role_class` + `auto_switch_window` ⇒ 命中门控禁则）。
+ * 三条硬约束：① **读-改-写**（保留其它会话分区）② `tmp+rename` 原子写 ③ 在 `.role.lock` 内（由本函数/调用方保证）。
+ * 只写 `current_role`（+ 可选交接元数据）；**不写** `role_class` / `auto_switch_window` / `auto_answer`；**不写**顶层镜像。
+ */
+export function writeSessionRolePartitionLocked(
+  stateRoot: string,
+  sessionID: string,
+  role: Role,
+  meta: Record<string, unknown> = {},
+): void {
+  const stateDir = path.join(stateRoot, ".rddf", "state")
+  mkdirSync(stateDir, { recursive: true })
+  const roleFile = path.join(stateDir, "role.json")
+  const doc = readJson(roleFile) ?? {}
+  const sessions = doc.sessions && typeof doc.sessions === "object" ? doc.sessions : {}
+  const allowedMeta: Record<string, unknown> = {}
+  if (meta && typeof meta === "object") {
+    for (const key of ["handoff_from", "handoff_depth"]) {
+      if (key in meta) allowedMeta[key] = meta[key]
+    }
+  }
+  sessions[sessionID] = {
+    current_role: role,
+    ...allowedMeta,
+    updated_at: new Date().toISOString(),
+  }
+  doc.sessions = sessions
+  writeJsonAtomic(roleFile, doc, { cleanupOnError: true })
+}
+
+/** 会话角色分区写入（自取 `.role.lock`）。 */
+export function writeSessionRolePartition(
+  stateRoot: string,
+  sessionID: string,
+  role: Role,
+  meta: Record<string, unknown> = {},
+  lock?: { staleMs?: number; deadlineMs?: number },
+): void {
+  withLock(roleLockDir(stateRoot), () => writeSessionRolePartitionLocked(stateRoot, sessionID, role, meta), lock)
 }
 
 /**

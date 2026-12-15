@@ -1709,6 +1709,8 @@ describe("subagent 输入契约：规则真源 ↔ prompt / description 一致",
         // 宿主写入面盘点的**路径包含判定**单一真源（docs/architecture/host-write-inventory.md
         //   的 W4 / W6 守卫共用）：symlink 感知 + 未存在路径可判 ⇒ 不各写一份
         "path-scope.ts",
+        // 第二刀（ADR-model-fallback-handoff-tier D4/D5/D11/D12）：交接事务 + 三个落点 + 墓碑读点
+        "handoff.ts",
       ],
     }
     for (const [dir, expected] of Object.entries(EXPECTED)) {

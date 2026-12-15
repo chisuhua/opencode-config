@@ -164,7 +164,7 @@ map_cases() { # $1 = 改动路径 ⇒ 打印用例文件名（每行一个）
     plugins/role-gate.ts) echo "test_role_gate_runtime.bats" ;;
     plugins/subagent-contract.ts) echo "test_subagent_contract_runtime.bats" ;;
     plugins/push-gate.ts|lib/push-gate.ts) echo "test_push_gate_runtime.bats" ;;
-    plugins/model-fallback.ts|lib/model-fallback-core.ts) echo "test_model_fallback_runtime.bats" ;;
+    plugins/model-fallback.ts|lib/model-fallback-core.ts|lib/handoff.ts) echo "test_model_fallback_runtime.bats" ;;
     lib/delegate-core.ts) echo "test_class_scope_runtime.bats"; echo "test_front_delegate_runtime.bats" ;;
     opencode.jsonc*)
       echo "test_push_gate_runtime.bats"

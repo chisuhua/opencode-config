@@ -96,6 +96,21 @@ export const DEFAULT_FALLBACKS: Record<string, ModelRef[]> = {
 
 export type NotifyMode = "log" | "synthetic"
 
+/** 交接配置（ADR-model-fallback-handoff-tier D12 / 第二刀）。`enabled` **缺省 false**（交付即未启用）。 */
+export interface HandoffConfig {
+  enabled: boolean
+  /** 新会话首条 assistant 消息确认窗口（毫秒） */
+  confirmTimeoutMs: number
+  /** 收尾态冻结超时（自标记写入起，无论是否有在途尝试 ⇒ 删除标记） */
+  freezeTimeoutMs: number
+}
+
+export const DEFAULT_HANDOFF_CONFIG: HandoffConfig = {
+  enabled: false,
+  confirmTimeoutMs: 120_000,
+  freezeTimeoutMs: 600_000,
+}
+
 export interface FallbackConfig {
   /** 每个 agent 的后备候选（链头由 agent 自身配置决定） */
   chains: Record<string, ModelRef[]>
@@ -109,6 +124,8 @@ export interface FallbackConfig {
   free: Record<string, ModelRef[]>
   policy: Partial<FallbackPolicy>
   notify: NotifyMode
+  /** 交接段（缺省 ⇒ `enabled=false` 等默认值） */
+  handoff: HandoffConfig
 }
 
 /**
@@ -187,11 +204,28 @@ export function buildChainWithTiers(
 
 /** 解析用户配置文件；任何非法项一律忽略，不让坏配置炸掉插件加载。 */
 export function parseConfig(raw: unknown): FallbackConfig {
-  const result: FallbackConfig = { chains: {}, free: {}, policy: {}, notify: "log" }
+  const result: FallbackConfig = {
+    chains: {},
+    free: {},
+    policy: {},
+    notify: "log",
+    handoff: { ...DEFAULT_HANDOFF_CONFIG },
+  }
   if (!raw || typeof raw !== "object") return result
   const source = raw as Record<string, unknown>
 
   if (source.notify === "synthetic") result.notify = "synthetic"
+
+  // handoff 段（缺省 enabled=false；数值合法性：有限且 > 0，否则回落默认）
+  const handoff = source.handoff
+  if (handoff && typeof handoff === "object") {
+    const h = handoff as Record<string, unknown>
+    if (h.enabled === true) result.handoff.enabled = true
+    const confirm = h.confirmTimeoutMs
+    if (typeof confirm === "number" && Number.isFinite(confirm) && confirm > 0) result.handoff.confirmTimeoutMs = confirm
+    const freeze = h.freezeTimeoutMs
+    if (typeof freeze === "number" && Number.isFinite(freeze) && freeze > 0) result.handoff.freezeTimeoutMs = freeze
+  }
 
   const policy = source.policy
   if (policy && typeof policy === "object") {
@@ -284,6 +318,45 @@ export function mergedCandidates(config: FallbackConfig): MergedCandidates {
 
 export function formatModel(model: ModelRef): string {
   return modelKey(model)
+}
+
+/**
+ * 交接目标模型（AC7）：**付费段下一候选** —— 必须不属于 free 段候选集，
+ * 并沿用既有链推进语义（**跳过冷却中的候选**）。
+ * 候选来源：已建链的付费段（index 0 链头除外）∪ `paid[agent]`（去重）。
+ */
+export function pickPaidCandidate(input: {
+  agent: string
+  paid: Record<string, ModelRef[]>
+  free: Record<string, ModelRef[]>
+  built?: BuiltChain
+  cooldown: Map<string, number>
+  nowMs: number
+}): ModelRef | null {
+  const candidates: ModelRef[] = []
+  const paidKeys = new Set<string>()
+  if (input.built) {
+    input.built.chain.forEach((m, i) => {
+      if (i > 0 && input.built!.tiers[i] === "paid") {
+        candidates.push(m)
+        paidKeys.add(modelKey(m))
+      }
+    })
+  }
+  for (const m of input.paid[input.agent] ?? []) {
+    paidKeys.add(modelKey(m))
+    if (!candidates.some((x) => modelKey(x) === modelKey(m))) candidates.push(m)
+  }
+  // 去重以付费段归属优先（ADR D1）：同一模型两段都写 ⇒ 归属付费段 ⇒ 不得被 freeKeys 排除
+  const freeKeys = new Set((input.free[input.agent] ?? []).map(modelKey).filter((k) => !paidKeys.has(k)))
+  for (const m of candidates) {
+    const key = modelKey(m)
+    if (freeKeys.has(key)) continue
+    const until = input.cooldown.get(key)
+    if (until !== undefined && until > input.nowMs) continue
+    return m
+  }
+  return null
 }
 
 /**

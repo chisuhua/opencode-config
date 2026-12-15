@@ -24,9 +24,11 @@
  *   ⇒ 本文件会在该日志里留几行（可接受：与 `tests/role-gate-plugin.test.ts` 同款取舍）。
  */
 import { afterAll, describe, expect, mock, test } from "bun:test"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
+import { readHandoffMaterial, writeFreePhaseMarker } from "../lib/handoff.ts"
+import { acquireLease } from "../lib/role-lease.ts"
 
 // 宿主的 `@opencode/plugin` 是内建模块（本地装不上）⇒ 恒等替身；被测文件一字未改。
 mock.module("@opencode/plugin", () => ({ Plugin: { define: (x: any) => x } }))
@@ -168,5 +170,273 @@ describe("model-fallback 插件接线层", () => {
     })
     expect(switches.length, "只配 free 段的 agent 被 early return 跳过了").toBe(1)
     expect(switches[0]!.model.id).toBe("explore-free")
+  })
+})
+
+// ── handoff 接线（T9 / T10）────────────────────────────────────────────────
+
+const NEW_SID = "ses_new_handoff_plugin_1"
+
+function makeHandoffRepo(sid: string, opts: { lease?: boolean; role?: string | null } = {}): string {
+  const dir = mkdtempSync(path.join(tmpdir(), "mf-handoff-repo-"))
+  DIRS.push(dir)
+  const state = path.join(dir, ".rddf", "state")
+  mkdirSync(state, { recursive: true })
+  const role = opts.role === undefined ? "builder" : opts.role
+  writeFileSync(
+    path.join(state, "role.json"),
+    JSON.stringify(
+      role === null
+        ? { current_role: "general", session_id: "ses_other_mirror", history: [], auto_switch_window: null, sessions: {} }
+        : {
+            current_role: role,
+            session_id: sid,
+            history: [],
+            auto_switch_window: null,
+            sessions: {
+              [sid]: { current_role: role, auto_switch_window: null, auto_answer: null },
+            },
+          },
+    ),
+  )
+  if (opts.lease !== false && role !== null) {
+    const r = acquireLease({ stateRoot: dir, workRoot: dir, role: role as any, sessionID: sid, kind: "main" })
+    if (!r.ok) throw new Error(`seed lease 失败: ${r.reason}`)
+  }
+  return dir
+}
+
+function writeHandoffConfig(opts: { enabled?: boolean; freezeTimeoutMs?: number } = {}): string {
+  const dir = mkdtempSync(path.join(tmpdir(), "mf-hcfg-"))
+  DIRS.push(dir)
+  const file = path.join(dir, "model-fallback.json")
+  writeFileSync(
+    file,
+    JSON.stringify({
+      chains: { build: [{ providerID: "paid-provider", id: "paid-model" }] },
+      free: { build: [{ providerID: "free-provider", id: "free-model" }] },
+      policy: { maxSameModelRetries: 2, maxRateLimitWaits: 0, cooldownMs: 1000 },
+      notify: "log",
+      handoff: {
+        enabled: opts.enabled ?? true,
+        confirmTimeoutMs: 50,
+        freezeTimeoutMs: opts.freezeTimeoutMs ?? 600_000,
+      },
+    }),
+  )
+  return file
+}
+
+function makeHandoffCtx(repo: string, agent = "build") {
+  const hooks: Record<string, any> = {}
+  const tools: any[] = []
+  const switches: any[] = []
+  const created: any[] = []
+  const prompts: any[] = []
+  const interrupts: any[] = []
+  const synthetics: any[] = []
+  const ctx = {
+    session: {
+      hook: async (name: string, fn: any) => {
+        hooks[name] = fn
+      },
+      get: async ({ sessionID }: any) => ({
+        id: sessionID,
+        agent,
+        location: { directory: repo },
+        permissions: undefined,
+        parentID: null,
+      }),
+      switchModel: async (input: any) => {
+        switches.push(input)
+      },
+      synthetic: async (input: any) => {
+        synthetics.push(input)
+      },
+      create: async (input: any) => {
+        const s = { id: NEW_SID, agent: input.agent, location: input.location, permissions: input.permissions, parentID: null }
+        created.push(s)
+        return s
+      },
+      prompt: async (input: any) => {
+        prompts.push(input)
+      },
+      context: async () => [{ type: "assistant", content: [] }],
+      interrupt: async (input: any) => {
+        interrupts.push(input)
+      },
+    },
+    tool: {
+      transform: async (fn: any) => {
+        fn({ add: (t: any) => tools.push(t) })
+      },
+    },
+    vcs: { status: async () => [{ path: "src/a.ts", status: "modified" }] },
+  }
+  return { ctx, hooks, tools, switches, created, prompts, interrupts, synthetics }
+}
+
+async function setupHandoff(opts: {
+  sid: string
+  agent?: string
+  enabled?: boolean
+  lease?: boolean
+  freezeTimeoutMs?: number
+  role?: string | null
+}) {
+  const repo = makeHandoffRepo(opts.sid, { lease: opts.lease, role: opts.role })
+  const cfg = writeHandoffConfig({ enabled: opts.enabled, freezeTimeoutMs: opts.freezeTimeoutMs })
+  const prev = process.env.MODEL_FALLBACK_CONFIG
+  process.env.MODEL_FALLBACK_CONFIG = cfg
+  const h = makeHandoffCtx(repo, opts.agent ?? "build")
+  const mod = await import(PLUGIN_PATH)
+  try {
+    await mod.default.setup(h.ctx as any)
+  } finally {
+    if (prev === undefined) delete process.env.MODEL_FALLBACK_CONFIG
+    else process.env.MODEL_FALLBACK_CONFIG = prev
+  }
+  return { repo, ...h }
+}
+
+const hardFailEvent = (sid: string, agent = "build") => ({
+  sessionID: sid,
+  agent,
+  model: { providerID: "current-provider", id: "current-model" },
+  error: { type: "error", message: "forbidden", status: 403 },
+})
+
+describe("handoff 接线（T9 / T10）", () => {
+  test("预检不过（handoff.enabled=false）⇒ 不冻结（不写收尾态）、不建新会话", async () => {
+    const sid = "ses_hp_disabled_0001"
+    const { repo, hooks, switches, created, synthetics } = await setupHandoff({ sid, enabled: false })
+    await hooks.retry!(hardFailEvent(sid))
+    expect(switches.length).toBe(1)
+    expect(switches[0]!.model.providerID).toBe("free-provider")
+    expect(existsSync(path.join(repo, ".rddf", "state", "free-phase", `${sid}.json`))).toBe(false)
+    expect(created).toEqual([])
+    expect(synthetics).toEqual([])
+  })
+
+  test("预检不过（租约不在本会话）⇒ 不冻结", async () => {
+    const sid = "ses_hp_nolease_0002"
+    const { repo, hooks, switches, created } = await setupHandoff({ sid, lease: false })
+    await hooks.retry!(hardFailEvent(sid))
+    expect(switches.length).toBe(1)
+    expect(existsSync(path.join(repo, ".rddf", "state", "free-phase", `${sid}.json`))).toBe(false)
+    expect(created).toEqual([])
+  })
+
+  test("预检全过 ⇒ 写收尾态 + 注入一次收尾指令（尚未建新会话）", async () => {
+    const sid = "ses_hp_freeze_0003"
+    const { repo, hooks, synthetics, created } = await setupHandoff({ sid })
+    await hooks.retry!(hardFailEvent(sid))
+    expect(existsSync(path.join(repo, ".rddf", "state", "free-phase", `${sid}.json`))).toBe(true)
+    expect(synthetics.length).toBe(1)
+    expect(synthetics[0].text).toContain("handoff_dispatch")
+    expect(created).toEqual([])
+  })
+
+  test("idle 钩子：无收尾态的会话不交接（探针 P1：idle 对每个会话都触发）", async () => {
+    const sid = "ses_hp_idle_no_0004"
+    const { hooks, created } = await setupHandoff({ sid })
+    await hooks["experimental.idle"]({ sessionID: sid })
+    expect(created).toEqual([])
+  })
+
+  test("idle 兜底：收尾态会话 ⇒ 建新会话 + 切付费候选 + 墓碑 + 删收尾态 + 停旧会话", async () => {
+    const sid = "ses_hp_idle_yes_0005"
+    const { repo, hooks, switches, created, prompts, interrupts } = await setupHandoff({ sid })
+    writeFreePhaseMarker(repo, sid, "free-provider/free-model")
+    await hooks["experimental.idle"]({ sessionID: sid })
+    expect(created.length).toBe(1)
+    expect(switches.some((s) => s.sessionID === NEW_SID && s.model.providerID === "paid-provider" && s.model.id === "paid-model")).toBe(true)
+    expect(prompts.some((p) => p.sessionID === NEW_SID)).toBe(true)
+    expect(interrupts.some((i) => i.sessionID === sid)).toBe(true)
+    expect(existsSync(path.join(repo, ".rddf", "state", "handoff-tombstone", `${sid}.json`))).toBe(true)
+    expect(existsSync(path.join(repo, ".rddf", "state", "free-phase", `${sid}.json`))).toBe(false)
+    const material = readHandoffMaterial(repo, sid)
+    expect(material?.to_session).toBe(NEW_SID)
+    expect(material?.handoff_depth).toBe(1)
+    expect(material?.governance_tasks).toEqual([])
+    expect(material?.git.status.length).toBeGreaterThan(0)
+  })
+
+  test("冻结超时 ⇒ 删除收尾态、不交接", async () => {
+    const sid = "ses_hp_timeout_0006"
+    const { repo, hooks, created } = await setupHandoff({ sid, freezeTimeoutMs: 5 })
+    const dir = path.join(repo, ".rddf", "state", "free-phase")
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(
+      path.join(dir, `${sid}.json`),
+      JSON.stringify({
+        schema: "free-phase-v1",
+        sid,
+        since: new Date(Date.now() - 60_000).toISOString(),
+        model: "free-provider/free-model",
+      }),
+    )
+    await hooks["experimental.idle"]({ sessionID: sid })
+    expect(existsSync(path.join(dir, `${sid}.json`))).toBe(false)
+    expect(created).toEqual([])
+  })
+
+  test("handoff_dispatch 工具已注册；非收尾态拒绝；收尾态交接并落语义字段", async () => {
+    const sid = "ses_hp_tool_0007"
+    const { repo, hooks, tools, switches, created } = await setupHandoff({ sid })
+    const tool = tools.find((t) => t.name === "handoff_dispatch")
+    expect(tool, "handoff_dispatch 未注册").toBeTruthy()
+
+    const rejected = await tool.execute({ summary: "x" }, { sessionID: sid })
+    expect(JSON.parse(rejected.content).ok).toBe(false)
+    expect(created).toEqual([])
+
+    await hooks.retry!(hardFailEvent(sid))
+    writeFreePhaseMarker(repo, sid, "free-provider/free-model")
+    const res = await tool.execute(
+      { summary: "进展 A；下一步 B", tasks: ["T1"], governance_tasks: ["改 ADR"] },
+      { sessionID: sid },
+    )
+    const parsed = JSON.parse(res.content)
+    expect(parsed.ok).toBe(true)
+    const material = readHandoffMaterial(repo, sid)!
+    expect(material.summary).toBe("进展 A；下一步 B")
+    expect(material.tasks).toEqual(["T1"])
+    expect(material.governance_tasks).toEqual(["改 ADR"])
+    expect(switches.some((s) => s.sessionID === NEW_SID && s.model.id === "paid-model")).toBe(true)
+  })
+
+  test("角色继承（AC3）：旧角色读不到 / no-role ⇒ 不冻结；general ⇒ 照常冻结", async () => {
+    for (const [sid, role] of [
+      ["ses_hp_norole_0008", null],
+      ["ses_hp_no_role_0009", "no-role"],
+    ] as const) {
+      const { repo, hooks, switches, created } = await setupHandoff({ sid, role })
+      await hooks.retry!(hardFailEvent(sid))
+      expect(switches.length, `${sid} 应仍切 free`).toBe(1)
+      expect(existsSync(path.join(repo, ".rddf", "state", "free-phase", `${sid}.json`)), `${sid} 不得冻结`).toBe(false)
+      expect(created).toEqual([])
+    }
+    const sid = "ses_hp_general_0010"
+    const { repo, hooks, synthetics } = await setupHandoff({ sid, role: "general" })
+    await hooks.retry!(hardFailEvent(sid))
+    expect(existsSync(path.join(repo, ".rddf", "state", "free-phase", `${sid}.json`))).toBe(true)
+    expect(synthetics.length).toBe(1)
+  })
+
+  test("终态 ④：会话离开 free 段（switch 到 paid）⇒ 删除收尾态标记", async () => {
+    const sid = "ses_hp_leave_0011"
+    const { repo, hooks, switches } = await setupHandoff({ sid })
+    writeFreePhaseMarker(repo, sid, "free-provider/free-model")
+    const marker = path.join(repo, ".rddf", "state", "free-phase", `${sid}.json`)
+    expect(existsSync(marker)).toBe(true)
+    await hooks.retry!({
+      sessionID: sid,
+      agent: "build",
+      model: { providerID: "free-provider", id: "free-model" },
+      error: { type: "error", message: "forbidden", status: 403 },
+    })
+    expect(switches.some((s) => s.model.providerID === "paid-provider" && s.model.id === "paid-model")).toBe(true)
+    expect(existsSync(marker)).toBe(false)
   })
 })

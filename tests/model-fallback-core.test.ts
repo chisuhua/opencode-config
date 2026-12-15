@@ -19,6 +19,7 @@ import {
   mergedCandidates,
   modelKey,
   parseConfig,
+  pickPaidCandidate,
   planRetry,
   resetState,
   type FallbackState,
@@ -636,5 +637,65 @@ describe("buildChainWithTiers — 段标记与付费归属优先去重（ADR D1�
     //   新组链按**付费段归属优先** ⇒ 「dup」移到付费段位置（free 段不被它吃空）。
     expect(built.chain.map((m) => m.id)).toEqual(["m0", "f", "dup", "m1"])
     expect(built.tiers).toEqual(["paid", "free", "paid", "paid"])
+  })
+})
+
+describe("parseConfig — handoff 段（第二刀）", () => {
+  test("缺省 ⇒ enabled=false / confirmTimeoutMs=120000 / freezeTimeoutMs=600000", () => {
+    const cfg = parseConfig({})
+    expect(cfg.handoff).toEqual({ enabled: false, confirmTimeoutMs: 120_000, freezeTimeoutMs: 600_000 })
+  })
+
+  test("显式配置生效；非法数值回落默认", () => {
+    const cfg = parseConfig({
+      handoff: { enabled: true, confirmTimeoutMs: 5000, freezeTimeoutMs: -1 },
+    })
+    expect(cfg.handoff.enabled).toBe(true)
+    expect(cfg.handoff.confirmTimeoutMs).toBe(5000)
+    expect(cfg.handoff.freezeTimeoutMs).toBe(600_000)
+  })
+
+  test("真实配置 model-fallback.json：handoff 段存在且缺省未启用", () => {
+    const real = parseConfig(JSON.parse(readFileSync(new URL("../model-fallback.json", import.meta.url), "utf8")))
+    expect(real.handoff.enabled).toBe(false)
+    expect(real.handoff.confirmTimeoutMs).toBe(120_000)
+    expect(real.handoff.freezeTimeoutMs).toBe(600_000)
+  })
+})
+
+describe("pickPaidCandidate（AC7：付费段下一候选；跳过冷却；不得取 free）", () => {
+  const free = { build: [{ providerID: "free", id: "f1" }] }
+  const paid = {
+    build: [
+      { providerID: "paid", id: "p1" },
+      { providerID: "paid", id: "p2" },
+    ],
+  }
+
+  test("跳过冷却中的候选；不取 free 候选", () => {
+    const cooldown = new Map<string, number>([["paid/p1", 9999]])
+    const picked = pickPaidCandidate({ agent: "build", paid, free, cooldown, nowMs: 1000 })
+    expect(picked).toEqual({ providerID: "paid", id: "p2" })
+  })
+
+  test("已建链：index 0 链头不得作为目标（即便 tier 标记为 paid）；free 候选集内的模型被排除", () => {
+    const head = { providerID: "head", id: "h0" }
+    const built = buildChainWithTiers(head, free.build, paid.build)
+    const picked = pickPaidCandidate({ agent: "build", paid, free, built, cooldown: new Map(), nowMs: 1000 })
+    expect(picked).toEqual({ providerID: "paid", id: "p1" })
+  })
+
+  test("同模型同时出现在 free 与 paid ⇒ 付费归属优先（不因 freeKeys 被排除）", () => {
+    const overlap = { build: [{ providerID: "paid", id: "p1" }] }
+    const picked = pickPaidCandidate({ agent: "build", paid: overlap, free: overlap, cooldown: new Map(), nowMs: 1000 })
+    expect(picked).toEqual({ providerID: "paid", id: "p1" })
+  })
+
+  test("全部冷却 / 无候选 ⇒ null", () => {
+    const cooldown = new Map<string, number>([
+      ["paid/p1", 9999],
+      ["paid/p2", 9999],
+    ])
+    expect(pickPaidCandidate({ agent: "build", paid, free, cooldown, nowMs: 1000 })).toBeNull()
   })
 })

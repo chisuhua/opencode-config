@@ -111,6 +111,22 @@ describe("插件加载与 hook 注册", () => {
   })
 })
 
+describe("handoff 墓碑覆盖 commit 路径（C18）", () => {
+  test("墓碑会话 git commit ⇒ 被拒且理由可解释", async () => {
+    const dir = makeRepo()
+    setRole(dir, "builder", "ses_tomb")
+    mkdirSync(path.join(dir, ".rddf", "state", "handoff-tombstone"), { recursive: true })
+    writeFileSync(
+      path.join(dir, ".rddf", "state", "handoff-tombstone", "ses_tomb.json"),
+      JSON.stringify({ schema: "handoff-tombstone-v1", sid: "ses_tomb", handed_to: "ses_new", at: "2026-12-15T00:00:00.000Z" }),
+    )
+    writeFileSync(path.join(dir, "new.txt"), "new\n")
+    git(dir, ["add", "new.txt"])
+    const { hook } = await loadHook(dir)
+    await expect(hook(event(dir, "git commit -m x", "ses_tomb"))).rejects.toThrow(/已交接/)
+  })
+})
+
 describe("放行面（不该拦的）", () => {
   test("非 shell 工具 ⇒ 直接放行", async () => {
     const dir = makeRepo()

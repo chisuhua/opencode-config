@@ -212,6 +212,8 @@ export default Plugin.define({
           cwd: workRoot,
           repoRoot: workRoot,
           governanceRoot: homedir() + "/.config/opencode",
+          sessionID,
+          stateRoot,
         })
         if (!verdict.allowed) {
           violations.push({ file: verdict.relPath || file, reason: verdict.message ?? "越出角色写集" })

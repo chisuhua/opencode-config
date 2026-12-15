@@ -211,6 +211,11 @@
       }
     ]
   },
+  "handoff": {
+    "enabled": false,
+    "confirmTimeoutMs": 120000,
+    "freezeTimeoutMs": 600000
+  },
   "policy": {
     "maxSameModelRetries": 2,
     "maxRateLimitWaits": 2,

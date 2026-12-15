@@ -247,6 +247,28 @@ opencode service restart
 | `"log"`（默认） | 只写日志。会话里能看到的只有 **TUI 模型指示器的变化** |
 | `"synthetic"` | 额外在会话里发一条降级通知。**代价**：该消息会被当作新输入，**多触发一轮模型调用**，并把本轮降级状态重置 |
 
+### `handoff` —— 会话交接（第二刀；**缺省关闭**）
+
+```json
+{ "handoff": { "enabled": false, "confirmTimeoutMs": 120000, "freezeTimeoutMs": 600000 } }
+```
+
+| 键 | 默认 | 含义 |
+|---|---|---|
+| `enabled` | **false** | 总开关（交付即「未启用」）。false ⇒ 预检第 ① 项不过 ⇒ **不冻结、不派发新会话**；free 段降级**仍生效**（收尾在免费模型上做完） |
+| `confirmTimeoutMs` | 120000 | 投递后等待新会话**首条 assistant 消息**的上界；超时 ⇒ 补偿（claim 回指旧会话 + 释放收尾态） |
+| `freezeTimeoutMs` | 600000 | free 收尾期治理面冻结的上界（自标记写入起，**无论是否有在途尝试**）⇒ 超时删除标记，治理面恢复可写 |
+
+**启用后（`enabled: true`）的可见语义**：
+
+- **进入 free 档且交接可行性预检 6 项全过** ⇒ 写「收尾态」标记 ⇒ 该会话在 **`edit` / `write`** 面**不得改治理面路径**（治理任务必须写入 `governance_tasks` 移交清单）；非治理面路径照常收尾。
+- 插件注入一次收尾指令 ⇒ 模型收尾后调用 `handoff_dispatch`（参数：`summary` / `tasks` / `governance_tasks`）；模型未调用时由 `experimental.idle` 兜底。
+- 交接成立 ⇒ 生成 handoff 材料（`<stateRoot>/.rddf/state/handoff/<旧 sid>.json`）+ 墓碑（旧会话写面关闭）+ **新会话接手**（同 location、`agent=build`、**付费段下一候选**、**完整继承旧角色**）；旧会话被 `interrupt`。
+- **确认超时 / 投递失败** ⇒ **补偿**：claim 回指旧会话 + `holders` 同步 + 释放收尾态 + marker 持有者释放（`attempts` +1，上限 2）⇒ 不会出现「旧会话已停 + 新会话没开工」的两侧皆死。
+- 预检任一不过（`enabled=false` / `pair.json` 不可读 / 角色不可继承 / 租约非本会话 / 深度·频率·尝试超限 / 非 build 主会话）⇒ **不冻结**（治理面照常可做、治理任务留在本会话）。
+- ⚠ **冻结只在 `edit` / `write` 面生效**：`shell` 重定向 / `patch` 工具 / Code Mode 的 `Bun.file` **仍可绕开**（与既有写门八项免宣称同口径，如实登记不是「结构性挡住」）。
+- ⚠ **free 档仍不判定「是不是真的免费」**：`free` 段是配置语义（见 §1 的提醒）。
+
 ## 5. 排障
 
 ### 日志在哪

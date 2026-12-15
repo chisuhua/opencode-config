@@ -57,6 +57,11 @@ Git 可见集合**的文件，都会被算成「后端的产出」⇒ 既抬高 
 | **W5** | `plugins/model-fallback.ts` | 降级**日志** | `~/.local/share/opencode/model-fallback.log`（**常量**） | **否** | **否** | 任意会话 | 是 | 是 | 无 | ✅ **登记即可**（无风险） |
 | **W6** | `plugins/commit-observer.ts` | **提交观测**（归因证据） | `~/.local/share/opencode/commit-observations/<canonical workRoot 哈希>.jsonl` | 默认**否** | 默认**否** | 后端 / 主会话 | 是 | 是 | 低 | ✅ **已闭合（2026-12-12，`8341a7c`）**：`RDDF_COMMIT_OBSERVATIONS_DIR` 覆盖目录落在该仓 `workRoot` 内 ⇒ **忽略覆盖**、改用默认的**仓外**目录（写入方与读取方同一函数 ⇒ 口径一致）；落在仓外 ⇒ 照用（测试隔离缝仍有效）。⚠ 落地形态是「**忽略覆盖 + 写默认**」而非「抛错拒绝」—— 观测是**旁路证据**，写不进不得影响调用方。**判别力已反证**（临时去掉守卫 ⇒ 该例变红） |
 
+| **W7** | `plugins/model-fallback.ts` → `lib/handoff.ts` | 交接材料（骨架 / 模型语义） | `<stateRoot>/.rddf/state/handoff/<旧 sid>.json` | **`stateRoot = workRoot` 时：是**；linked worktree / submodule 下：否（落 stateRoot = 主仓 / superproject） | **否**（`.gitignore` 已登记 `.rddf/state/handoff/`） | **主 build 会话**（交接只给主会话 build；后端 / 子代理不产生） | 否（仅在 free 收尾期 / idle / `handoff_dispatch` 触发；后端不走交接） | 否（交接只给主会话 build） | 低—中 | ⚠ **登记（未闭合）**：按 `ADR-host-control-state-evidence-isolation` 判 **W 级**（落在证据窗内 ⇒ 与 W3 同类）；登记风险 ≠ 闭合 |
+| **W8** | `plugins/model-fallback.ts` → `lib/handoff.ts` | 交接**墓碑**（旧会话写面关闭真源） | `<stateRoot>/.rddf/state/handoff-tombstone/<旧 sid>.json` | 同 W7 | **否**（`.gitignore` 已登记 `.rddf/state/handoff-tombstone/`） | 主 build 会话（交接成立时写） | 否 | 否 | 低—中 | ⚠ **登记（未闭合）**：按 `ADR-host-control-state-evidence-isolation` 判 **W 级**（与 W3 同类）；登记风险 ≠ 闭合 |
+| **W9** | `plugins/model-fallback.ts` → `lib/handoff.ts` | **free 收尾态**标记（治理面冻结读点） | `<stateRoot>/.rddf/state/free-phase/<旧 sid>.json` | 同 W7 | **否**（`.gitignore` 已登记 `.rddf/state/free-phase/`） | 主 build 会话（进入 free 收尾档且预检全过） | 否 | 否 | 低—中 | ⚠ **登记（未闭合）**：按 `ADR-host-control-state-evidence-isolation` 判 **W 级**（与 W3 同类）；登记风险 ≠ 闭合 |
+| **W10** | `plugins/model-fallback.ts` → `lib/handoff.ts` | **交接幂等 marker**（盘级锁 + attempts / 频率窗口） | `<stateRoot>/.rddf/state/handoff-marker/<旧 sid>.json` | 同 W7 | **否**（`.gitignore` 已登记 `.rddf/state/handoff-marker/`） | 主 build 会话（交接尝试） | 否 | 否 | 低—中 | ⚠ **登记（未闭合）**：按 `ADR-host-control-state-evidence-isolation` 判 **W 级**（与 W3 同类）；登记风险 ≠ 闭合 |
+
 ### 2.1 边界外（按「调用链不可达」排除，不是「人工触发」）
 
 `scripts/**`（`commit-gate-doctor.ts` / `commit-gate-baseline-doctor.ts` / `role-switch.sh` 等）**未**被任何 `plugins/`

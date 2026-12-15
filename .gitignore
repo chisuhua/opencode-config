@@ -58,3 +58,10 @@ skills.disable/
 #   ⇒ `scripts/e2e-runtime.sh` 的 dirty 检查把整批判成「工作树脏」⇒ **巡检直接停摆**
 #   （2026-12-13 实测：新增该目录后巡检输出「工作树脏 ⇒ 本次不运行」）。
 .rddf/state/e2e-runtime-cases/
+
+# handoff（第二刀 ADR-model-fallback-handoff-tier）：交接材料 / 墓碑 / 收尾态 / 幂等锁
+# ⚠ 同样逐项登记（漏一条 ⇒ 工作树脏 ⇒ e2e 巡检停摆）
+.rddf/state/handoff/
+.rddf/state/handoff-tombstone/
+.rddf/state/free-phase/
+.rddf/state/handoff-marker/

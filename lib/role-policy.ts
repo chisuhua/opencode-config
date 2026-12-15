@@ -22,6 +22,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFil
 import { homedir } from "node:os"
 import path from "node:path"
 
+import { isTombstoned, tombstonePath } from "./handoff.ts"
 import type { Role } from "./role-identity.ts"
 
 export type WriteAction = "edit" | "write"
@@ -497,6 +498,15 @@ export interface WriteCheckInput {
    *   判定侧的机制面排除（见 `decideWrite`）**恒生效** ⇒ 注入不能用来拿机制代码写权。
    */
   governancePaths?: string[]
+  /** 会话身份（墓碑读点用；缺省 ⇒ 不做墓碑判定） */
+  sessionID?: string
+  /** 状态根（墓碑 / 收尾态读点用；= canonicalRoot 的 stateRoot ⇒ 不是 workRoot） */
+  stateRoot?: string
+  /**
+   * free 收尾态（D12 落地缝 (a)）：为真 ⇒ **治理面路径**在 `edit` / `write` 面被拒（治理任务须移交）。
+   * 调用点读 `<stateRoot>/.rddf/state/free-phase/<sid>.json`（`readFreePhase`，损坏 ⇒ fail-closed）。
+   */
+  freePhase?: boolean
 }
 
 export interface WriteCheckResult {
@@ -577,7 +587,17 @@ export function decideWrite(input: WriteCheckInput): WriteCheckResult {
     ...govWarn,
   })
 
+  // ⓪ 墓碑读点（D11）：**先于 denyAll 与治理面判定** ⇒ 写门与 commit 路径两个消费者同时覆盖
+  if (input.sessionID && input.stateRoot && isTombstoned(input.stateRoot, input.sessionID)) {
+    return deny(`该会话已交接（墓碑 ${path.relative(input.stateRoot, tombstonePath(input.stateRoot, input.sessionID))}）⇒ 写面关闭；后续工作请在新会话继续`)
+  }
+
   if (policy.denyAll) return deny(policy.why)
+
+  // ②-pre free 收尾期治理面冻结（D12 落地缝 (a)：夹在 denyAll 与治理面分支之间）
+  if (input.freePhase && gov.hit) {
+    return deny(`free 收尾期不得做治理面动作（${gov.relPath}）⇒ 治理任务请写入 handoff 的 governance_tasks 移交项`)
+  }
 
   // ② 治理面（表内路径）：产出归属 architect
   if (gov.hit) {

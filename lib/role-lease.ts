@@ -14,6 +14,7 @@ import { mkdirSync, readFileSync } from "node:fs"
 import path from "node:path"
 
 import { appendLedgerLine, withLock, writeJsonAtomic } from "./delegate-core.ts"
+import { isTombstoned } from "./handoff.ts"
 import { ROLES, type Role } from "./role-identity.ts"
 
 export interface Window {
@@ -117,6 +118,10 @@ export function applyRoleSwitch(
 
 /** 取锁 + 读-改-写 + 原子写。返回写入后的 role 对象（供测试/调用方读取）。 */
 export function switchRole(input: SwitchRoleInput): Record<string, any> {
+  // 墓碑读点（D11 第二个读点）：已交接会话的 role.json 写入口（含租约）一律关闭
+  if (isTombstoned(input.stateRoot, input.sessionID)) {
+    throw new Error(`role-lease: 会话 ${input.sessionID} 已交接（墓碑存在）⇒ 拒绝切换角色`)
+  }
   mkdirSync(path.join(input.stateRoot, STATE_REL), { recursive: true })
   const file = roleFilePath(input.stateRoot)
   const workRoot = input.workRoot ?? input.stateRoot
@@ -237,6 +242,9 @@ function mutatePartition(
   input: { stateRoot: string; sessionID: string; now?: () => Date; lock?: { staleMs?: number; deadlineMs?: number } },
   fn: (prev: Record<string, any>, sessions: Record<string, any>) => void,
 ): Record<string, any> {
+  if (isTombstoned(input.stateRoot, input.sessionID)) {
+    throw new Error(`role-lease: 会话 ${input.sessionID} 已交接（墓碑存在）⇒ 拒绝角色写入（grantWindow / clearWindow）`)
+  }
   mkdirSync(path.join(input.stateRoot, STATE_REL), { recursive: true })
   const file = roleFilePath(input.stateRoot)
   let written: Record<string, any> = {}

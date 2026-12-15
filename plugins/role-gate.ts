@@ -16,6 +16,8 @@ import path from "node:path"
 import { Plugin } from "@opencode/plugin"
 
 import { appendLedger, canonicalRoot, redactAndTruncate } from "../lib/delegate-core.ts"
+import { expireFreePhaseIfStale, isFreePhaseFrozen } from "../lib/handoff.ts"
+import { DEFAULT_HANDOFF_CONFIG, parseConfig } from "../lib/model-fallback-core.ts"
 import { readSessionPartition, resolveRole } from "../lib/role-identity.ts"
 import { checkLeaseForWrite } from "../lib/role-lease.ts"
 import { defaultGovernanceRoot, diagnoseWriteTarget, evaluateWrite, extractWriteTarget } from "../lib/role-policy.ts"
@@ -29,6 +31,16 @@ const WRITE_TOOLS = new Set(["edit", "write"])
  * ⚠ 这是**告警去重**，不是清单缓存 —— 生效清单永远是当次读到的结果。
  */
 let lastGovernanceWarning = ""
+
+/** 收尾态冻结超时（与 model-fallback 插件同一配置来源；读不到 ⇒ 默认值）。 */
+function handoffFreezeTimeoutMs(): number {
+  const file = process.env.MODEL_FALLBACK_CONFIG || path.join(homedir(), ".config", "opencode", "model-fallback.json")
+  try {
+    return parseConfig(JSON.parse(readFileSync(file, "utf8"))).handoff.freezeTimeoutMs
+  } catch {
+    return DEFAULT_HANDOFF_CONFIG.freezeTimeoutMs
+  }
+}
 
 /** 该会话是否在 `pair.json` 里登记过（派发面登记的权威标记；文件缺失/损坏 ⇒ false）。 */
 function isRegisteredBackend(stateRoot: string, sessionID: string): boolean {
@@ -123,6 +135,9 @@ export default Plugin.define({
 
       // 后端识别（AC17）：`parentID` 不可靠（`ctx.session.create` 不设）⇒ 补两条登记面判据
       const partition = readSessionPartition(stateRoot, sessionID)
+      // 收尾期冻结（D12）：先做超时终态（删除过期标记），再读「文件存在即冻结」（损坏 ⇒ fail-closed）
+      expireFreePhaseIfStale(stateRoot, sessionID, handoffFreezeTimeoutMs())
+      const freePhase = isFreePhaseFrozen(stateRoot, sessionID)
       const result = evaluateWrite({
         agent,
         parentID: session?.parentID ?? null,
@@ -133,6 +148,9 @@ export default Plugin.define({
         filePath,
         cwd,
         repoRoot: workRoot,
+        sessionID,
+        stateRoot,
+        freePhase,
       })
 
       // ⚠ **治理面清单降级告警**（ADR-governance-paths-ownership D2.4）：配置缺失 / 损坏 / 缺核心集

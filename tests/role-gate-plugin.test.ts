@@ -85,6 +85,55 @@ async function loadHook(fx: Fx, agent = "build", extra: Record<string, unknown> 
 
 const writeEvent = (filePath: string, tool = "write"): any => ({ tool, input: { path: filePath }, sessionID: SID })
 
+describe("handoff：墓碑 + 收尾期治理面冻结（接线层）", () => {
+  test("墓碑会话 edit/write 被拒（含已交接）", async () => {
+    const fx = makeFixture({ role: "builder" })
+    const dir = path.join(fx.state, "handoff-tombstone")
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(
+      path.join(dir, `${SID}.json`),
+      JSON.stringify({ schema: "handoff-tombstone-v1", sid: SID, handed_to: "ses_new", at: "2026-12-15T00:00:00.000Z" }),
+    )
+    const { hook } = await loadHook(fx)
+    await expect(hook(writeEvent(path.join(fx.repo, "src", "foo.ts")))).rejects.toThrow(/已交接/)
+  })
+
+  test("free 收尾态：治理面写入被拒（移交），非治理面放行", async () => {
+    const fx = makeFixture({ role: "builder" })
+    const dir = path.join(fx.state, "free-phase")
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(
+      path.join(dir, `${SID}.json`),
+      JSON.stringify({ schema: "free-phase-v1", sid: SID, since: new Date().toISOString(), model: "opencode/free" }),
+    )
+    const { hook } = await loadHook(fx)
+    await expect(hook(writeEvent(GOV_FILE))).rejects.toThrow(/移交/)
+    await expect(hook(writeEvent(path.join(fx.repo, "src", "foo.ts")))).resolves.toBeUndefined()
+  })
+
+  test("free 收尾态：不可读标记 ⇒ fail-closed（治理面写入被拒）", async () => {
+    const fx = makeFixture({ role: "builder" })
+    const dir = path.join(fx.state, "free-phase")
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(path.join(dir, `${SID}.json`), "{ broken")
+    const { hook } = await loadHook(fx)
+    await expect(hook(writeEvent(GOV_FILE))).rejects.toThrow(/移交/)
+  })
+
+  test("D5 已知洞负例：free 收尾期 `patch` 工具改治理面路径 ⇒ 成功（不在 edit/write 门控面）", async () => {
+    const fx = makeFixture({ role: "builder" })
+    const dir = path.join(fx.state, "free-phase")
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(
+      path.join(dir, `${SID}.json`),
+      JSON.stringify({ schema: "free-phase-v1", sid: SID, since: new Date().toISOString(), model: "opencode/free" }),
+    )
+    const { hook } = await loadHook(fx)
+    // ⚠ 断言的是「成功」（不是「被拒」）：patch 不在 WRITE_TOOLS ⇒ 门控不拦截（如实登记的已知洞）
+    await expect(hook(writeEvent(GOV_FILE, "patch"))).resolves.toBeUndefined()
+  })
+})
+
 /** `ledger.jsonl` 的行（不存在 ⇒ 空数组）。 */
 function ledgerRows(fx: Fx): any[] {
   if (!existsSync(fx.ledger)) return []

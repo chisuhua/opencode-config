@@ -44,6 +44,21 @@ import { homedir } from "node:os"
 import path from "node:path"
 
 import { Plugin } from "@opencode/plugin"
+import { canonicalRoot } from "../lib/delegate-core.ts"
+import { readSessionPartition, resolveRole, type Role } from "../lib/role-identity.ts"
+import { leaseKey, readClaims } from "../lib/role-lease.ts"
+import {
+  checkHandoffFeasibility,
+  enterFreePhase,
+  expireFreePhaseIfStale,
+  isFreePhaseFrozen,
+  isWithinHandoffLimits,
+  readFreePhaseMarker,
+  removeFreePhase,
+  runHandoff,
+  type HandoffFeasibility,
+  type HandoffOutcome,
+} from "../lib/handoff.ts"
 import {
   DEFAULT_POLICY,
   agentIds,
@@ -52,7 +67,9 @@ import {
   formatModel,
   indexOfModel,
   mergedCandidates,
+  modelKey,
   parseConfig,
+  pickPaidCandidate,
   planRetry,
   resetState,
   type BuiltChain,
@@ -86,6 +103,13 @@ const touched = new Map<string, number>()
 /** 插件在 server 启动时加载；启动日志只打一次 */
 let announced = false
 
+/** 交接收尾指令已注入的会话（每会话一次；避免每轮重发） */
+const handoffInstructed = new Set<string>()
+/** 交接进行中的会话（同进程并发保护；盘级还有 marker） */
+const handoffInFlight = new Set<string>()
+/** 已切到 free 段的会话（用户手动 /model 切回不可观测 ⇒ 仅在本插件观测到的切换上维护） */
+const freeTierSessions = new Map<string, ModelRef>()
+
 export default Plugin.define({
   id: "model-fallback",
   async setup(ctx: any) {
@@ -109,6 +133,247 @@ export default Plugin.define({
     const notifyMode: NotifyMode = config.notify
     // ⚠ 合并逻辑在**内核**（可单测）⇒ 只配了 `free` 段的 agent 也不会被整段跳过
     const { free, paid } = mergedCandidates(config)
+    const handoffCfg = config.handoff
+
+    // ── handoff（第二刀：ADR-model-fallback-handoff-tier）────────────────────
+    const rootsFor = async (sessionID: string): Promise<{ stateRoot: string; workRoot: string; session: any } | null> => {
+      try {
+        const get = (ctx as any).session?.get
+        if (typeof get !== "function") return null
+        const session = await get({ sessionID })
+        const cwd = session?.location?.directory
+        if (typeof cwd !== "string" || cwd.length === 0) return null
+        const { stateRoot, workRoot } = canonicalRoot(cwd)
+        return { stateRoot, workRoot, session }
+      } catch (e: any) {
+        log(`handoff: 取会话根失败 (${sessionID}): ${String(e?.message ?? e)}`)
+        return null
+      }
+    }
+
+    /** `pair.json` 可读性（缺失视作空表可读；损坏 / 读失败 ⇒ 不可读 ⇒ fail-closed）。 */
+    const readPairInfo = (stateRoot: string): { readable: boolean; has: (sid: string) => boolean } => {
+      try {
+        const raw = readFileSync(path.join(stateRoot, ".rddf", "state", "pair.json"), "utf8")
+        const doc = JSON.parse(raw)
+        if (!doc || typeof doc !== "object") return { readable: false, has: () => false }
+        const pairs = doc.pairs && typeof doc.pairs === "object" ? doc.pairs : {}
+        return { readable: true, has: (sid) => sid in pairs }
+      } catch (e: any) {
+        if (e?.code === "ENOENT") return { readable: true, has: () => false }
+        return { readable: false, has: () => false }
+      }
+    }
+
+    /** 付费段下一候选（跳过冷却中的候选；不得取 free 段候选）。 */
+    const pickPaidTarget = (agent: string, sessionID: string): ModelRef | null => {
+      return pickPaidCandidate({
+        agent,
+        paid,
+        free,
+        built: chains.get(sessionID),
+        cooldown,
+        nowMs: Date.now(),
+      })
+    }
+
+    const computeFeasibility = async (
+      sessionID: string,
+      agent: string,
+    ): Promise<{
+      stateRoot: string
+      workRoot: string
+      session: any
+      role: Role | null
+      feasibility: HandoffFeasibility
+    } | null> => {
+      const r = await rootsFor(sessionID)
+      if (!r) return null
+      const pair = readPairInfo(r.stateRoot)
+      let partitionRoleClass: string | null = null
+      try {
+        partitionRoleClass = readSessionPartition(r.stateRoot, sessionID)?.roleClass ?? null
+      } catch {
+        partitionRoleClass = null
+      }
+      const isBuildMain = agent === "build" && !r.session?.parentID && !pair.has(sessionID) && !partitionRoleClass
+      const resolved = resolveRole({
+        stateRoot: r.stateRoot,
+        globalRoot: homedir(),
+        sessionID,
+        agent,
+      })
+      // 角色读不到（落 default）/ 告警（保守 no-role）⇒ null ⇒ 预检不过
+      const role: Role | null =
+        resolved.warning || resolved.source === "default" ? null : (resolved.role as Role)
+      const claims = readClaims(r.stateRoot)
+      let leaseHolderOk = false
+      if (!claims.corrupt && role && role !== "no-role") {
+        const claim = claims.file.claims[leaseKey(r.workRoot, role)]
+        leaseHolderOk = !!claim && claim.state === "active" && claim.session_id === sessionID
+      }
+      const feasibility: HandoffFeasibility = {
+        enabled: handoffCfg.enabled,
+        pairReadable: pair.readable,
+        role: role ?? null,
+        leaseHolderOk,
+        limitsOk: isWithinHandoffLimits(r.stateRoot, sessionID, Date.now()),
+        isBuildMainSession: isBuildMain,
+      }
+      return { ...r, role, feasibility }
+    }
+
+    const onEnteredFreeTier = async (sessionID: string, agent: string, to: ModelRef): Promise<void> => {
+      freeTierSessions.set(sessionID, { ...to })
+      if (!handoffCfg.enabled) {
+        log(`handoff: handoff.enabled=false ⇒ 不冻结（free 收尾照常）；session=${sessionID}`)
+        return
+      }
+      const info = await computeFeasibility(sessionID, agent)
+      if (!info) return
+      const check = checkHandoffFeasibility(info.feasibility)
+      const target = pickPaidTarget(agent, sessionID)
+      if (!check.ok || !target) {
+        log(
+          `handoff: 预检不过 ⇒ 不冻结（${[...check.failures, ...(target ? [] : ["付费段无可选候选"])].join("; ")}）；session=${sessionID}`,
+        )
+        return
+      }
+      const res = enterFreePhase(info.stateRoot, sessionID, formatModel(to), info.feasibility)
+      if (!res.frozen) {
+        log(`handoff: 进入 free 收尾态失败（${res.failures.join("; ")}）`)
+        return
+      }
+      log(`handoff: free 收尾态冻结（role=${info.role}, target=${formatModel(target)}）；session=${sessionID}`)
+      if (!handoffInstructed.has(sessionID)) {
+        handoffInstructed.add(sessionID)
+        await sendNotice(
+          ctx,
+          sessionID,
+          `[handoff] 当前已切到免费模型收尾档。请先完成在飞任务收尾；完成后调用 handoff_dispatch 工具并给出 summary / tasks / governance_tasks。` +
+            `收尾期不得直接修改治理面文件 —— 治理任务一律写入 governance_tasks 移交。`,
+          log,
+        )
+      }
+    }
+
+    const performHandoff = async (
+      sessionID: string,
+      extra: { summary?: string; tasks?: unknown[]; governanceTasks?: unknown[] },
+    ): Promise<HandoffOutcome> => {
+      if (handoffInFlight.has(sessionID)) {
+        return { status: "aborted", stage: "in-flight", reason: "该会话交接已在进行中" }
+      }
+      handoffInFlight.add(sessionID)
+      try {
+        const r = await rootsFor(sessionID)
+        if (!r) return { status: "aborted", stage: "session", reason: "取不到会话信息" }
+        const agent = typeof r.session?.agent === "string" ? r.session.agent : ""
+        const info = await computeFeasibility(sessionID, agent)
+        if (!info) return { status: "aborted", stage: "session", reason: "取不到会话信息" }
+        const check = checkHandoffFeasibility(info.feasibility)
+        if (!check.ok || !info.role) {
+          return { status: "aborted", stage: "precheck", reason: `预检不过：${check.failures.join("; ")}` }
+        }
+        const target = pickPaidTarget(agent, sessionID)
+        if (!target) {
+          return { status: "aborted", stage: "target", reason: "付费段无可选候选（全部冷却或未配置）" }
+        }
+        // git 事实来源 = ctx.vcs（探针 P4：不假定 child_process）
+        let git: { base?: string; status?: unknown[] } = { base: "", status: [] }
+        try {
+          const st = await (ctx as any).vcs?.status?.()
+          if (Array.isArray(st)) git = { ...git, status: st.slice(0, 50) }
+        } catch {
+          /* 事实缺失不阻断交接（骨架仍可用） */
+        }
+        const outcome = await runHandoff({
+          ctx,
+          stateRoot: info.stateRoot,
+          workRoot: info.workRoot,
+          fromSession: sessionID,
+          agent,
+          role: info.role,
+          location: info.session?.location,
+          permissions: (info.session as any)?.permissions,
+          targetModel: target,
+          git,
+          summary: typeof extra.summary === "string" ? extra.summary : "",
+          tasks: Array.isArray(extra.tasks) ? extra.tasks : [],
+          governanceTasks: Array.isArray(extra.governanceTasks) ? extra.governanceTasks : [],
+          confirmTimeoutMs: handoffCfg.confirmTimeoutMs,
+          now: () => new Date(),
+          log,
+        })
+        if (outcome.status === "handed-off") {
+          freeTierSessions.delete(sessionID)
+          handoffInstructed.delete(sessionID)
+        }
+        return outcome
+      } finally {
+        handoffInFlight.delete(sessionID)
+      }
+    }
+
+    const handleIdle = async (sessionID: string): Promise<void> => {
+      // ⚠ 探针 P1：`experimental.idle` 对**每个会话每次空闲**都触发 ⇒ 必须先判收尾态
+      if (handoffInFlight.has(sessionID)) return
+      const r = await rootsFor(sessionID)
+      if (!r) return
+      const fp = readFreePhaseMarker(r.stateRoot, sessionID)
+      if (fp.status === "absent") return
+      if (fp.status === "present") {
+        if (expireFreePhaseIfStale(r.stateRoot, sessionID, handoffCfg.freezeTimeoutMs)) {
+          log(`handoff: 冻结超时 ⇒ 删除收尾态标记；session=${sessionID}`)
+          return
+        }
+      }
+      if (!handoffCfg.enabled) return
+      const agent = typeof r.session?.agent === "string" ? r.session.agent : ""
+      if (agent !== "build") return
+      const outcome = await performHandoff(sessionID, {})
+      log(`handoff: idle 兜底 ⇒ ${outcome.status}${outcome.status === "handed-off" ? ` (${outcome.toSession})` : `: ${outcome.reason}`}`)
+    }
+
+    /** `handoff_dispatch` 工具（T10；先例 `plugins/delegate.ts` 的 `ctx.tool.transform`）。 */
+    const handoffDispatchTool = () => ({
+      name: "handoff_dispatch",
+      description:
+        "在 free 收尾档完成在飞任务后调用：提交 handoff 语义摘要并派发新会话接手（summary / tasks / governance_tasks 均可选）。",
+      input: {
+        type: "object",
+        properties: {
+          summary: { type: "string", description: "语义收尾摘要（当前进展 / 下一步 / 注意事项）" },
+          tasks: { type: "array", description: "剩余任务列表" },
+          governance_tasks: { type: "array", description: "治理面移交项（free 收尾期不得做治理面动作）" },
+        },
+        additionalProperties: false,
+      },
+      options: { codemode: false },
+      async execute(input: any, toolContext: any) {
+        const sessionID = typeof toolContext?.sessionID === "string" ? toolContext.sessionID : ""
+        if (!sessionID) return { content: JSON.stringify({ ok: false, error: "缺 sessionID" }) }
+        const r = await rootsFor(sessionID)
+        if (!r) return { content: JSON.stringify({ ok: false, error: "取不到会话信息" }) }
+        const frozen = isFreePhaseFrozen(r.stateRoot, sessionID)
+        if (!frozen && !freeTierSessions.has(sessionID)) {
+          return { content: JSON.stringify({ ok: false, error: "当前会话不在 free 收尾态" }) }
+        }
+        const args = input && typeof input === "object" ? input : {}
+        const outcome = await performHandoff(sessionID, {
+          summary: typeof args.summary === "string" ? args.summary : "",
+          tasks: Array.isArray(args.tasks) ? args.tasks : [],
+          governanceTasks: Array.isArray(args.governance_tasks) ? args.governance_tasks : [],
+        })
+        return { content: JSON.stringify({ ok: outcome.status === "handed-off", outcome }) }
+      },
+    })
+
+    if (typeof (ctx as any).tool?.transform === "function") {
+      await (ctx as any).tool.transform((editor: any) => {
+        editor.add(handoffDispatchTool())
+      })
+    }
 
     if (!announced) {
       announced = true
@@ -206,6 +471,14 @@ export default Plugin.define({
       states.set(event.sessionID, plan.state)
       const tier = built.tiers[chain.indexOf(to)] === "free" ? "free" : "paid"
       log(`${agent}: ${formatModel(from)} -> ${formatModel(to)} [${tier}]; ${describeError(error)}`)
+      if (tier === "free") {
+        await onEnteredFreeTier(event.sessionID, agent, to)
+      } else {
+        // 终态 ④：会话离开 free 段 ⇒ 删除收尾态标记
+        freeTierSessions.delete(event.sessionID)
+        const r = await rootsFor(event.sessionID)
+        if (r) removeFreePhase(r.stateRoot, event.sessionID)
+      }
       if (notifyMode === "synthetic") {
         await sendNotice(
           ctx,
@@ -224,6 +497,15 @@ export default Plugin.define({
       touched.set(event.sessionID, Date.now())
       pruneSessions()
     })
+
+    // 空闲兜底（D5）：⚠ 探针 P1 实测 idle 对**每个会话每次空闲**都触发 ⇒ handleIdle 先判收尾态
+    if (typeof (ctx as any).session?.hook === "function") {
+      await (ctx as any).session.hook("experimental.idle", async (event: any) => {
+        const sessionID = typeof event?.sessionID === "string" ? event.sessionID : ""
+        if (!sessionID) return
+        await handleIdle(sessionID)
+      })
+    }
   },
 })
 
