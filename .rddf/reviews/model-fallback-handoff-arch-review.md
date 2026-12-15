@@ -80,3 +80,16 @@
 - 关联 change：`backlog: model-fallback-handoff-tier`（architect 不创建 openspec change；立项后由 planner 回填 AC 编号与 AC 映射）。
 - **ADR 完成的标志**核对：① 四要素齐（元数据 / 背景与问题 / 决策 D1–D14 / 选项对比表 16 行 / 后果·代价 / Verification V1–V12 分组）✅ ② oracle + critic 双审完成、BLOCKER 全闭合并经复审验闭合 ✅ ③ Status 已由 Draft 转 **Proposed** ✅ ④ 关联 change 已登记（`backlog:` 占位）✅ ⑤ 审稿报告已落 `.rddf/reviews/model-fallback-handoff-arch-review.md`，且 ADR 元数据已写该指针 ✅
 - 下一步（交用户）：签批 ⇒ Status 转 `Accepted`；或退回继续修订。
+
+## 9. 收口回填（2026-12-15，architect）
+
+立项与第一刀落地后对本 ADR 做的**两处回填**（都属 §4 收口动作，**不改变任何决策内容**）：
+
+| # | 回填 | 依据 | 为何不重跑审查 |
+|---|---|---|---|
+| 1 | 元数据「关联 change」由 `backlog: model-fallback-handoff-tier` 占位改为**两刀**（`model-fallback-free-tier` 已归档 + `model-fallback-handoff-tier` planned）；新增「AC 映射」行（V1–V12 分组 ↔ 两刀的 AC 编号） | ADR 完成标志第 4 条（关联 change 落库或登记）＋ 该行原文自述「立项后回填」 | 决策面（D1–D14 / 选项对比表 / 后果 / Verification 判据）**逐字未动**；回填的是原文承诺「暂缺」的元数据 |
+| 2 | 「已知边界」增一条 **`backlog: free-tier-stickiness-bound`**（free 档在**非交接会话**上的停留上界未定 ⇒ 成功切到免费档后会一直停在最弱模型） | verifier 第 1 轮 finding 的连带登记（该边界属**另一条决策**，不在本 ADR 的决策面） | 这是**登记**（把未决问题如实写进「已知边界」），不是把它写成已决 —— 与「把未决写成已决」正好相反 |
+
+**未改**：D2 的「**按位置**（已经在 free 段里）」原文**本就正确** —— verifier 抓到的回归根因是**工作规格**把它代理成「当前模型 ∈ freeKeys」；订正落在规格（§2.1 增 A14）与实现，**不在 ADR**（无需 oracle 复审）。
+
+**Status 仍为 `Proposed`**：`Accepted` 需用户签批。⚠ 如实记录一处流程偏差：第一刀的实施与归档发生在 ADR 仍为 `Proposed` 时（由用户指示推进），签批尚未完成 —— 待用户签批后本 ADR 才满足完成标志第 3 条的全部语义。

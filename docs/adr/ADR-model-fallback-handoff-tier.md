@@ -8,7 +8,8 @@
 | Date | 2026-12-14 |
 | Author | architect（主会话） |
 | Parent | `ADR-role-aware-permissions`（分角色写集门控 + D5 八项免宣称）、`ADR-role-session-identity`（身份解析与 session 分区）、`ADR-front-multi-backend`（同一 worktree 单写入者）、`ADR-host-control-state-evidence-isolation`（控制面写入与证据窗隔离）。⚠ **术语消歧**：本篇的「handoff」= **降级会话交接**（同一工作树的会话接力）；与 `ADR-backend-handoff-role-class` 的「handoff」= **能力类交接**（派发后端交回主会话）**同名不同构** |
-| 关联 change | `backlog: model-fallback-handoff-tier`（**尚未立项** ⇒ AC 映射暂缺；立项后由 planner 回填 change 的 AC 编号，并与本文 V1–V12 分组逐条对应） |
+| 关联 change | **两刀**：`model-fallback-free-tier`（**已归档** 2026-12-15 ⇒ `openspec/changes/archive/2026-12-15-model-fallback-free-tier/`）+ `model-fallback-handoff-tier`（**planned** ⇒ `openspec/changes/model-fallback-handoff-tier/`） |
+| AC 映射 | **V1**（链与档位）↔ `model-fallback-free-tier` 的 **AC2–AC10 + AC16**（规格 §2.1 A1–A14）；**V2–V6**（交接对象 / 事务与租约 / 收尾期冻结 / 失败路径 / 交接上限）↔ `model-fallback-handoff-tier` 的 **AC1–AC16**（规格 §2.2–§2.4）；**V7**（落地登记）↔ 两刀的登记项（free-tier 的 AC1 / AC15 + handoff-tier 的 AC18）；**V8**（回归）↔ 两刀共用；**V9–V12**（探针）↔ `model-fallback-handoff-tier` 的**探针门**章节。逐条口径以各 change 的 proposal 为准 |
 | 工作规格 | `.rddf/reviews/model-fallback-handoff-spec.md`（落地登记清单 + 判据全表 + 载荷表 + 落点字段） |
 | 审稿报告 | `.rddf/reviews/model-fallback-handoff-arch-review.md`（审查链、各轮 finding 与闭合证据、遗留清扫） |
 
@@ -178,6 +179,7 @@ free 段的尝试**独立计数**（不占 `state.switches >= chain.length * 2` 
 - **交接只给主会话 `build`**（用户已定）：判定复用既有信号（`pair.json` 登记 + `role.json` 分区 `role_class` + `parentID`，与 `plugins/role-gate.ts:124` 同源）⇒ 被派发后端与子代理不产生交接，但照常享受 free 段降级。
 - **plan 侧会话不交接**（已知边界）。
 - **`pair.json` 不可读 ⇒ fail-closed（不交接）**：`isRegisteredBackend` 读失败返回 false（`plugins/role-gate.ts:34-42`）⇒ 一个 `pair.json` 丢失的后端会被误当主会话而发起交接。
+- **free 档在非交接会话上的停留上界未定**（`backlog: free-tier-stickiness-bound`，2026-12-15 第一刀归档时登记）：`plan` / `front` / 被派发后端 / 子代理**享受 free 档但不交接** ⇒ 成功切到免费档后会一直停在最弱模型（降级是**会话级粘滞**的）。本 ADR **不**定这个上界 —— 它属另一条决策（何时离开 free 档回到付费链），需另立 ADR。
 
 ### D14 落地必须同批完成的仓内登记（缺一条即红或静默失效）
 
