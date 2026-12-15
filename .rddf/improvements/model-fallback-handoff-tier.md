@@ -1,5 +1,5 @@
 ---
-状态: 已立项（待实施；前置：ADR 转 Accepted + 第一刀落地）
+状态: "✅ **已完成并归档**（2026-12-15 归档）"
 优先级: P1
 revision_count: 0
 ---
@@ -7,11 +7,12 @@ revision_count: 0
 # improvement: model-fallback-handoff-tier — 会话交接档：free 收尾后派发新会话接手，旧会话停工
 
 > 5 段草稿（Why / What Changes / Acceptance / Capabilities / Impact）。planner 产出。
-> **实施状态**：已立项（2026-12-14）—— 方案已定、change 已建（`openspec/changes/model-fallback-handoff-tier/`），待实施；**实施前置 = ① `docs/adr/ADR-model-fallback-handoff-tier.md` 转 `Accepted` ② 第一刀 `model-fallback-free-tier` 已落地**（交接依赖 free 段的**段边界**）。
+> **实施状态**：✅ **已归档**（2026-12-15）⇒ `openspec/changes/archive/2026-12-15-model-fallback-handoff-tier/`；验收报告 `.rddf/reviews/model-fallback-handoff-tier-verify.md`（verdict **pass**，第 1 轮）；critic 审稿 **APPROVE_WITH_CONDITIONS**（0 BLOCKER / 4 SHOULD_FIX，处置见 change 的 `design.md` §3；残余 #1/#3 归 architect、#4 归探针 V13）。
+> ⚠ ADR 状态仍为 **Proposed**（待用户签批 `Accepted`；第一刀与第二刀均在 Proposed 时实施归档，流程偏差已记录在 `.rddf/reviews/model-fallback-handoff-arch-review.md` §9）。
 > 决策：`docs/adr/ADR-model-fallback-handoff-tier.md`（**Proposed**，2026-12-14；metis 1 轮 + oracle 2 轮 + critic 4 轮，BLOCKER 全闭并经复审验闭合）
 > 规格：`.rddf/reviews/model-fallback-handoff-spec.md`（落地登记清单 + 判据全表 + 载荷表 + 四个落点字段定义）
 > 审稿报告：`.rddf/reviews/model-fallback-handoff-arch-review.md`
-> 逐条验收：**以 `openspec/changes/model-fallback-handoff-tier/proposal.md` 的 AC 表为唯一真源**（AC1–AC18）
+> 逐条验收：**以 `openspec/changes/archive/2026-12-15-model-fallback-handoff-tier/proposal.md` 的 AC 表为唯一真源**（AC1–AC18）
 > planner 审查：metis 1 轮（pair 级 27 条 finding 的**全量处置记录见** `.rddf/improvements/model-fallback-free-tier.md` §7；本条只列与 B+C 直接相关的处置）
 > ⚠ **本 change 是「两刀」的第二刀**：`model-fallback-free-tier`（A）｜`model-fallback-handoff-tier`（本条，B+C）。
 
@@ -83,7 +84,7 @@ ADR 的解法（B+C）：收尾完成后生成 **handoff 上下文文件**，**�
 
 ## Acceptance
 
-**逐条验收以 `openspec/changes/model-fallback-handoff-tier/proposal.md` 的 AC 表为唯一真源**（AC1–AC18）—— 本文件不复述判据。
+**逐条验收以 `openspec/changes/archive/2026-12-15-model-fallback-handoff-tier/proposal.md` 的 AC 表为唯一真源**（AC1–AC18）—— 本文件不复述判据。
 
 AC 分三层（规格 §2）：① **feature 级 AC**（18 条）② **探针门**（token，**不勾选**）③ **回归口径**（单列，标「非本功能判据」）。
 
