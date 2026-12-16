@@ -1886,8 +1886,66 @@ describe("subagent 输入契约：规则真源 ↔ prompt / description 一致",
       expect(shell[pat], `ask 档缺「${pat}」⇒ 直写角色状态文件不会被拦`).toBe("ask")
     }
     // 只读形态显式 allow（否则每回合读一次角色都要弹窗 ⇒ 诱导用户点 Allow always ⇒ 反向拆掉 D5③）
-    for (const pat of ["cat *role.json*", "head *role.json*", "tail *role.json*"]) {
+    // ⚠ 已知残余（D5①）：`cat/head/tail/ls/stat/wc/grep/rg *role-claims.json*` 的放行使
+    //   `cat /tmp/payload > .rddf/state/role-claims.json` 这类重定向写盘由 ask 变为 allow
+    //   （role.json 侧 `cat/head/tail` 本就有同后门；`echo >` / `sed -i` / `tee` / `cp` /
+    //   解释器形态仍走 ask）。role-claims 确需 `cat` 排查，保留放行。
+    const READ_ONLY_PATS = [
+      "cat *role.json*",
+      "head *role.json*",
+      "tail *role.json*",
+      "ls *role.json*",
+      "stat *role.json*",
+      "wc *role.json*",
+      "grep *role.json*",
+      "rg *role.json*",
+      "cat *role-claims.json*",
+      "head *role-claims.json*",
+      "tail *role-claims.json*",
+      "ls *role-claims.json*",
+      "stat *role-claims.json*",
+      "wc *role-claims.json*",
+      "grep *role-claims.json*",
+      "rg *role-claims.json*",
+    ]
+    const keys = Object.keys(shell)
+    const askIdxRole = keys.indexOf("*role.json*")
+    const askIdxClaims = keys.indexOf("*role-claims.json*")
+    expect(askIdxRole, "缺 *role.json* ask 键").toBeGreaterThanOrEqual(0)
+    expect(askIdxClaims, "缺 *role-claims.json* ask 键").toBeGreaterThanOrEqual(0)
+    for (const pat of READ_ONLY_PATS) {
       expect(shell[pat], `只读形态「${pat}」应显式 allow`).toBe("allow")
+      // last-match-wins：只读 allow 必须排在对应 ask 之后，否则会被 ask 覆盖（挂起回归）
+      const askIdx = pat.includes("role-claims") ? askIdxClaims : askIdxRole
+      expect(
+        keys.indexOf(pat),
+        `只读形态「${pat}」须写在对应 ask 之后（宿主按 last-match-wins）`,
+      ).toBeGreaterThan(askIdx)
+    }
+    // ⚠ `rg --pre <cmd>` 会执行任意子命令 ⇒ 必须显式 ask，且排在两条 rg 只读 allow 之后
+    expect(shell["rg *--pre*"], "rg --pre 是命令执行旁路，必须显式 ask").toBe("ask")
+    expect(keys.indexOf("rg *--pre*")).toBeGreaterThan(
+      Math.max(keys.indexOf("rg *role.json*"), keys.indexOf("rg *role-claims.json*")),
+    )
+    // 写 / 执行形态负例：按宿主 last-match-wins 求最终档位，仍须为 ask（防 allow 例外蠕变）
+    const escapeRe = (s: string) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")
+    const effectiveLevel = (cmd: string): string => {
+      let level = "ask"
+      for (const k of keys) {
+        const re = new RegExp("^" + k.split("*").map(escapeRe).join(".*") + "$")
+        if (re.test(cmd)) level = shell[k]
+      }
+      return level
+    }
+    for (const cmd of [
+      "echo x > .rddf/state/role.json",
+      "sed -i s/a/b/ .rddf/state/role.json",
+      "python3 -c pass .rddf/state/role.json",
+      "tee .rddf/state/role-claims.json",
+      "rg --pre id x .rddf/state/role.json",
+      "rg --pre=id x .rddf/state/role-claims.json",
+    ]) {
+      expect(effectiveLevel(cmd), `写/执行形态「${cmd}」应仍落 ask`).toBe("ask")
     }
     // ⚠ **edit 形态也要 ask**（critic BLOCKER B3）：只加 shell ⇒ builder 用 `edit` 直写状态文件无 ask
     const edit = CFG.agent?.build?.permission?.edit
