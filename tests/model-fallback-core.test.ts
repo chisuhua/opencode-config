@@ -77,6 +77,26 @@ describe("classifyError", () => {
     expect(classifyError(err({ status: 429, message: "rate limit exceeded" }))).toBe("rate-limited")
   })
 
+  test("中文「用量上限」文案也归额度耗尽（model-unavailable）", () => {
+    const message =
+      "当前已达到 Token Plan 用量上限。为避免调用中断，请升级 Token Plan 套餐，或购买积分补充用量并开启积分自动消耗。"
+    expect(classifyError(err({ type: "provider.rate-limit", status: 429, message }))).toBe(
+      "model-unavailable",
+    )
+  })
+
+  test("中文「用量上限」收紧匹配：瞬时限流 / 上下文超限不误判", () => {
+    expect(
+      classifyError(err({ status: 429, message: "当前已达到每分钟 Token 用量上限，请稍后重试" })),
+    ).toBe("rate-limited")
+    expect(
+      classifyError(err({ status: 429, message: "当前已达到每分钟用量上限，请升级套餐" })),
+    ).toBe("rate-limited")
+    expect(
+      classifyError(err({ status: 400, message: "单次请求用量上限，请升级到长上下文模型" })),
+    ).toBe("client-error")
+  })
+
   test("文案里的模型级错误优先于 400", () => {
     expect(classifyError(err({ status: 400, message: "model not found" }))).toBe("model-unavailable")
     expect(classifyError(err({ status: 400, message: "invalid model id" }))).toBe("model-unavailable")
@@ -513,6 +533,15 @@ describe("planRetry — 选段与两态（ADR D2 / D3）", () => {
     expect(modelKey(result.action.to)).toBe("opencode/free-1")
   })
 
+  test("中文用量上限 ⇒ 先落 free 段", () => {
+    const message =
+      "当前已达到 Token Plan 用量上限。为避免调用中断，请升级 Token Plan 套餐，或购买积分补充用量并开启积分自动消耗。"
+    const result = planSeg(createState(), HEAD, err({ type: "provider.rate-limit", status: 429, message }))
+    expect(result.action.kind).toBe("switch")
+    if (result.action.kind !== "switch") throw new Error("unreachable")
+    expect(modelKey(result.action.to)).toBe("opencode/free-1")
+  })
+
   test("瞬时错误 ⇒ 跳过 free 段（退避用尽后落付费段）", () => {
     let state = createState()
     for (let i = 0; i < POLICY.maxSameModelRetries; i++) {
@@ -655,9 +684,9 @@ describe("parseConfig — handoff 段（第二刀）", () => {
     expect(cfg.handoff.freezeTimeoutMs).toBe(600_000)
   })
 
-  test("真实配置 model-fallback.json：handoff 段存在且缺省未启用", () => {
+  test("真实配置 model-fallback.json：handoff 段存在且已启用", () => {
     const real = parseConfig(JSON.parse(readFileSync(new URL("../model-fallback.json", import.meta.url), "utf8")))
-    expect(real.handoff.enabled).toBe(false)
+    expect(real.handoff.enabled).toBe(true)
     expect(real.handoff.confirmTimeoutMs).toBe(120_000)
     expect(real.handoff.freezeTimeoutMs).toBe(600_000)
   })

@@ -199,22 +199,26 @@ function makeHandoffRepo(sid: string, opts: { lease?: boolean; role?: string | n
           },
     ),
   )
-  if (opts.lease !== false && role !== null) {
-    const r = acquireLease({ stateRoot: dir, workRoot: dir, role: role as any, sessionID: sid, kind: "main" })
+  // role=null 是「无分区 / 无镜像 ⇒ resolveRole 落 default→general」的模拟；
+  // 显式 lease:true 时给该会话占一条 active general 租约（role-gate 放行后的真实形态）。
+  if (opts.lease !== false && (role !== null || opts.lease === true)) {
+    const leaseRole = role ?? "general"
+    const r = acquireLease({ stateRoot: dir, workRoot: dir, role: leaseRole as any, sessionID: sid, kind: "main" })
     if (!r.ok) throw new Error(`seed lease 失败: ${r.reason}`)
   }
   return dir
 }
 
-function writeHandoffConfig(opts: { enabled?: boolean; freezeTimeoutMs?: number } = {}): string {
+function writeHandoffConfig(opts: { enabled?: boolean; freezeTimeoutMs?: number; tag?: string } = {}): string {
   const dir = mkdtempSync(path.join(tmpdir(), "mf-hcfg-"))
   DIRS.push(dir)
   const file = path.join(dir, "model-fallback.json")
+  const t = opts.tag ?? ""
   writeFileSync(
     file,
     JSON.stringify({
-      chains: { build: [{ providerID: "paid-provider", id: "paid-model" }] },
-      free: { build: [{ providerID: "free-provider", id: "free-model" }] },
+      chains: { build: [{ providerID: `paid-provider${t}`, id: `paid-model${t}` }] },
+      free: { build: [{ providerID: `free-provider${t}`, id: `free-model${t}` }] },
       policy: { maxSameModelRetries: 2, maxRateLimitWaits: 0, cooldownMs: 1000 },
       notify: "log",
       handoff: {
@@ -227,7 +231,7 @@ function writeHandoffConfig(opts: { enabled?: boolean; freezeTimeoutMs?: number 
   return file
 }
 
-function makeHandoffCtx(repo: string, agent = "build") {
+function makeHandoffCtx(repo: string, agent = "build", tag = "") {
   const hooks: Record<string, any> = {}
   const tools: any[] = []
   const switches: any[] = []
@@ -235,6 +239,10 @@ function makeHandoffCtx(repo: string, agent = "build") {
   const prompts: any[] = []
   const interrupts: any[] = []
   const synthetics: any[] = []
+  // 会话当前模型（近似宿主持久化字段 session.model；switchModel 会更新它）
+  const sessionModels = new Map<string, { providerID: string; id: string }>()
+  const sessionModel = (sid: string) =>
+    sessionModels.get(sid) ?? { providerID: `free-provider${tag}`, id: `free-model${tag}` }
   const ctx = {
     session: {
       hook: async (name: string, fn: any) => {
@@ -243,12 +251,14 @@ function makeHandoffCtx(repo: string, agent = "build") {
       get: async ({ sessionID }: any) => ({
         id: sessionID,
         agent,
+        model: sessionModel(sessionID),
         location: { directory: repo },
         permissions: undefined,
         parentID: null,
       }),
       switchModel: async (input: any) => {
         switches.push(input)
+        sessionModels.set(input.sessionID, input.model)
       },
       synthetic: async (input: any) => {
         synthetics.push(input)
@@ -283,12 +293,17 @@ async function setupHandoff(opts: {
   lease?: boolean
   freezeTimeoutMs?: number
   role?: string | null
+  tag?: string
 }) {
   const repo = makeHandoffRepo(opts.sid, { lease: opts.lease, role: opts.role })
-  const cfg = writeHandoffConfig({ enabled: opts.enabled, freezeTimeoutMs: opts.freezeTimeoutMs })
+  const cfg = writeHandoffConfig({
+    enabled: opts.enabled,
+    freezeTimeoutMs: opts.freezeTimeoutMs,
+    tag: opts.tag,
+  })
   const prev = process.env.MODEL_FALLBACK_CONFIG
   process.env.MODEL_FALLBACK_CONFIG = cfg
-  const h = makeHandoffCtx(repo, opts.agent ?? "build")
+  const h = makeHandoffCtx(repo, opts.agent ?? "build", opts.tag ?? "")
   const mod = await import(PLUGIN_PATH)
   try {
     await mod.default.setup(h.ctx as any)
@@ -296,7 +311,13 @@ async function setupHandoff(opts: {
     if (prev === undefined) delete process.env.MODEL_FALLBACK_CONFIG
     else process.env.MODEL_FALLBACK_CONFIG = prev
   }
-  return { repo, ...h }
+  const t = opts.tag ?? ""
+  return {
+    repo,
+    ...h,
+    freeModel: { providerID: `free-provider${t}`, id: `free-model${t}` },
+    paidModel: { providerID: `paid-provider${t}`, id: `paid-model${t}` },
+  }
 }
 
 const hardFailEvent = (sid: string, agent = "build") => ({
@@ -447,6 +468,41 @@ describe("handoff 接线（T9 / T10）", () => {
       error: { type: "error", message: "forbidden", status: 403 },
     })
     expect(switches.some((s) => s.model.providerID === "paid-provider" && s.model.id === "paid-model")).toBe(true)
+    expect(existsSync(marker)).toBe(false)
+  })
+
+  test("真实 429 + 中文用量上限 + 无分区 default→general 主会话（持 general 租约）⇒ 落 free 且冻结", async () => {
+    const sid = "ses_hp_default_general_0013"
+    const { repo, hooks, switches, synthetics, freeModel } = await setupHandoff({ sid, role: null, lease: true, tag: "-q1" })
+    await hooks.retry!({
+      sessionID: sid,
+      agent: "build",
+      model: { providerID: "current-provider", id: "current-model" },
+      error: {
+        type: "provider.rate-limit",
+        status: 429,
+        message:
+          "当前已达到 Token Plan 用量上限。为避免调用中断，请升级 Token Plan 套餐，或购买积分补充用量并开启积分自动消耗。",
+      },
+    })
+    expect(switches.length).toBe(1)
+    expect(switches[0]!.model).toEqual(freeModel)
+    expect(existsSync(path.join(repo, ".rddf", "state", "free-phase", `${sid}.json`))).toBe(true)
+    expect(synthetics.length).toBe(1)
+  })
+
+  test("收尾态下手动 /model 切回付费 ⇒ idle 不交接、不写墓碑、删除标记", async () => {
+    const sid = "ses_hp_manual_paid_0014"
+    const { repo, hooks, ctx, created, interrupts, paidModel } = await setupHandoff({ sid, tag: "-m1" })
+    await hooks.retry!(hardFailEvent(sid))
+    const marker = path.join(repo, ".rddf", "state", "free-phase", `${sid}.json`)
+    expect(existsSync(marker)).toBe(true)
+    // 模拟用户手动 /model 切回付费模型（不经过插件的降级切换路径）
+    await ctx.session.switchModel({ sessionID: sid, model: paidModel })
+    await hooks["experimental.idle"]({ sessionID: sid })
+    expect(created).toEqual([])
+    expect(interrupts).toEqual([])
+    expect(existsSync(path.join(repo, ".rddf", "state", "handoff-tombstone", `${sid}.json`))).toBe(false)
     expect(existsSync(marker)).toBe(false)
   })
 })

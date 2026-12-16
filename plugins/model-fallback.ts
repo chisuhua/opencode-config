@@ -203,9 +203,10 @@ export default Plugin.define({
         sessionID,
         agent,
       })
-      // 角色读不到（落 default）/ 告警（保守 no-role）⇒ null ⇒ 预检不过
-      const role: Role | null =
-        resolved.warning || resolved.source === "default" ? null : (resolved.role as Role)
+      // 告警（保守 no-role）⇒ null ⇒ 预检不过。
+      // default 落 general 与 role-gate 同口径（该会话按 general 放行并有写权）；是否可继承
+      // 仍由下方租约校验把关（必须持 active 的本会话 general 租约）。
+      const role: Role | null = resolved.warning ? null : (resolved.role as Role)
       const claims = readClaims(r.stateRoot)
       let leaseHolderOk = false
       if (!claims.corrupt && role && role !== "no-role") {
@@ -269,6 +270,26 @@ export default Plugin.define({
         const r = await rootsFor(sessionID)
         if (!r) return { status: "aborted", stage: "session", reason: "取不到会话信息" }
         const agent = typeof r.session?.agent === "string" ? r.session.agent : ""
+        // 用户手动 /model 切回（插件观测不到切换事件）⇒ 以会话当前模型为准：
+        // 不再属于该 agent 的 free 段 ⇒ 收尾期结束，删除标记且不交接（避免 idle 强杀健康会话）。
+        const currentModel = r.session?.model
+        const hasCurrentModel = !!(currentModel?.providerID && currentModel?.id)
+        const freeCandidates = free[agent] ?? []
+        const stillInFree =
+          hasCurrentModel &&
+          freeCandidates.some(
+            (m) =>
+              modelKey(m) ===
+              modelKey({ providerID: String(currentModel.providerID), id: String(currentModel.id) }),
+          )
+        if (!stillInFree) {
+          removeFreePhase(r.stateRoot, sessionID)
+          freeTierSessions.delete(sessionID)
+          handoffInstructed.delete(sessionID)
+          const reason = hasCurrentModel ? "会话当前模型已不在 free 段" : "会话当前模型不可得（session.model 缺失）"
+          log(`handoff: ${reason} ⇒ 删除收尾态标记（不交接）；session=${sessionID}`)
+          return { status: "aborted", stage: "free-phase", reason }
+        }
         const info = await computeFeasibility(sessionID, agent)
         if (!info) return { status: "aborted", stage: "session", reason: "取不到会话信息" }
         const check = checkHandoffFeasibility(info.feasibility)

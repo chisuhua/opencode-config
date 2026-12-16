@@ -247,15 +247,15 @@ opencode service restart
 | `"log"`（默认） | 只写日志。会话里能看到的只有 **TUI 模型指示器的变化** |
 | `"synthetic"` | 额外在会话里发一条降级通知。**代价**：该消息会被当作新输入，**多触发一轮模型调用**，并把本轮降级状态重置 |
 
-### `handoff` —— 会话交接（第二刀；**缺省关闭**）
+### `handoff` —— 会话交接（第二刀；配置缺省关闭，**本仓已启用**）
 
 ```json
-{ "handoff": { "enabled": false, "confirmTimeoutMs": 120000, "freezeTimeoutMs": 600000 } }
+{ "handoff": { "enabled": true, "confirmTimeoutMs": 120000, "freezeTimeoutMs": 600000 } }
 ```
 
 | 键 | 默认 | 含义 |
 |---|---|---|
-| `enabled` | **false** | 总开关（交付即「未启用」）。false ⇒ 预检第 ① 项不过 ⇒ **不冻结、不派发新会话**；free 段降级**仍生效**（收尾在免费模型上做完） |
+| `enabled` | **false**（解析缺省） | 总开关。本仓 `model-fallback.json` 当前为 `true`（已启用免费收尾交接）；false ⇒ 预检第 ① 项不过 ⇒ **不冻结、不派发新会话**；free 段降级**仍生效**（收尾在免费模型上做完） |
 | `confirmTimeoutMs` | 120000 | 投递后等待新会话**首条 assistant 消息**的上界；超时 ⇒ 补偿（claim 回指旧会话 + 释放收尾态） |
 | `freezeTimeoutMs` | 600000 | free 收尾期治理面冻结的上界（自标记写入起，**无论是否有在途尝试**）⇒ 超时删除标记，治理面恢复可写 |
 

@@ -397,9 +397,11 @@ const CONTEXT_LIMIT_PATTERN =
  *   要么速率限流被误升级成硬失败（跳过退避、直接换链）。
  *   ⚠ 2026-12-14 改：原 `RATE_LIMIT_PATTERN` 认 `quota exceeded`、`insufficient` 只认空格形态
  *   ⇒ 三种常见写法落两个类（实测 `insufficient_quota` / `quota exceeded` 均落 `rate-limited`）。
+ *   ⚠ 中文「用量上限」要求带套餐/账户语义（如 `Token Plan 用量上限` / `套餐用量上限`）
+ *   ⇒ 避免把「每分钟用量上限」这类瞬时限流或「请求用量上限」这类上下文超限误归硬失败。
  */
 const SUBSCRIPTION_PATTERN =
-  /(subscription (quota|not (configured|active|enabled)|expired)|quota exceeded|insufficient[ _-]?(quota|balance|credit)|not configured subscription|订阅额度|未配置订阅|额度不足)/i
+  /(subscription (quota|not (configured|active|enabled)|expired)|quota exceeded|insufficient[ _-]?(quota|balance|credit)|not configured subscription|订阅额度|未配置订阅|额度不足|(?:token plan|套餐|账户|账号)[^。；;\n]{0,16}用量上限)/i
 /** 明确的模型级信号：只在文案直接点名"模型"时才命中，泛化的 forbidden/unauthorized 不算。 */
 const MODEL_UNAVAILABLE_PATTERN =
   /(model[ _-]?(not[ _-]?(found|available|supported|enabled|exist)|does not exist|unavailable)|no such model|unknown[ _-]?model|invalid[ _-]?model|unsupported[ _-]?model|model_not_found|model[ _-]?disabled)/i

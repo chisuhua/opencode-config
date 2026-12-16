@@ -212,7 +212,7 @@
     ]
   },
   "handoff": {
-    "enabled": false,
+    "enabled": true,
     "confirmTimeoutMs": 120000,
     "freezeTimeoutMs": 600000
   },
