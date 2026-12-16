@@ -11,7 +11,7 @@
 | 关联 change | **两刀**：`model-fallback-free-tier`（**已归档** 2026-12-15 ⇒ `openspec/changes/archive/2026-12-15-model-fallback-free-tier/`）+ `model-fallback-handoff-tier`（**已归档** 2026-12-15 ⇒ `openspec/changes/archive/2026-12-15-model-fallback-handoff-tier/`） |
 | AC 映射 | **V1**（链与档位）↔ `model-fallback-free-tier` 的 **AC2–AC10 + AC16**（规格 §2.1 A1–A14）；**V2–V6**（交接对象 / 事务与租约 / 收尾期冻结 / 失败路径 / 交接上限）↔ `model-fallback-handoff-tier` 的 **AC1–AC16**（规格 §2.2–§2.4）；**V7**（落地登记）↔ 两刀的登记项（free-tier 的 AC1 / AC15 + handoff-tier 的 AC18）；**V8**（回归）↔ 两刀共用；**V9–V12**（探针）↔ `model-fallback-handoff-tier` 的**探针门**章节。逐条口径以各 change 的 proposal 为准 |
 | 工作规格 | `.rddf/reviews/model-fallback-handoff-spec.md`（落地登记清单 + 判据全表 + 载荷表 + 落点字段） |
-| 审稿报告 | `.rddf/reviews/model-fallback-handoff-arch-review.md`（审查链、各轮 finding 与闭合证据、遗留清扫） |
+| 审稿报告 | `.rddf/reviews/model-fallback-handoff-arch-review.md`（审查链、各轮 finding 与闭合证据、遗留清扫）；2026-12-16 治理/收口批：`.rddf/reviews/model-fallback-handoff-tier-governance-review.md` |
 
 ## 背景与问题
 
@@ -113,7 +113,9 @@ free 段的尝试**独立计数**（不占 `state.switches >= chain.length * 2` 
 
 **必须新增分区写入函数**：现有 `writeRoleSession`（`lib/delegate-core.ts:1797-1821`）恒写 `current_role:"builder"` + 写 `role_class` + 只收 `agent === "build"` ⇒ **与 D7 禁则 ③ 直接冲突，不得复用**；新函数只写 `current_role`（+ 交接元数据），不写顶层镜像。**且必须满足身份 ADR 的写入口约束**：**读-改-写**（保留其它会话分区，**不得整对象覆盖** —— `writeRoleSession` 的既有写法是整对象覆盖，不可照抄）+ **`tmp + rename` 原子写** + **在 `.role.lock` 内**。⚠ 把该写入口登记进 `ADR-role-session-identity` D2 的写入口表 = 改动**已签批 ADR** ⇒ **超出本 change 范围 ⇒ 记 backlog**，不在本 ADR 内动该表。
 
-角色读不到 ⇒ **不交接**（否则新会话落 default ⇒ `general` ⇒ 放权）；旧角色为 `no-role` ⇒ 不交接（本就无写面，且 `no-role` 是租约豁免角色，交接语义不成立）。旧角色为 `general` ⇒ **照常交接**（用户裁决 ⑤：完全继承）—— ⚠ 但**仍受租约归属断言约束**（D12 预检 ④ / D10 提交前断言），非无条件可交接。
+角色解析带 `warning`（角色文件损坏 / 非法角色值 ⇒ 保守 `no-role`；`no-session-id` 在插件内不可达）⇒ **不交接**；旧角色为 `no-role` ⇒ 不交接（本就无写面，且 `no-role` 是租约豁免角色，交接语义不成立）。旧角色为 `general` ⇒ **照常交接**（用户裁决 ⑤：完全继承）—— ⚠ 但**仍受租约归属断言约束**（D12 预检 ④ / D10 提交前断言），非无条件可交接。
+
+**书面裁定（2026-12-16，口径澄清）**：交接资格按 `resolveRole` **解析出的角色**（`role`）分支，**不按来源**（`source`）分支 —— `source: "default"` 兜底出的 `general` 与显式登记的 `general` 同权，视为可继承的 `general`（仍须持本会话 `active` 的 `general` 租约，无租约 / 纯读会话不交接）；只有 `resolved.warning` 非空才是「读不到」⇒ 不交接。与 `plugins/role-gate.ts` 按 `resolveRole` 的 `role` 判权保持同一角色口径；差异仅在 `warning=no-session-id`（写门仍用解析出的 `general`，交接侧拒绝，fail-closed；该分支在插件内不可达）。本裁定不改变 D7 其余门控禁则与租约约束。
 
 ### D8 交接是两阶段 + 补偿（不是「单一临界区事务」）
 
@@ -245,6 +247,8 @@ free 段的尝试**独立计数**（不占 `state.switches >= chain.length * 2` 
 - free 段「是不是免费」机制**不判定**（无价格元数据）⇒ 由配置语义保证，写在手册里。
 - handoff 文件与墓碑**无自动归档**（只加可配置的保留上限）。
 - 新会话被删或首轮失败 ⇒ 需人工/命令撤墓碑才能让旧会话恢复可写。
+- **交接付费目标的额度亲和性未判定**（`backlog: handoff-paid-target-quota-affinity`，2026-12-16 登记）：`pickPaidCandidate` 只按付费段顺序 + 冷却选下一候选，无额度元数据 ⇒ 目标可能落在同一额度池或已耗尽模型（死 id 已由 catalog 守卫兜）。本 ADR 不定该判据 —— **另立 change 由 planner 立项**（含 live probe 与架构取舍）。
+- **`notify: "log"` 与 D5 收尾指令注入的关系（2026-12-16 裁定）**：`notify` 只管**切档通知**（`synthetic` 才发切档消息）；切到 free 档时 D5 要求的**收尾指令注入**属交接机制本身，无论 `notify` 取值都会发一次（每会话一次）。**本裁定收窄 `notify` 在交接路径上的语义**：`docs/model-fallback-usage.md` §`notify` 表的「`"log"` ⇒ 会话里能看到的只有 TUI 模型指示器的变化」不适用于 D5 收尾指令注入（`handoff.enabled=true` 且预检全过时仍会注入一条 synthetic 收尾指令）。**被否掉的备选**：用 `notify: "log"` 抑制注入 — 模型收不到 `handoff_dispatch` 指令 ⇒ 交接退化为纯 `experimental.idle` 骨架兜底 / 静默失效。二者是两条不同消息，不把它登记为缺陷／不改行为。
 
 **回滚口径**
 
@@ -259,7 +263,7 @@ free 段的尝试**独立计数**（不占 `state.switches >= chain.length * 2` 
 **结构性（单测 / 仓内守卫，进提交门）**
 
 - [ ] V1 **链与档位**（§2.1 A1–A13）：`free` 段缺失 ⇒ 链**逐字不变**；free 段全在付费段之前；去重以**付费段**归属为准；硬不可用先落 free；瞬时 / 普通 429 **跳过** free；**已在 free 段内不回落**付费段（候选全冷却 ⇒ 原地延长退避）；段耗尽 ≠ 全链耗尽；三条额度写法**同一档位**；组链**携带段边界**；回滚时分类器**同批撤销** ⇒ 行为等价
-- [ ] V2 **交接对象与门控**（§2.2 B1–B12）：三条门控禁则 + `evaluateWrite(...).gated === true`（含负对照）；角色继承（读不到 / `no-role` ⇒ 不交接，`general` ⇒ 照常）；新分区不含窗口三键；`location` 完整相等；`permissions` 相等；目标模型属付费段；非主会话不交接；`pair.json` 不可读 ⇒ 不交接
+- [ ] V2 **交接对象与门控**（§2.2 B1–B12）：三条门控禁则 + `evaluateWrite(...).gated === true`（含负对照）；角色继承（解析带 `warning` / `no-role` ⇒ 不交接，`general`（含 `default` 兜底出的 `general`，按解析出的角色而非来源分支）⇒ 照常）；新分区不含窗口三键；`location` 完整相等；`permissions` 相等；目标模型属付费段；非主会话不交接；`pair.json` 不可读 ⇒ 不交接
 - [ ] V3 **事务与租约**（§2.3 C1–C20）：新会话**第一次写必成功**；未确认 ⇒ claim 回指旧 sid + `holders` 同步（两侧可写）；**反序写序判红**；崩溃窗口新 sid 既无租约、**其角色分区也没有 `current_role`**（继承角色未被写入；⚠ 判据对象是**分区字段缺失**，**不是** `resolveRole` 的比较 —— 后者在旧角色 == 全局缺省时恒不触发）；确认超时触发补偿；尝试上限 2；**租约持有者不符 ⇒ 不交接**；旧 sid 进 `pair.json` 判红；`switchRole` / `grantWindow` 被拒；**墓碑会话 `git commit` 被拒** + 全部 `decideWrite` 调用点传会话身份；跨进程幂等；marker 不得持 `.role.lock`
 - [ ] V4 **收尾期冻结**（§2.4 D1–D11）：治理面路径在 `edit` / `write` 面被拒、非治理面放行；**`patch` 面成功**（已知洞的负例）；标记不可读 ⇒ fail-closed；**先写墓碑后删标记**；`governance_tasks` 必须存在；**交接可行性预检任一不过 ⇒ 不冻结**（含 `handoff.enabled=false`）；落地缝二选一**显式选定**
 - [ ] V5 **失败路径**（§2.3 C9）：写文件失败 / `create` 失败 ⇒ 旧会话未被 interrupt、无残留新会话、日志可追溯；孤儿会话保留但**不启动**

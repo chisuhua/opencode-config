@@ -10,6 +10,12 @@
 
 ---
 
+> **v2.113 免费收尾交接启用 + 真实额度耗尽链路修复（2026-12-16）**：
+> **起因**：真实事件 `2026-12-16T04:15Z` `minimax-cn/DeepSeek-Flash` 返回 `429「当前已达到 Token Plan 用量上限」` 被判 `rate-limited`（按 ADR D2 跳过 free 段），且 `model-fallback.json` 的 `handoff.enabled=false` 使免费收尾交接整体休眠。
+> **改动**：① `lib/model-fallback-core.ts` 的 `SUBSCRIPTION_PATTERN` 增补带套餐/账户语义的中文「用量上限」（`Token Plan 用量上限` ⇒ `model-unavailable`，先落 free 段；不带前置套餐/账户语义的「每分钟用量上限」等瞬时限流仍 `rate-limited`）；② `plugins/model-fallback.ts` 的 `computeFeasibility` 角色口径与 `role-gate` 对齐（仅 `resolved.warning` 判读不到，`default` 兜底出的 `general` 可继承、租约硬门保留）；`performHandoff` 入口校验会话当前模型仍在 free 段，否则删收尾态标记 + abort（手动 `/model` 切回后 idle 兜底不再误交接）；③ **`model-fallback.json` 的 `handoff.enabled` 由 `false` 转 `true`** —— 本仓起启用免费收尾交接，副作用面：**进入 free 档且交接可行性预检全过（含存在可用付费目标）⇒ 冻结并注入收尾指令；收尾后经 `handoff_dispatch` / `experimental.idle` 兜底新建会话、写 handoff 文件与墓碑、`interrupt` 旧会话**（未确认走补偿）；收尾期 `edit` / `write` 面的治理面路径被冻结（`shell` / `patch` / Code Mode 仍可绕开，非强隔离；`notify: "log"` 不抑制 D5 收尾指令注入 —— 二者是两条不同消息）；④ `docs/model-fallback-usage.md` 交付态同步；测试补分类器正负例 + 全链路回归。
+> **决策口径**：ADR D7 书面裁定（交接资格按 `resolveRole` 解析出的**角色**分支，不按**来源**分支；`default` 兜底出的 `general` 视为可继承，仍须持本会话 `active` 的 `general` 租约）；归档 change `model-fallback-handoff-tier` 的 `proposal.md` AC3 措辞同步。见 `docs/adr/ADR-model-fallback-handoff-tier.md` D7。
+> **审稿**：逐轮记录见 `.rddf/reviews/model-fallback-handoff-tier-arch-review.md`（build 批）与本条的治理面审稿记录 `.rddf/reviews/model-fallback-handoff-tier-governance-review.md`。
+
 > **v2.112 宿主控制面状态的证据隔离 ADR 落盘（Accepted）（2026-12-13）**：
 > **起因**：`delegate` 的交付证据（工作树差集 ∪ 提交观测）会把**宿主自己**在证据窗内写进该后端 `workRoot` 的
 > **Git 可见集合**的文件算成「后端产出」⇒ **假越界** + `artifacts` 抬高（可洗绿 `no_work_evidence`）。

@@ -43,7 +43,7 @@
 |---|---|---|---|
 | AC1 | **三条门控禁则**：新会话分区**不带** `role_class`、**不在** `pair.json`、`parentID` 为空 | `tests/role-policy.test.ts` | §2.2 B1–B3 |
 | AC2 | **门控真生效**：`evaluateWrite(新会话上下文)` ⇒ `gated === true` 且 `skipped === false`；**负对照**（`partitionRoleClass` 置 `"builder"`）⇒ `gated === false` | 同上 | §2.2 B4 |
-| AC3 | **角色继承**：新 sid 分区 `current_role` == 旧会话角色（含 governance 维度）；旧角色**读不到** / `no-role` ⇒ **不交接**；`general` ⇒ 照常交接但**仍受租约归属断言约束**（非无条件） | 同上 | §2.2 B5–B6 |
+| AC3 | **角色继承**：新 sid 分区 `current_role` == 旧会话角色（含 governance 维度）；角色**解析带 `warning`（读不到）** / `no-role` ⇒ **不交接**；`general`（含 `default` 兜底出的 `general`，按解析出的角色而非来源分支，2026-12-16 裁定）⇒ 照常交接但**仍受租约归属断言约束**（须持本会话 `active` 的 `general` 租约，非无条件） | `tests/handoff-core.test.ts`（新分区角色继承）+ `tests/model-fallback-plugin.test.ts`（角色预检 / `default→general` / `no-role` 负例） | §2.2 B5–B6 |
 | AC4 | 新分区**不含** `auto_switch_window` / `auto_answer` / `role_class`（整份复制即红 ⇒ 会无人值守自切角色） | 同上 | §2.2 B7 |
 | AC5 | 新会话 `location` 与旧会话**完整相等**（不止 `directory`）；不等 ⇒ **不交接** | 同上 | §2.2 B8 |
 | AC6 | 新会话 `permissions` == 旧会话（含**双 `undefined`** 两态） | 同上 | §2.2 B9 |
