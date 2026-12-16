@@ -1596,6 +1596,11 @@
           "name": "MiniMax-M3.1-Flash",
           "limit": { "context": 1000000 },
           "capabilities": {"tools":true,"temperature":true,"reasoning":{"supported":true}}
+        },
+        "DeepSeek-Flash": {
+          "name": "DeepSeek-Flash",
+          "limit": { "context": 1000000 },
+          "capabilities": {"tools":true,"temperature":true,"reasoning":{"supported":true}}
         }
       }
     },
