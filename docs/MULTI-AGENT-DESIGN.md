@@ -363,7 +363,7 @@ critic **不会自动启动**——`subagent` 模式只在被 `subagent()` 显�
 | **角色轴（persona）** | build agent 内部的权限视角：`architect` / `planner` / `builder` / `verifier` / `no-role` / `general` | **本节** |
 | tool 权限轴 | OpenCode 三层 permission（read / edit / bash / MCP…） | §4 权限模型 |
 
-> **同名消歧**：`general` 在 agent 轴（§3 的独立 subagent，不可被任何 agent 调）与角色轴（§2.8.1 的 build 内部角色）**同名但不同物**；同理 `plan`（agent）与 `planner`（角色）不是一回事。
+> **同名消歧**：`general` 在 agent 轴（§3 的独立 subagent，权限上 build/plan 可调；流程消费者仅 build，见 §3.2）与角色轴（§2.8.1 的 build 内部角色）**同名但不同物**；同理 `plan`（agent）与 `planner`（角色）不是一回事。
 
 > 角色轴此前只存在于 `prompts/build.md`，本文档缺席 —— 本节补上**人类可读投影**。
 > **完整规则以 `prompts/build.md` 为准**（执行权威）；本节与它冲突时以 build.md 为准。
@@ -601,7 +601,7 @@ builder 实施中发现**计划层 / 决策层**问题时必须**停下并路由
                         |        |
                         |        └─ librarian 可调 explore（本地代码搜索）
                         |
-                      general (subagent, 独立分支，不能被任何 agent 调，也不能调别人)
+                      general (subagent, 独立分支，权限上 build/plan 可调；流程消费者仅 build（§3.2 场景表）；不能调别人)
 
                     context-builder (subagent，流程上只被 build 调；不委派任何人)
                             ↑
@@ -615,23 +615,26 @@ builder 实施中发现**计划层 / 决策层**问题时必须**停下并路由
 
 | 调用方 ↓ \ 被调方 → | front | build | plan | explore | librarian | oracle | metis | general | critic | context-builder | plan-worker |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| **build** | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅（条件）| ✅ | ✅ |
-| **plan** | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅✅（优先）| ❌ | ❌ | ✅ |
-| **explore** | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **librarian** | ❌ | ❌ | ❌ | ✅✅（本地搜索）| ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **oracle** | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **metis** | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **general** | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **critic** | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **context-builder** | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **front** | ❌ | ❌（经 `delegate` 插件工具，非 agent 委派） | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ |
+| **build** | ❌/— | ❌/— | ❌/— | ✅/✅ | ✅/✅ | ✅/✅ | ✅/✅ | ✅/✅ | ✅/✅ | ✅/✅ | ✅/— |
+| **plan** | ❌/— | ❌/— | ❌/— | ✅/✅ | ✅/✅ | ✅/✅ | ✅/✅ | ✅/— | ✅/— | ✅/— | ✅/✅ |
+| **explore** | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— |
+| **librarian** | ❌/— | ❌/— | ❌/— | ✅/✅ | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— |
+| **oracle** | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— |
+| **metis** | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— |
+| **general** | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— |
+| **critic** | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— |
+| **context-builder** | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— | ❌/— |
+| **front** | ❌/— | ❌/— | ❌/— | ✅/✅ | ✅/✅ | ✅/✅ | ✅/✅ | ❌/— | ✅/✅ | ❌/— | ❌/— |
 
-> build → critic 是"条件 ✅"：仅在 §3.2 "何时调 critic" 5 个条件命中时调用；其它情况不调。critic 自己不调任何 agent（task deny）。
-> **context-builder** **流程上只由 build 调用**（大 diff 搬运），且不委派任何 agent——它只做上下文组装。**权限拓扑上 build/plan 均可调**（`ADR-front-knowledge-capability` D2/D4 备案）⇒ **可达 ≠ 有消费者**：plan 没有 critic 下游（`:551`「plan agent 不需要审稿」、矩阵 plan→critic = ❌），故 `prompts/plan.md` 不再列出该路径。
-> **front 的 "→ build" 不是 agent 委派**：front 不调 subagent 工具，而是调 `delegate` 插件工具，由插件在进程内建立并驱动一个 agent=build 的工程 session（跨目录）。详见 `docs/dual-session-delegation.md`。
+> **格值 = `权限/流程`**：`✅ = 允许` · `❌ = 拒绝` · `— = 无消费者（流程上不使用）`。**权限轴** = 能否经 `subagent` 工具实际调用（`permission.subagent` 规则 **∧** 目标 `mode !== "primary"` **∧** 目标 `!hidden` —— 宿主 `subagent` 工具对 primary agent 直接拒绝，依据 `docs/adr/ADR-plan-multi-session-collaboration.md` 前置事实①；可机检，`tests/config-guards.test.ts` 断言；`ask` 等非 `allow` 取值按 ❌ 计）；**流程轴** = 在 **subagent 通道内**是否有消费者（指到对应 prompt 段 / §3.2 场景表）。
+> **权限轴的来源**：`build` / `plan` 是字符串 `"allow"`（对 subagent 目标全量）⇒ 8 个 subagent 目标列权限全 ✅，3 个 primary 目标列（`front` / `build` / `plan`）恒 ❌（宿主拒绝）；`front` 是白名单（仅 `explore` / `librarian` / `oracle` / `metis` / `critic`）；`librarian` 是白名单（仅 `explore`）；其余为 `"deny"`。⇒ 矩阵权限轴可由配置 + 目标 `mode` 复现。`title` 是 `primary(hidden)` 且无 `subagent` 键 ⇒ 不列入矩阵。
+> **build → critic 的流程是"条件 ✅"**（权限 ✅）：仅在 §3.2 "何时调 critic" 5 个条件命中时调用；其它情况不调。critic 自己不调任何 agent（task deny）。
+> **context-builder** **流程上只由 build 调用**（大 diff 搬运），且不委派任何 agent——它只做上下文组装。**权限拓扑上 build/plan 均可调**（`ADR-front-knowledge-capability` D2/D4 备案）⇒ **可达 ≠ 有消费者**：plan 没有 critic 下游（见上方 v1.2 变更注「plan agent 不需要审稿」、矩阵 `plan → critic = ✅/—`），故 `prompts/plan.md` 不再列出该路径。矩阵：`build → context-builder = ✅/✅`、`plan → context-builder = ✅/—`。
+> **front 的 "→ build" 不是 agent 委派**：front 不调 subagent 工具，而是调 `delegate` 插件工具，由插件在进程内建立并驱动一个 agent=build 的工程 session（跨目录）；`front` 的白名单不含 `build`、且 `build` 是 primary ⇒ 矩阵 `front → build = ❌/—`。**同理 `plan → build` 也走 `delegate` 插件**（`prompts/plan.md` 的工程 session 通道，且明令不要用 `subagent` 拉可写 agent）⇒ 矩阵 `plan → build = ❌/—`（`build` 是 primary ⇒ 宿主拒绝）。⚠ 这两行的流程消费者在 **`delegate` 通道**（不在 subagent 通道）⇒ 流程轴 `—` 只表示「subagent 通道内无消费者」，**不等于**「front / plan 触不到 build」。详见 `docs/dual-session-delegation.md`。
 > **front → 五个只读 agent（v2.5）**：front 可直接调用 `explore` / `librarian` / `oracle` / `metis` / `critic`，产物仅"回答"，不产生文件变更；发现需要变更必须改判实施性走 `delegate`。依据：`docs/adr/ADR-front-knowledge-capability.md`（前置条件是这五个 agent 的 shell 已按三段式加固）。
-> **plan-worker**：**权限上** build / plan 均可调（两者 `permission.subagent = "allow"` 全量；守卫 `tests/config-guards.test.ts` 的 AC4 断言「显式**字符串** `subagent: "allow"` 的 agent 集合 == {build, plan}」（**字典**白名单的 agent 不计入 —— `librarian` 自 2026-11-23 起是 `{ "*": deny, explore: allow }` 的字典，见 AC4b），且 `front` 的 subagent 白名单**不得含** plan-worker）；**流程上只由 plan 派**（`prompts/plan.md` 离线协作节：父 plan 会话用 `subagent` 派并行 node；`prompts/plan-worker.md` 的输入契约是父 plan 写的 `nodes/<id>/BRIEF.md`；`prompts/build.md` 未列该路径）⇒ **权限可达 ≠ 流程有消费者**，与 context-builder 同型。
-> **本矩阵只回答「允许调谁」；「哪个角色产出必须过谁」见 §2.7 审查配对**（architect → oracle + critic / planner → metis / builder → verifier）。允许 ≠ 必须：矩阵是权限上限，配对是流程下限。 `prompts/build.md` 的**角色列表表**同理只列**自由裁量**可用的工具，**固定审查者是流程义务、不受该列限制**（`no-role` 除外）—— 角色表与配对表是流程下限的两个刻度，不是互相限制的两道闸。（此处指角色列表表；**本节 agent 矩阵的 ❌ 不在豁免范围**。）
+> **plan-worker**：**权限上** build / plan 均可调（两者 `permission.subagent = "allow"` 全量；守卫 `tests/config-guards.test.ts` 的 AC4 断言「显式**字符串** `subagent: "allow"` 的 agent 集合 == {build, plan}」（**字典**白名单的 agent 不计入 —— `librarian` 自 2026-11-23 起是 `{ "*": deny, explore: allow }` 的字典，见 AC4b），且 `front` 的 subagent 白名单**不得含** plan-worker）；**流程上只由 plan 派**（`prompts/plan.md` 离线协作节：父 plan 会话用 `subagent` 派并行 node；`prompts/plan-worker.md` 的输入契约是父 plan 写的 `nodes/<id>/BRIEF.md`；`prompts/build.md` 未列该路径）⇒ **权限可达 ≠ 流程有消费者**，与 context-builder 同型。矩阵：`plan → plan-worker = ✅/✅`、`build → plan-worker = ✅/—`。
+> **general**：权限上 build / plan 均可调（两者 `subagent: "allow"` 全量，`general` 为 `mode: "subagent"`）；**流程上**：`build → general = ✅`（消费者见 §3.2 的「这个项目怎么 build 起来」行；`prompts/general.md` 亦以 build agent 为调用方；⚠ `prompts/build.md` 未列该路径 ⇒ 属 **docs 层场景表消费者**，强度弱于 prompt 硬规则消费者，如 `build → critic`）、`plan → general = ✅/—`（`prompts/plan.md` 无调用点）。ASCII 图同此口径（与上文修订后的 ASCII 图同口径）。
+> **本矩阵给两轴**：`权限`（= 能否经 `subagent` 工具实际调用，可机检）+ `流程`（= 在 **subagent 通道内**是否有消费者，指到对应 prompt 段 / §3.2 场景表）；「哪个角色产出必须过谁」见 §2.7 审查配对（architect → oracle + critic / planner → metis / builder → verifier）。允许 ≠ 必须：矩阵是权限上限，配对是流程下限。 `prompts/build.md` 的**角色列表表**同理只列**自由裁量**可用的工具，**固定审查者是流程义务、不受该列限制**（`no-role` 除外）—— 角色表与配对表是流程下限的两个刻度，不是互相限制的两道闸。（此处指角色列表表；**本节 agent 矩阵的 ❌ 不在豁免范围**。）
 
 ### 3.2 委派触发规则
 

@@ -485,6 +485,149 @@ describe("subagent 委派门控：可派者集合 + librarian 白名单（只放
 })
 
 /**
+ * 委派矩阵「双轴」守卫（`delegation-matrix-fill-semantics` 的 AC1 / AC2）。
+ *
+ * 矩阵真源：`docs/MULTI-AGENT-DESIGN.md` §3.1（格值 `权限/流程`）。
+ * 权限轴 = 能否经 `subagent` 工具实际调用：`permission.subagent` 规则 **∧** 目标 `mode !== "primary"`
+ *   （宿主 `subagent` 工具对 primary agent 直接拒绝，见 `docs/adr/ADR-plan-multi-session-collaboration.md`
+ *   前置事实①；`permission.subagent: "allow"` 并不能让 primary 目标可被拉起）。
+ * 流程轴只取 `✅` / `—`（`—` = 无消费者，流程上不使用）。
+ * 位置与格值都闭集（表头行逐字 / 行标签闭集 / 格值正则 `/^(✅|❌)\/(✅|—)$/`）。
+ * ⚠ 本块放在被 rollback 清单 pin 住的块**之外**（同 librarian 门控 describe 的既有理由）。
+ */
+describe("委派矩阵双轴守卫（delegation-matrix-fill-semantics）", () => {
+  const ROOT = path.join(import.meta.dir, "..")
+  const MAD = readFileSync(path.join(ROOT, "docs", "MULTI-AGENT-DESIGN.md"), "utf8")
+  const HEADER =
+    "| 调用方 ↓ \\ 被调方 → | front | build | plan | explore | librarian | oracle | metis | general | critic | context-builder | plan-worker |"
+  const COLS = [
+    "front",
+    "build",
+    "plan",
+    "explore",
+    "librarian",
+    "oracle",
+    "metis",
+    "general",
+    "critic",
+    "context-builder",
+    "plan-worker",
+  ] as const
+  const ROWS = [
+    "build",
+    "plan",
+    "explore",
+    "librarian",
+    "oracle",
+    "metis",
+    "general",
+    "critic",
+    "context-builder",
+    "front",
+  ] as const
+  const CELL_RE = /^(✅|❌)\/(✅|—)$/
+
+  function parseMatrix(): Map<string, string[]> {
+    const lines = MAD.split("\n")
+    const hi = lines.findIndex((l) => l.trim() === HEADER)
+    expect(hi, "MULTI-AGENT-DESIGN.md §3.1 缺矩阵表头行（闭集字面）").toBeGreaterThanOrEqual(0)
+    expect(lines[hi + 1], "矩阵表头下一行必须是分隔行").toMatch(/^\|(?:\s*:?-+:?\s*\|)+$/)
+    const rows = new Map<string, string[]>()
+    for (let i = hi + 2; i < lines.length; i++) {
+      const line = lines[i]!.trim()
+      if (!line.startsWith("|")) break
+      const cells = line
+        .replace(/^\|/, "")
+        .replace(/\|$/, "")
+        .split("|")
+        .map((c) => c.trim())
+      const label = cells[0]!.replace(/^\*\*|\*\*$/g, "")
+      expect(rows.has(label), `矩阵行标签重复：${label}`).toBe(false)
+      rows.set(label, cells.slice(1))
+    }
+    return rows
+  }
+
+  function derivePermission(caller: string, target: string): "✅" | "❌" {
+    const agent = (config.agent ?? {}) as Record<string, any>
+    // 宿主约束：primary / hidden 目标不可经 subagent 拉起（与 permission.subagent 字面无关）
+    // （宿主过滤 = `mode !== "primary" && !hidden && permission !== deny`，见 docs/SUBAGENT-ORCHESTRATION.md:36）
+    if (agent[target]?.mode === "primary" || agent[target]?.hidden === true) return "❌"
+    const rule = agent[caller]?.permission?.subagent
+    if (typeof rule === "string") return rule === "allow" ? "✅" : "❌" // deny / ask / 其它非 allow 取值 ⇒ ❌
+    if (rule && typeof rule === "object" && !Array.isArray(rule)) {
+      // 字典白名单：last-match-wins（`*` 兜底 + 具体目标；按配置键序取最后命中）
+      // ⚠ 简化重实现：只认 `*` 与精确名（宿主 Wildcard 支持通配前缀）；当前配置无通配键，
+      //   若将来引入 `plan*` 这类键 ⇒ 本推导偏保守（可能 ❌ 而宿主可能 ✅）⇒ 测试变红，fail-closed。
+      let eff = "deny"
+      for (const [k, v] of Object.entries(rule as Record<string, string>)) {
+        if (k === "*" || k === target) eff = v
+      }
+      return eff === "allow" ? "✅" : "❌"
+    }
+    return "❌" // 无 subagent 键（title 等）⇒ 不可调
+  }
+
+  test("AC2：位置与格值都闭集（表头逐字 / 行标签闭集 / 格值正则 / 列数）", () => {
+    const matrix = parseMatrix()
+    expect([...matrix.keys()].sort(), "行标签闭集（不得增删行而不做决定）").toEqual([...ROWS].sort())
+    for (const [rowLabel, cells] of matrix) {
+      expect(cells.length, `${rowLabel} 行列数`).toBe(COLS.length)
+      for (const [ci, cell] of cells.entries()) {
+        expect(
+          cell,
+          `${rowLabel} → ${COLS[ci]} 格值不符闭集（应匹配 /^(✅|❌)\\/(✅|—)$/）`,
+        ).toMatch(CELL_RE)
+      }
+    }
+  })
+
+  test("AC1：逐格权限轴 == 配置推导（permission.subagent ∧ 目标 mode ≠ primary）；流程轴只取 ✅ / —", () => {
+    const matrix = parseMatrix()
+    for (const [rowLabel, cells] of matrix) {
+      for (const [ci, cell] of cells.entries()) {
+        const target = COLS[ci]!
+        const [perm, flow] = cell.split("/") as ["✅" | "❌", "✅" | "—"]
+        expect(
+          perm,
+          `${rowLabel} → ${target}：权限轴与配置推导不一致（permission.subagent ∧ 目标 mode≠primary）`,
+        ).toBe(derivePermission(rowLabel, target))
+        expect(["✅", "—"], `${rowLabel} → ${target}：流程轴只取 ✅ / —`).toContain(flow)
+        if (perm === "❌") expect(flow, `${rowLabel} → ${target}：权限 ❌ 时流程轴必为 —`).toBe("—")
+      }
+    }
+  })
+
+  test("AC1 判别力：配置三形态（allow / 字典白名单 / deny）与 primary 目标的推导各一例", () => {
+    // primary 目标恒 ❌ —— 即使 caller permission.subagent === "allow"（build/plan）
+    expect(derivePermission("plan", "build")).toBe("❌")
+    expect(derivePermission("build", "front")).toBe("❌")
+    // 字符串 "allow"：subagent 目标可调
+    expect(derivePermission("build", "explore")).toBe("✅")
+    // 字典白名单：librarian 只放行 explore；front 放行五个只读
+    expect(derivePermission("librarian", "explore")).toBe("✅")
+    expect(derivePermission("librarian", "general")).toBe("❌")
+    expect(derivePermission("front", "critic")).toBe("✅")
+    // 字符串 "deny"
+    expect(derivePermission("oracle", "explore")).toBe("❌")
+  })
+
+  test("AC3：自声明含双轴字面（权限 / 流程），且不再含旧单轴表述", () => {
+    const selfDecl = MAD.split("\n").find((l) => l.includes("本矩阵给两轴"))
+    expect(selfDecl, "MULTI-AGENT-DESIGN.md 缺自声明「本矩阵给两轴」").toBeTruthy()
+    expect(selfDecl!).toContain("权限")
+    expect(selfDecl!).toContain("流程")
+    expect(MAD, "仍残留旧单轴表述「只回答「允许调谁」」").not.toContain("只回答「允许调谁」")
+  })
+
+  test("AC4：ASCII 拓扑图块不再含「不能被任何 agent 调」", () => {
+    const ascii = MAD.split("```").find((b) => b.includes("general (subagent"))
+    expect(ascii, "找不到含 general 的 ASCII 图代码块").toBeTruthy()
+    expect(ascii!).not.toContain("不能被任何 agent 调")
+  })
+})
+
+/**
  * L4 防漂移：subagent 输入契约的**规则真源**必须与
  * ① prompts/critic.md 里声明的 7 字段契约、② 每个 agent 的 description / prompt 文件一致。
  *

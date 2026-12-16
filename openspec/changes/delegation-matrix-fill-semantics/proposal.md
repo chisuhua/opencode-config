@@ -31,27 +31,36 @@
    - `plan → context-builder` ⇒ `✅/—`（旁注说明「流程上只由 build 调」）
    - `build → plan-worker` ⇒ `✅/—`（旁注说明「流程上只由 plan 派」）
    - `librarian → explore` ⇒ `✅/✅`（`librarian-delegate-contradiction` 已采纳 A1：配置白名单放开 `explore`）
-2. **自声明改写**：把「本矩阵只回答「允许调谁」」改成「本矩阵给**两轴**：`权限`（= 机器层 `permission.subagent`，可机检）+ `流程`（= 是否有消费者，指到对应 prompt 段）」。
-3. **修正 ASCII 拓扑图**：general 那句与矩阵二选一 ⇒ 改图（矩阵改成 `❌` 与守卫 AC4 冲突，故改图）。
-4. **加机检断言（落点写死 `tests/config-guards.test.ts`）**：解析矩阵的**权限轴** ↔ 配置 `permission.subagent`；只允许「权限 ✅ / 流程 —」这一种合理差异，其余不一致 ⇒ 红。
+   - `front` / `build` / `plan` 是 `mode: "primary"` ⇒ 宿主 `subagent` 拒绝 ⇒ 这三列权限轴恒 `❌/—`
+   - `build → general` ⇒ `✅/✅`（流程消费者见 §3.2 场景表；`prompts/general.md` 亦以 build 为调用方）；`plan → general` ⇒ `✅/—`
+2. **自声明改写**：把「本矩阵只回答「允许调谁」」改成「本矩阵给**两轴**：`权限`（= 能否经 `subagent` 工具实际调用：`permission.subagent` ∧ 目标 `mode !== "primary"` ∧ 目标 `!hidden`，可机检）+ `流程`（= 在 **subagent 通道内**是否有消费者，指到对应 prompt 段 / §3.2 场景表）」。
+3. **修正 ASCII 拓扑图 + 同名消歧行**：general 那句与矩阵二选一 ⇒ 改图（矩阵改成 `❌` 与守卫 AC4 冲突，故改图）；§2.8「同名消歧」行同口径。
+4. **加机检断言（落点写死 `tests/config-guards.test.ts`）**：解析矩阵的**权限轴** ↔ 配置 `permission.subagent` ∧ 目标 `mode !== "primary"` ∧ 目标 `!hidden`；**权限轴逐格严格相等**（允许的只是**流程轴**取 `—`：权限 ✅ 时流程可为 `✅` 或 `—`），其余不一致 ⇒ 红。
    - 落 `tests/` 不落 `scripts/` —— 只有落 `tests/` 才在 `bun test` 闭环内。
-   - **解析必须两处都闭集化**：**位置闭集**（表头行 == 闭集字面，含 `plan-worker` 列；每行行首标签 ∈ 同一闭集）+ **格值闭集**（格值正则 `/^(✅|❌|—)\/(✅|❌|—)$/`；`✅✅` 类既有例外须显式列入白名单）。
+   - **解析必须两处都闭集化**：**位置闭集**（表头行 == 闭集字面，含 `plan-worker` 列；每行行首标签 ∈ 同一闭集）+ **格值闭集**（格值正则 `/^(✅|❌)\/(✅|—)$/`；新矩阵不设 `✅✅` 例外）。
    - 备选（更彻底，若位置解析仍显脆）：给矩阵加**机读锚注释**（仿 `role-class-write-set` 标记），把权限轴写成一格一块的机读投影，去掉 markdown 结构解析。
+
+**oracle 治理面审查处置（2026-12-16，判定 BLOCK）**：
+
+- F1（primary 目标）：权限轴口径改为「`permission.subagent` ∧ 目标 `mode !== "primary"`」⇒ `front` / `build` / `plan` 三列恒 `❌/—`；补 `plan → build` 走 `delegate` 的对称旁注。
+- F2（general 流程轴矛盾）：采「§3.2 场景表是消费者」读法 ⇒ `build → general = ✅/✅`、`plan → general = ✅/—`；删除「general 流程上不用」的绝对表述（ASCII 图 / 同名消歧行同步）。
+- F3（判据）：AC2 去掉 `✅✅` 白名单、流程轴收窄为 `✅|—`；Capabilities 的流程轴 MUST 降级为「人工核对 + 闭集形状机检」。
+- F4（残余）：`:551` 行号引用改指「v1.2 变更注」；补 `title` 不列入矩阵的说明。
 
 **备选方案（已排除）**：
 
 | 方案 | 内容 | 为什么不选 |
 |---|---|---|
 | D2 | 统一按**权限**填 + 流程限定全移旁注 | 会让 `plan → context-builder` 从 ❌ 变 ✅；旁注承担 5 条以上限定 ⇒ 旁注变成第二套矩阵 |
-| D3 | 统一按**流程**填 + 旁注标「权限上可调」 | `build → plan-worker` 要变 ❌，与守卫 AC4（可派者集合 == `{build, plan}`）直接矛盾；已否决 |
+| D3 | 统一按**流程**填 + 旁注标「权限上可调」 | `build → plan-worker` 要变 ❌，与守卫 AC4c（可派者集合 == `{build, plan}`）直接矛盾；已否决 |
 | D4 | 删掉矩阵，只留 ASCII 图 | 图无法表达 11×11；且矩阵是 agent 的可查表 |
 
 ## 验收标准
 
 > 判据正文真源见 `.rddf/improvements/delegation-matrix-fill-semantics.md` 的 `## Acceptance` 段；本表 AC 编号与之一一对应。
 
-- [ ] **AC1** 矩阵每一格的**权限轴**都能由 `permission.subagent` 机检复现（`tests/config-guards.test.ts` 断言）；允许的差异只有「权限 ✅ / 流程 —」；推导逻辑覆盖配置三种形态（字符串 `"allow"` / 字典白名单 / 字符串 `"deny"`）。
-- [ ] **AC2** 解析**位置**与**格值**都闭集：表头行 == 闭集字面（含 `plan-worker` 列）、每行行首标签 ∈ 闭集、格值匹配 `/^(✅|❌|—)\/(✅|❌|—)$/`（`✅✅` 类既有例外须显式列入白名单）。
+- [ ] **AC1** 矩阵每一格的**权限轴**都能由 `permission.subagent` **∧ 目标 `mode !== "primary"` ∧ 目标 `!hidden`** 机检复现（`tests/config-guards.test.ts` 断言；primary 目标列恒 ❌ —— 宿主 `subagent` 工具对 primary agent 直接拒绝，见 `docs/adr/ADR-plan-multi-session-collaboration.md` 前置事实①）；**权限轴逐格严格相等**（允许的只是**流程轴**取 `—`：权限 ✅ 时流程可为 `✅` 或 `—`）；推导逻辑覆盖配置三种形态（字符串 `"allow"` / 字典白名单 / 字符串 `"deny"`；`ask` 等非 `allow` 取值按 ❌ 计 —— 当前配置无此类取值）。
+- [ ] **AC2** 解析**位置**与**格值**都闭集：表头行 == 闭集字面（含 `plan-worker` 列）、每行行首标签 ∈ 闭集、格值匹配 `/^(✅|❌)\/(✅|—)$/`（新矩阵不设 `✅✅` 例外；旧 `✅✅` 格已按双轴拆开）。**流程轴只取 `✅` / `—`**：`—` = 无消费者（流程上不使用）；不引入流程 `❌`。
 - [ ] **AC3** 自声明文本**含字面** `权限` 与 `流程`（双轴）；不再含「只回答「允许调谁」」这一单轴表述。
 - [ ] **AC4** ASCII 图**不再含字面** `不能被任何 agent 调`。
 - [ ] **AC5** `librarian → explore` 格的权限轴 == 配置推导结果（由 AC1 的机检断言覆盖，不单独判）。
@@ -66,7 +75,7 @@
 
 ## Capabilities
 
-- **MUST**：任一格的两个轴都能追溯到**一个可机检的真源**（权限 = 配置；流程 = 指名到 prompt 段落）
+- **MUST**：任一格的两个轴都能追溯到一个真源 —— **权限轴可机检**（配置 `permission.subagent` ∧ 目标 `mode`）；**流程轴**指名到 prompt 段 / §3.2 场景表（人工核对项；闭集形状由 AC2 机检，不设文本守卫）
 - **MUST NOT**：保留「同一符号两种语义」的双轨填充
 - **MUST NOT**：用旁注替代矩阵的第二轴（旁注只解释，不承担判据）
 
