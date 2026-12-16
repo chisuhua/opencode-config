@@ -1,5 +1,5 @@
 ---
-状态: 未立项
+状态: 已立项
 优先级: P2
 ---
 # improvement: delegation-matrix-fill-semantics
@@ -8,7 +8,7 @@
 > 来源：治理面 P1 审查（`oracle` focus-1 + `critic` SF-2 / 清单外发现，均标 `scope_exceeded`）——
 > 记录见 `rdd-workflow` 仓 `.rddf/reviews/governance-p1-docs-2026-11-23.md` §三 SF-2 / §六-4
 > 与 `.rddf/reviews/docs-alignment-debt-audit-2026-11-23.md` §3.6。
-> 关联 change：**尚未立项**（`backlog: delegation-matrix-fill-semantics`）。
+> 关联 change：`openspec/changes/delegation-matrix-fill-semantics/`（2026-12-16 立项）。
 > planner 审查：**metis 1 轮**（2026-11-23，与其余 3 份同批）。已按其建议修订：
 > 机检**落点写死 `tests/config-guards.test.ts`**（落 `scripts/` 会逃出 `bun test` 闭环）·
 > **位置解析也闭集化**（表头闭集字面 + 每行标签 ∈ 闭集 + 格值正则），不只闭集格值 ·
@@ -16,6 +16,10 @@
 > 执行路径：**常规 change**（治理面 MAD ⇒ oracle → critic）。
 > ⚠ 优先级：**P2** —— 不阻断流程（每格都有旁注可判），但它让矩阵**失去「一眼可判」的价值**。
 > ⚠ **依赖 `librarian-delegate-contradiction` 先落地**（先定机器层真值，再让矩阵对齐）。
+> ✅ **依赖已满足（2026-12-16 复核）**：`librarian-delegate-contradiction` 已于 2026-11-23 归档；配置真值为
+> `librarian.permission.subagent = { "*": "deny", "explore": "allow" }` ⇒ 可直接立项。
+> ⚠ **行号已漂移**（2026-12-16）：本文写 `:660` / `:630` / `:641-642`，当前对应 `docs/MULTI-AGENT-DESIGN.md`
+> `:634`（自声明）/ `:604`（ASCII 图）/ `:616` 起（矩阵表）—— 实施时按字面检索，不按行号。
 
 ## Why
 
