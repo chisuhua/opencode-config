@@ -120,30 +120,114 @@
         "id": "deepseek-v4.1-flash-free"
       },
       {
+        "providerID": "commandcode",
+        "id": "stealth/glyph-cluster:free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "iceman-contributor-free"
+      },
+      {
+        "providerID": "commandcode",
+        "id": "reflection/beam-contributor:free"
+      },
+      {
         "providerID": "opencode",
         "id": "mimo-v2.6-flash-free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "subq-savant-1.4-free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "hy4-flash-free"
       }
     ],
     "plan": [
       {
         "providerID": "opencode",
         "id": "deepseek-v4.1-flash-free"
-      }
-    ],
-    "front": [
-      {
-        "providerID": "opencode",
-        "id": "deepseek-v4.1-flash-free"
-      }
-    ],
-    "explore": [
+      },
       {
         "providerID": "commandcode",
         "id": "stealth/glyph-cluster:free"
       },
       {
         "providerID": "opencode",
+        "id": "iceman-contributor-free"
+      },
+      {
+        "providerID": "commandcode",
+        "id": "reflection/beam-contributor:free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "mimo-v2.6-flash-free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "subq-savant-1.4-free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "hy4-flash-free"
+      }
+    ],
+    "front": [
+      {
+        "providerID": "opencode",
         "id": "deepseek-v4.1-flash-free"
+      },
+      {
+        "providerID": "commandcode",
+        "id": "stealth/glyph-cluster:free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "iceman-contributor-free"
+      },
+      {
+        "providerID": "commandcode",
+        "id": "reflection/beam-contributor:free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "mimo-v2.6-flash-free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "subq-savant-1.4-free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "hy4-flash-free"
+      }
+    ],
+    "explore": [
+      {
+        "providerID": "opencode",
+        "id": "deepseek-v4.1-flash-free"
+      },
+      {
+        "providerID": "commandcode",
+        "id": "stealth/glyph-cluster:free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "iceman-contributor-free"
+      },
+      {
+        "providerID": "commandcode",
+        "id": "reflection/beam-contributor:free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "mimo-v2.6-flash-free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "subq-savant-1.4-free"
       },
       {
         "providerID": "opencode",
@@ -152,12 +236,28 @@
     ],
     "librarian": [
       {
+        "providerID": "opencode",
+        "id": "deepseek-v4.1-flash-free"
+      },
+      {
         "providerID": "commandcode",
         "id": "stealth/glyph-cluster:free"
       },
       {
         "providerID": "opencode",
-        "id": "deepseek-v4.1-flash-free"
+        "id": "iceman-contributor-free"
+      },
+      {
+        "providerID": "commandcode",
+        "id": "reflection/beam-contributor:free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "mimo-v2.6-flash-free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "subq-savant-1.4-free"
       },
       {
         "providerID": "opencode",
@@ -166,12 +266,28 @@
     ],
     "title": [
       {
+        "providerID": "opencode",
+        "id": "deepseek-v4.1-flash-free"
+      },
+      {
         "providerID": "commandcode",
         "id": "stealth/glyph-cluster:free"
       },
       {
         "providerID": "opencode",
-        "id": "deepseek-v4.1-flash-free"
+        "id": "iceman-contributor-free"
+      },
+      {
+        "providerID": "commandcode",
+        "id": "reflection/beam-contributor:free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "mimo-v2.6-flash-free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "subq-savant-1.4-free"
       },
       {
         "providerID": "opencode",
@@ -180,12 +296,28 @@
     ],
     "context-builder": [
       {
+        "providerID": "opencode",
+        "id": "deepseek-v4.1-flash-free"
+      },
+      {
         "providerID": "commandcode",
         "id": "stealth/glyph-cluster:free"
       },
       {
         "providerID": "opencode",
-        "id": "deepseek-v4.1-flash-free"
+        "id": "iceman-contributor-free"
+      },
+      {
+        "providerID": "commandcode",
+        "id": "reflection/beam-contributor:free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "mimo-v2.6-flash-free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "subq-savant-1.4-free"
       },
       {
         "providerID": "opencode",
@@ -196,18 +328,90 @@
       {
         "providerID": "opencode",
         "id": "deepseek-v4.1-flash-free"
+      },
+      {
+        "providerID": "commandcode",
+        "id": "stealth/glyph-cluster:free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "iceman-contributor-free"
+      },
+      {
+        "providerID": "commandcode",
+        "id": "reflection/beam-contributor:free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "mimo-v2.6-flash-free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "subq-savant-1.4-free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "hy4-flash-free"
       }
     ],
     "general": [
       {
         "providerID": "opencode",
+        "id": "deepseek-v4.1-flash-free"
+      },
+      {
+        "providerID": "commandcode",
+        "id": "stealth/glyph-cluster:free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "iceman-contributor-free"
+      },
+      {
+        "providerID": "commandcode",
+        "id": "reflection/beam-contributor:free"
+      },
+      {
+        "providerID": "opencode",
         "id": "mimo-v2.6-flash-free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "subq-savant-1.4-free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "hy4-flash-free"
       }
     ],
     "plan-worker": [
       {
         "providerID": "opencode",
+        "id": "deepseek-v4.1-flash-free"
+      },
+      {
+        "providerID": "commandcode",
+        "id": "stealth/glyph-cluster:free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "iceman-contributor-free"
+      },
+      {
+        "providerID": "commandcode",
+        "id": "reflection/beam-contributor:free"
+      },
+      {
+        "providerID": "opencode",
         "id": "mimo-v2.6-flash-free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "subq-savant-1.4-free"
+      },
+      {
+        "providerID": "opencode",
+        "id": "hy4-flash-free"
       }
     ]
   },
