@@ -133,7 +133,7 @@ const COMMIT_CLOSED_SHORT = new Set(["a", "o", "i"])
  * ⚠ `scp` / `rsync` 在列按「它们能指定**远端 shell / 传输程序**」算（`scp -S` / `rsync -e/--rsh`）：
  *   该参数值同样是**交给另一个程序执行的字符串**。
  */
-const INTERPRETER_WRAPPERS = new Set([
+export const INTERPRETER_WRAPPERS = new Set([
   "bash",
   "sh",
   "zsh",
@@ -176,7 +176,28 @@ const WRAPPER_VALUE_OPTIONS = new Set(["-u", "--user", "-g", "--group", "-p", "-
  * 段分隔符（token 层面）：引号外的 `;` / `&&` / `||` / `|` / `&` / **换行**。
  * ⚠ 出现任何一个且任一段是 commit ⇒ **拒**（整串前缀匹配 ⇒ 其余段搭便车）。
  */
-const COMPOUND_TOKENS = new Set(["&&", "||", ";", "|", "&", "\n"])
+export const COMPOUND_TOKENS = new Set(["&&", "||", ";", "|", "&", "\n"])
+
+/**
+ * 按**引号外**的段分隔符切段（`;` / `&&` / `||` / `|` / `&` / 换行）。
+ *
+ * 从 `detectCommitInvocation` 内联逻辑**提取为导出件**（ADR-build-concurrency-budget D5 解析管线 / D10 #7）：
+ * `build-gate` 需要同一套分段 ⇒ **禁止复制第二份分词器**（两份切分对复合命令的判定必然漂移）。
+ * ⚠ 提取要求**零行为变更**：返回**原始** segments（含空段）与逐段分隔符，调用方自行过滤非空 —— 回归判据 = V15。
+ */
+export function splitCommandSegments(tokens: Token[]): { segments: Token[][]; seps: string[] } {
+  const segments: Token[][] = [[]]
+  const seps: string[] = []
+  for (const t of tokens) {
+    if (!t.quoted && COMPOUND_TOKENS.has(t.value)) {
+      segments.push([])
+      seps.push(t.value)
+      continue
+    }
+    segments[segments.length - 1]!.push(t)
+  }
+  return { segments, seps }
+}
 
 /** 这一段是否**以解释器 / 远程执行包装开头**（`bash -c` / `sudo bash -c` / `ssh host` …）。 */
 function segmentStartsWithInterpreter(seg: Token[]): boolean {
@@ -559,7 +580,7 @@ export function tokenizeCommand(command: string): Token[] {
  * ⚠ **值可带引号**（`GIT_AUTHOR_NAME="x" git commit` 是赋值）但**名字不可**（`"FOO=bar" git commit`
  * 在 shell 里是**命令名**）⇒ 用 `leadingQuote` 判「名字是否被引号包住」。
  */
-function isVarAssignment(token: Token): boolean {
+export function isVarAssignment(token: Token): boolean {
   if (token.leadingQuote) return false
   return /^[A-Za-z_][A-Za-z0-9_]*=/.test(token.value)
 }
@@ -968,16 +989,7 @@ export function detectCommitInvocation(command: string): CommitInvocation {
   // ⑧ **commit 必须单独成段**：引号外出现 `;` / `&&` / `||` / `|` / `&` / 换行 ⇒ 只要任一段是 commit 就拒。
   //   理由：整串以 `git commit ` 开头 ⇒ 命中 `git commit *: allow` ⇒ 其余**任意**段都搭便车
   //   （`git push --force` / `git branch -D` / `cat .env` / `rm -rf` / `cd 别的仓`）⇒ 白名单枚举不干净 ⇒ fail-closed。
-  const segments: Token[][] = [[]]
-  const seps: string[] = []
-  for (const t of tokens) {
-    if (!t.quoted && COMPOUND_TOKENS.has(t.value)) {
-      segments.push([])
-      seps.push(t.value)
-      continue
-    }
-    segments[segments.length - 1]!.push(t)
-  }
+  const { segments, seps } = splitCommandSegments(tokens)
   const nonEmpty = segments.filter((seg) => seg.length > 0)
 
   // ⑪ **解释器闭口**：段首是 `bash -c` / `eval` / `ssh` / `xargs` / `docker exec` … 且整串（**含引号内**）

@@ -1854,6 +1854,9 @@ describe("subagent 输入契约：规则真源 ↔ prompt / description 一致",
         "path-scope.ts",
         // 第二刀（ADR-model-fallback-handoff-tier D4/D5/D11/D12）：交接事务 + 三个落点 + 墓碑读点
         "handoff.ts",
+        // ADR-build-concurrency-budget D1：构建作业预算的**单一真源**（采样 + 公式 + 入口判定）。
+        //   ⇒ 已建守卫（本文件「构建并发预算」块：投影派生 V9 + 真源在场 V14），不属盲区登记。
+        "build-budget.ts",
       ],
     }
     for (const [dir, expected] of Object.entries(EXPECTED)) {
@@ -5847,4 +5850,77 @@ describe("治理面文案补丁（OC-2/3/4/5 合并 series）的机械判据", (
   for (const [label, needle] of anchors) {
     expect(build, `治理面文案补丁未落地：${label}（缺「${needle}」）`).toContain(needle)
   }
+})
+
+/**
+ * 构建并发预算（`ADR-build-concurrency-budget` D7 / V9 / V14）。
+ *
+ * 判据口径抄本文件既有的 **AC19 范式**：真源 = `lib/build-budget.ts` 的渲染器，
+ * 投影 = `prompts/build.md` 里那块**逐字副本** ⇒ 精确字符串比对，**不解析散文**；
+ * 判别力 = **纯函数 + 内存突变**（不真改活文档、不触发宿主 watcher）。
+ */
+describe("构建并发预算：投影派生 + 真源在场（ADR-build-concurrency-budget）", async () => {
+  // 动态 import（同本文件「角色写集机读投影」块的既有范式）⇒ **不动 import 段**，
+  // 避免连带打断别份回滚清单锚在 import 区的 `find`。
+  const { renderBuildBudgetProjectionBlock, computeJobs } = await import("../lib/build-budget.ts")
+  void computeJobs // 在场性由下一条用例断言，这里只解构以防未用告警
+  /** 纯函数（文本 + 规范块 ⇒ 违规列表），供突变反证复用。 */
+  function buildBudgetViolations(text: string, canonical: string): string[] {
+    const v: string[] = []
+    const occurrences = text.split(canonical).length - 1
+    if (occurrences !== 1) v.push(`规范投影块出现 ${occurrences} 次（应恰好 1 次；多一份 = 陈旧副本）`)
+    const markers = text.split("\n").filter((l) => l.trim() === "<!-- build-budget:projection").length
+    if (markers !== 1) v.push(`起始标记出现 ${markers} 行（应恰好 1 行）`)
+    return v
+  }
+
+  const buildMd = (): string => readFileSync(path.join(import.meta.dir, "..", "prompts", "build.md"), "utf8")
+
+  test("V14 真源在场：lib 导出三函数 + 脚本已入库且 mode = 100755", () => {
+    const root = path.join(import.meta.dir, "..")
+    expect(existsSync(path.join(root, "lib", "build-budget.ts")), "缺 lib/build-budget.ts").toBe(true)
+    // 动态 import：导出名对不上 ⇒ 这里就红（而不是等门控静默缺席）
+    return import("../lib/build-budget.ts").then((m) => {
+      for (const fn of ["computeJobs", "parseBuildRequests", "renderBuildBudgetProjectionBlock"] as const) {
+        expect(typeof (m as any)[fn], `lib/build-budget.ts 未导出 ${fn}`).toBe("function")
+      }
+    })
+  })
+
+  test("V14 脚本可执行位在场（agent 直接 `-j\"$(…)\"` 调用的前提）", async () => {
+    // ⚠ **取证形态说明**：ADR V14 的字面判据是 `git ls-files -s` = `100755`。走真实仓 git 需要
+    //   在 `tests/real-repo-git-budget.test.ts::REAL_REPO_GUARDS` 登记一条，而该数组**当前被
+    //   `role-class-write-set.json` 的 edits[124] 整块逐字锚定** ⇒ 追加会打断那份回滚清单的 `find`
+    //   （触发清单漂移 + 按 ADR-rollback-manifest-enforcement D5 须撤 last_drill 重跑演练）。
+    //   builder **不静默搅动回滚面** ⇒ 这里退而判**文件系统的可执行位**（索引模式在 `git add` 时
+    //   由它派生；本批实测 `git ls-files -s scripts/build-budget.sh` = `100755`）。
+    //   残余面（有人以 100644 提交）已登记进 `.rddf/rollback/pending/build-concurrency-budget.md`。
+    const { statSync } = await import("node:fs")
+    const p = path.join(import.meta.dir, "..", "scripts", "build-budget.sh")
+    const mode = statSync(p).mode
+    expect((mode & 0o111) !== 0, `scripts/build-budget.sh 缺可执行位（mode=${mode.toString(8)}）`).toBe(true)
+    expect((mode & 0o100) !== 0, "owner 必须可执行（直接调用的形态）").toBe(true)
+  })
+
+  test("V9 投影块 == 真源渲染（逐字 + 唯一）", () => {
+    const canonical = renderBuildBudgetProjectionBlock()
+    expect(buildBudgetViolations(buildMd(), canonical), "prompts/build.md 的机读投影块偏离真源").toEqual([])
+  })
+
+  test("V9 判别力：注入漂移 ⇒ 必红（内存突变，不落盘）", () => {
+    const text = buildMd()
+    const canonical = renderBuildBudgetProjectionBlock()
+    expect(buildBudgetViolations(text, canonical)).toEqual([])
+    const drifts: Array<[string, string]> = [
+      ["脚本绝对路径被改漂", canonical.replace("scripts/build-budget.sh", "scripts/budget.sh")],
+      ["少一个 env 名", canonical.replace(", RDDF_BUILD_SAMPLE_MS=正整数", "")],
+      ["entries 集合被改", canonical.replace("cargo build|test", "cargo")],
+      ["token 写成相对路径", canonical.replace("-j\"$($HOME/", "-j\"$(scripts/")],
+    ]
+    for (const [label, mutated] of drifts) {
+      expect(buildBudgetViolations(text, mutated).length, `漂移未被抓到：${label}`).toBeGreaterThan(0)
+    }
+    // 反向：副本重复 ⇒ 也要抓（用真源块复制一份到内存文本里）
+    expect(buildBudgetViolations(text + "\n" + canonical + "\n", canonical).length, "重复副本未被抓到").toBeGreaterThan(0)
+  })
 })

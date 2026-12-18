@@ -345,6 +345,7 @@ rddf rdd-verify --dry-run    # scan + 建议，不改状态
   > **第一步：判失败形态（签名分类），别急着跑基线。**
   > - **判据信号**（命令跑起来了，但**产出了断言失败**）⇒ 直接 `ac-fail`，**不需要基线对照**（基线臂对「被修改文件上的执行类取证」本就不可执行 —— 不物化工作树就跑不了基线版本）。
   > - **环境信号** ⇒ 走**基线对照** ⇒ 取证不可用（`blocked`）。环境信号只有四类：① runner / 依赖缺失（命令报错 `command not found` / `Cannot find module`）② 命令**超时** ③ 退出 0 但**未执行任何用例**（0 tests / 输出为空 / 被过滤器排除）④ 导入 / 收集阶段报错（collection error）。
+  > - ⚠ **工具层拒判是第五类（非命令失败）**：带 `build-gate:` 前缀的 `Tool.Error` **不属于**上面四类（无退出码、无测试输出）⇒ 归类为**取证不可用（`blocked`）**，**禁止**判 `ac-fail`（否则会把限流路由回 builder 修 AC，白烧重试额度）。处置顺序 **先重试，后交回**：按文案替换 `-j` token（预算查询不可用时改 `-j1`）重跑 —— 替换并发 token **不算改实现**，角色边界不受污染；替换后仍失败才交回。（`ADR-build-concurrency-budget` D6）
   > - **内容类取证**（`grep` / 读取文件内容）⇒ 基线对照**适用**（`git show <base>:<path>` 可完整重演）：基线上同样「失败」⇒ `blocked`；仅本 change 失败 ⇒ `ac-fail`。⚠ 此类里「grep 未命中本 change 新增内容」与「产物尚未存在」是**判据信号**，不是环境信号。
   >
   > **基线取法**：`<base>` 取自**派发方在简报里声明的基线**（`prompts/plan.md` 选类表已要求必声明；
@@ -870,6 +871,23 @@ sec: ## 输出 | kind: halt
   ⇒ **调用形态**：一次 shell 调用**只放一条命令** —— `git add` 与 `git commit` **分两次调用**；commit 之后想看结果（`git log` / `git status`）**另起一次调用**；要输出就**让工具回传**，不要靠 `| tail` / `&& echo` 串接。**要换目录就换 `workdir`**（shell 工具的 `workdir` 参数指向目标仓）⇒ **命令串里不留 `cd …`**（命令内部换目录 ⇒ 判定对象错位 ⇒ 上面第 ② 类拒因）。
   ⚠ **不得**用 `bash -c` / `eval` 等**解释器包装**合段（D5⑪ 的解释器闭口**同样拒**）—— **一次调用一条命令是唯一出路**（**换目录用 `workdir` 参数**，不是 `cd`）。
   ⚠ **不算**段分隔符：引号**内**的 `|`（如 `-m "fix: a|b"`）、**重定向**（`> f` / `< f` / `2>&1`）、**heredoc 正文**（`git commit -F - <<'MSG' … MSG` 的正文是数据）⇒ 这些形态不受影响。
+
+### 构建并发纪律（`ADR-build-concurrency-budget`）
+
+多会话同宿主并发构建会把机器压垮（实测 load 21.77 / 4 核）⇒ 并发度**不许写死**，一律走预算查询：
+
+1. **禁止**写死并发（`-j8` / `-j$(nproc)` / `--parallel $(nproc)`）；构建统一带下方投影块里的 `token` 原文（⚠ **必须绝对路径** —— 相对 `scripts/…` 在别的项目 cwd 下不存在，而构建主要发生在别的仓）。
+2. 重构建前置 `nice -n 10`（治「交互卡」；与预算治「并发超订」是两轴，互不替代）。**默认吃满核的工具必须显式限流**：裸 `ninja`（默认 nproc+2）、裸 `make -j`（无限）、`cargo build`（全核）—— 这些**不含数字**，是唯一容易漏的一类。
+3. 被 `build-gate:` 拒 ⇒ **照抄错误文案里的 token**，不要换写法绕过（`bash -c` 内层 / `MAKEFLAGS` 已登记为盲区，绕过只会再被拒且丢诊断）。
+
+公式与判定表**不在本文复述**（第二真源必漂）：真源 = `lib/build-budget.ts`，投影块由 `renderBuildBudgetProjectionBlock()` 渲染、由 `tests/config-guards.test.ts` 逐字比对。
+
+<!-- build-budget:projection
+script: $HOME/.config/opencode/scripts/build-budget.sh
+token: -j"$($HOME/.config/opencode/scripts/build-budget.sh)"
+env: RDDF_BUILD_BASE=正整数, RDDF_BUILD_CAP=正整数, RDDF_BUILD_BUSY=非负浮点, RDDF_BUILD_SAMPLE_MS=正整数
+entries: cmake --build, make, gmake, ninja, cargo build|test, ctest
+-->
 
 ## 何时暂停询问
 

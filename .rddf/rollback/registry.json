@@ -242,6 +242,20 @@
         "tests/instance-stamps.test.ts",
         "tests/fixtures/instance-stamp-phase.json"
       ]
+    },
+    {
+      "mechanism": "build-concurrency-budget",
+      "adr_primary": "docs/adr/ADR-build-concurrency-budget.md",
+      "state": "unmanifested",
+      "watch": [
+        "lib/build-budget.ts",
+        "scripts/build-budget.sh",
+        "plugins/build-gate.ts",
+        "tests/build-budget.test.ts",
+        "tests/build-gate-plugin.test.ts"
+      ],
+      "pending_backlog": ".rddf/rollback/pending/build-concurrency-budget.md",
+      "notes": "构建作业预算 + `build-gate` 工具层限流（ADR-build-concurrency-budget，Accepted 2026-12-19）。机制**零状态文件** ⇒ 回滚无运行时清理。清单未写 ⇒ 挂债指针：delete ×5（上列 watch）+ edits ×3（prompts/build.md 的「构建并发纪律」节含机读投影块、§verifier 产出契约的第五类 bullet、本仓 config-guards 的「构建并发预算」describe 块 + 新增文件闸门清单行）；**可保留项** = `lib/commit-gate.ts` 的 `splitCommandSegments` 提取与三个导出（零行为变更，257 条 commit-gate 用例回归全绿）。⚠ 本条为实施期补记：ADR D10 落点清单未列 registry 登记，由 M1（沉默 = 违规）机判抓出。"
     }
   ]
 }

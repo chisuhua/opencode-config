@@ -1109,7 +1109,7 @@
       "prompt": "{file:./prompts/general.md}"
     },
     "critic": {
-      "model": "minimax-cn/MiniMax-M3.1-Flash",
+      "model": "commandcode/z-ai/glm-5.3-flash",
       "temperature": 0.1,
       "mode": "subagent",
       "hidden": false,
