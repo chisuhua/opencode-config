@@ -158,10 +158,10 @@ bun scripts/rollback-registry.ts --json     # 机读
 `model-fallback.json` / `lib/model-fallback-core.ts` 缺失做了「该面不参与判定」容错）
 ⇒ 退役后它**降级为「只守 agent 主模型面」并继续可用**（不是孤儿载体）。
 
-⚠ **已知耦合（登记为残留）**：`role-class-write-set.json` 清单回滚会把
-`tests/real-repo-git-budget.test.ts` 的 `REAL_REPO_GUARDS` 还原成**空数组**
-⇒ 上述守卫的**预算登记**随之消失（守卫本身仍会跑，但不再被元守卫校验预算/超时下限）
-⇒ 与文末「清单之间会耦合」同形态。
+✅ **已解除的耦合（2026-12-19）**：`role-class-write-set.json` 的 `edits[124]` 原先整块锚定
+`tests/real-repo-git-budget.test.ts` 的 `REAL_REPO_GUARDS` 并把数组清空（⇒ 新增真实仓守卫即触发
+`find_count` 漂移，且回滚会误抹 `plugins-tracked` 守卫的预算登记）；已收窄为只移除 AC10④ 那一项
+（`replace: ""`，数组其余项保留）⇒ 上述守卫的**预算登记**在回滚后保留。
 
 ✅ 无悬空引用的一处：`docs/model-fallback-usage.md` 的探针指向（`scripts/probe-models.sh`）在 `model-fallback` 回滚时**随该文件一并删除**（该文件本身在该清单的 `delete[]` 内）⇒ 回滚后不留「指向已删脚本」的引用。**不处置**：处置它需要把元守卫的断言改成
 「凡用 git 的测试文件都必须在清单里」⇒ 那会让本清单的回滚**当场变红**（清单自身要改自己的回滚面 ⇒ 循环）。
