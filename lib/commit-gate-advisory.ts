@@ -98,16 +98,41 @@ export function readLedgerFile(file: string): string {
 // ── reflog 差量 / 水位 / 周期 ────────────────────────────────────────────────
 
 import { execFileSync } from "node:child_process"
-import { appendFileSync, existsSync, mkdirSync } from "node:fs"
+import { appendFileSync, existsSync, mkdirSync, statSync } from "node:fs"
 import { noticeLedgerPath } from "./commit-gate.ts"
 import { readObservedShas } from "./delegate-commit-attribution.ts"
 
-/** 只对声明了 `.rddf/commit-gate.json`（且 tracked）的仓运行。 */
+/** HEAD 是否 attached（detached HEAD ⇒ 静默跳过，零留痕）。 */
+export function isHeadAttached(workRoot: string): boolean {
+  return gitOut(workRoot, ["symbolic-ref", "-q", "HEAD"]) !== null
+}
+
+function isDeclaredAtRoot(wroot: string): boolean {
+  if (!existsSync(path.join(wroot, ".rddf", "commit-gate.json"))) return false
+  if (!isTracked(wroot, ".rddf/commit-gate.json")) return false
+  return isHeadAttached(wroot)
+}
+
+/** 只对声明了 `.rddf/commit-gate.json`（且 tracked、HEAD attached）的仓运行。 */
 export function isDeclaredRepo(workRoot: string): boolean {
   const wroot = resolveWorkRoot(workRoot)
   if (!wroot) return false
-  if (!existsSync(path.join(wroot, ".rddf", "commit-gate.json"))) return false
-  return isTracked(wroot, ".rddf/commit-gate.json")
+  return isDeclaredAtRoot(wroot)
+}
+
+/**
+ * 本地 reflog 文件（`logs/HEAD`）的 mtime —— **真实写入时刻**。
+ * 承 AC-4：git 把 committer date 写进 reflog 条目时间戳 ⇒ `GIT_COMMITTER_DATE` 伪造会把它改旧；
+ * 本机写入时刻不可被 `GIT_COMMITTER_DATE` 伪造 ⇒ grace 取两者较大值（保守侧）。
+ */
+function reflogMtimeMs(wroot: string): number {
+  const rel = gitOut(wroot, ["rev-parse", "--git-path", "logs/HEAD"])
+  if (!rel) return 0
+  try {
+    return statSync(path.resolve(wroot, rel.trim())).mtimeMs
+  } catch {
+    return 0
+  }
 }
 
 export function readAdvisoryRecords(workRoot: string): AdvisoryRecord[] {
@@ -195,8 +220,7 @@ export interface CycleResult {
 export function runAdvisoryCycle(deps: CycleDeps): CycleResult {
   const wroot = resolveWorkRoot(deps.workRoot)
   if (!wroot) return { wrote: 0, more: false }
-  if (!existsSync(path.join(wroot, ".rddf", "commit-gate.json"))) return { wrote: 0, more: false }
-  if (!isTracked(wroot, ".rddf/commit-gate.json")) return { wrote: 0, more: false }
+  if (!isDeclaredAtRoot(wroot)) return { wrote: 0, more: false }
   const ledger = noticeLedgerPath(wroot)
   if (!ledger) return { wrote: 0, more: false }
 
@@ -246,6 +270,7 @@ export function runAdvisoryCycle(deps: CycleDeps): CycleResult {
   }
 
   const seenNotice = new Set(mine.filter((r) => r.kind === "unobserved-commit").map((r) => r.sha))
+  const logMtime = reflogMtimeMs(wroot)
   let lastJudged: ReflogEntry | null = null
   let more = false
   let processed = 0
@@ -255,7 +280,8 @@ export function runAdvisoryCycle(deps: CycleDeps): CycleResult {
       more = true
       break
     }
-    if (deps.now - e.timeMs < ADVISORY_GRACE_MS) {
+    // grace：reflog 条目时间戳 + 本地 reflog 写入时刻（mtime）取较大值 ⇒ GIT_COMMITTER_DATE 伪造不翻转判定
+    if (deps.now - Math.max(e.timeMs, logMtime) < ADVISORY_GRACE_MS) {
       more = true
       break // 未过 grace ⇒ 不判、不推进水位（含观测命中）
     }

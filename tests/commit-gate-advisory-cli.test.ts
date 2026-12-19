@@ -142,6 +142,56 @@ describe("doctor --head-subset（HEAD 离线子集红）", () => {
       rmSync(dir, { recursive: true, force: true })
     }
   }, 30_000)
+
+  test("detached HEAD ⇒ 静默跳过（exit 0、零留痕、不建账本）", () => {
+    const { repo, head, cleanup } = stubRepo(1, 0)
+    try {
+      git(repo, ["checkout", "-q", "--detach", head])
+      const r = runDoctor(["--head-subset", "--work-root", repo])
+      expect(r.status).toBe(0)
+      expect(existsSync(noticeLedgerPath(repo)!)).toBe(false)
+    } finally {
+      cleanup()
+    }
+  }, 30_000)
+
+  test("--sha：判提交时捕获的 sha（HEAD 已变仍判原 sha）", () => {
+    const { repo, head, cleanup } = stubRepo(1, 0)
+    try {
+      // 提交一个绿版本 ⇒ HEAD 前移；判旧 head（红）仍报旧 sha，不报新 HEAD
+      writeFileSync(path.join(repo, "scripts", "model-catalog-check.ts"), "process.exit(0)\n")
+      git(repo, ["add", "."])
+      git(repo, ["commit", "-q", "-m", "green"])
+      const head2 = git(repo, ["rev-parse", "HEAD"])
+      const r = runDoctor(["--head-subset", "--work-root", repo, "--sha", head])
+      expect(r.status).toBe(0)
+      const recs = ledgerRecordsOf(repo)
+      expect(recs.some((x) => x.kind === "head-subset-red" && x.sha === head)).toBe(true)
+      expect(recs.some((x) => x.sha === head2)).toBe(false)
+    } finally {
+      cleanup()
+    }
+  }, 30_000)
+
+  test("单飞：锁被占用 ⇒ 重叠触发静默退出、不写行", () => {
+    const { repo, head, cleanup } = stubRepo(1, 0)
+    try {
+      const ledger = noticeLedgerPath(repo)!
+      const lock = path.join(path.dirname(ledger), "commit-gate-head-subset.lock")
+      mkdirSync(path.dirname(lock), { recursive: true })
+      writeFileSync(lock, "held\n")
+      const r = runDoctor(["--head-subset", "--work-root", repo])
+      expect(r.status).toBe(0)
+      expect(existsSync(ledger)).toBe(false)
+      // 释放锁后可正常判
+      rmSync(lock, { force: true })
+      const r2 = runDoctor(["--head-subset", "--work-root", repo])
+      expect(r2.status).toBe(0)
+      expect(ledgerRecordsOf(repo).some((x) => x.kind === "head-subset-red" && x.sha === head)).toBe(true)
+    } finally {
+      cleanup()
+    }
+  }, 30_000)
 })
 
 describe("doctor --read-notices / --print-notices-summary", () => {
@@ -210,7 +260,7 @@ describe(".githooks/post-commit 接线（advisory，永不阻塞）", () => {
     mkdirSync(path.join(repo, "scripts"), { recursive: true })
     writeFileSync(
       path.join(repo, "scripts", "commit-gate-doctor.ts"),
-      `import { writeFileSync } from "node:fs"\nwriteFileSync(process.env.HOOK_MARKER + ".summary", process.argv.slice(2).join(" "))\nprocess.exit(${stubExit})\n`,
+      `import { writeFileSync } from "node:fs"\nconst a = process.argv.slice(2)\nconst suffix = a.includes("--head-subset") ? ".headsubset" : ".summary"\nwriteFileSync(process.env.HOOK_MARKER + suffix, a.join(" "))\nprocess.exit(${stubExit})\n`,
     )
     writeFileSync(
       path.join(repo, "scripts", "commit-gate-advisory.ts"),
@@ -245,11 +295,17 @@ describe(".githooks/post-commit 接线（advisory，永不阻塞）", () => {
       expect(r.status).toBe(0)
       expect(waitFor(`${marker}.advisory`)).toBe(true)
       expect(waitFor(`${marker}.summary`)).toBe(true)
+      expect(waitFor(`${marker}.headsubset`)).toBe(true)
       expect(readFileSync(`${marker}.advisory`, "utf8")).toContain("--work-root")
       expect(readFileSync(`${marker}.summary`, "utf8")).toContain("--print-notices-summary")
+      // 后台 HEAD 离线子集红：传 --head-subset + 捕获的 sha
+      const hs = readFileSync(`${marker}.headsubset`, "utf8")
+      expect(hs).toContain("--head-subset")
+      expect(hs).toContain("--sha")
+      expect(hs).toMatch(/[0-9a-f]{40}/)
     } finally {
       cleanup()
-      for (const f of [`${marker}.advisory`, `${marker}.summary`]) {
+      for (const f of [`${marker}.advisory`, `${marker}.summary`, `${marker}.headsubset`]) {
         try {
           rmSync(f, { force: true })
         } catch {

@@ -28,13 +28,24 @@
  *   ⚠ **变异测试**（故意写坏代码）不要放在宿主正在加载的插件依赖路径上 —— 会被缓存成坏实例。
  */
 import { execFileSync, spawnSync } from "node:child_process"
-import { closeSync, existsSync, mkdtempSync, openSync, readSync, rmSync, statSync } from "node:fs"
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readSync,
+  rmSync,
+  statSync,
+  unlinkSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 
 import { fetchPluginList, evaluateLiveness, type LivenessResult } from "../lib/commit-gate-doctor.ts"
 import { noticeLedgerPath } from "../lib/commit-gate.ts"
 import {
+  advisoryInfoDir,
   appendAdvisoryRecord,
   mapAnchorsExitCode,
   mapModelCatalogExitCode,
@@ -50,9 +61,12 @@ const headSubsetMode = args.includes("--head-subset")
 const readNoticesMode = args.includes("--read-notices")
 const summaryMode = args.includes("--print-notices-summary")
 let workRootArg: string | undefined
+let shaArg: string | undefined
 for (let i = 0; i < args.length; i++) {
   if (args[i] === "--work-root") workRootArg = args[i + 1]
   else if (args[i]?.startsWith("--work-root=")) workRootArg = args[i]!.slice("--work-root=".length)
+  else if (args[i] === "--sha") shaArg = args[i + 1]
+  else if (args[i]?.startsWith("--sha=")) shaArg = args[i]!.slice("--sha=".length)
 }
 
 function render(r: LivenessResult): string {
@@ -118,14 +132,34 @@ function tailSummary(ledger: string): { count: number; latest: string | null } |
   return { count, latest }
 }
 
-function runHeadSubset(root: string): void {
-  let sha = ""
+function runHeadSubset(root: string, shaFromArg?: string): void {
+  // detached HEAD ⇒ 静默跳过（零留痕）
   try {
-    sha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim()
+    execFileSync("git", ["symbolic-ref", "-q", "HEAD"], { cwd: root, stdio: ["ignore", "ignore", "ignore"] })
   } catch {
-    return // unborn / 非 git ⇒ 静默跳过
+    return
+  }
+  // 后台判**提交时捕获的 sha**（`--sha`）；未提供时退回当前 HEAD（手动用法）
+  let sha = shaFromArg?.trim() ?? ""
+  if (!/^[0-9a-f]{40}$/.test(sha)) {
+    try {
+      sha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim()
+    } catch {
+      return // unborn / 非 git ⇒ 静默跳过
+    }
   }
   if (!sha) return
+  // 单飞：重叠触发不堆后台检查（拿不到锁 ⇒ 静默退出）
+  const info = advisoryInfoDir(root)
+  if (!info) return
+  const lockFile = path.join(info, "commit-gate-head-subset.lock")
+  let fd: number
+  try {
+    mkdirSync(info, { recursive: true })
+    fd = openSync(lockFile, "wx")
+  } catch {
+    return
+  }
   const tmp = mkdtempSync(path.join(tmpdir(), "cg-head-subset-"))
   try {
     const tar = execFileSync("git", ["archive", "--format=tar", sha], { cwd: root, maxBuffer: 256 * 1024 * 1024 })
@@ -158,6 +192,16 @@ function runHeadSubset(root: string): void {
   } finally {
     try {
       rmSync(tmp, { recursive: true, force: true })
+    } catch {
+      /* ignore */
+    }
+    try {
+      closeSync(fd)
+    } catch {
+      /* ignore */
+    }
+    try {
+      unlinkSync(lockFile)
     } catch {
       /* ignore */
     }
@@ -202,7 +246,7 @@ if (headSubsetMode || readNoticesMode || summaryMode) {
       if (asJson) process.stdout.write(JSON.stringify(out, null, 2) + "\n")
       else process.stdout.write(`commit-gate-notices: ${out.count} 条\n${out.latest ? JSON.stringify(out.latest) + "\n" : ""}`)
     } else {
-      runHeadSubset(root)
+      runHeadSubset(root, shaArg)
     }
   }
   process.exit(0)

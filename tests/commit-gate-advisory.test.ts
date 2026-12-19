@@ -23,6 +23,7 @@ import {
   clearPendingIfUnchanged,
   drainPendingWorktrees,
   pendingFilePath,
+  isDeclaredRepo,
 } from "../lib/commit-gate-advisory.ts"
 
 describe("Task 1: 共享谓词 + 轻量观测读取", () => {
@@ -194,6 +195,51 @@ describe("Task 3: 检测周期（夹具仓）", () => {
       expect(ledgerRecords(readFileSync(ledger, "utf8")).filter((r) => r.kind === "unobserved-commit").length).toBe(0)
 
       // 恰过 grace ⇒ 判定并落账
+      const r2 = runAdvisoryCycle({
+        workRoot: repo,
+        now: Date.now() + ADVISORY_GRACE_MS + 5000,
+        observations: new Set(),
+      })
+      expect(r2.more).toBe(false)
+      expect(ledgerRecords(readFileSync(ledger, "utf8")).filter((r) => r.kind === "unobserved-commit").length).toBe(1)
+    } finally {
+      cleanup()
+    }
+  }, 30_000)
+
+  test("detached HEAD ⇒ 零留痕（不写基线 / 不写通知 / 不视为声明仓）", () => {
+    const { repo, cleanup } = initRepo()
+    try {
+      const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim()
+      execFileSync("git", ["checkout", "-q", "--detach", head], { cwd: repo, stdio: "ignore" })
+      expect(isDeclaredRepo(repo)).toBe(false)
+      expect(
+        runAdvisoryCycle({ workRoot: repo, now: Date.now() + 60_000, observations: new Set() }),
+      ).toEqual({ wrote: 0, more: false })
+      expect(existsSync(noticeLedgerPath(repo)!)).toBe(false)
+    } finally {
+      cleanup()
+    }
+  }, 30_000)
+
+  test("GIT_COMMITTER_DATE 伪造不翻转 grace 判定（reflog 条目时间戳被改旧也无用）", () => {
+    const { repo, cleanup } = initRepo()
+    try {
+      runAdvisoryCycle({ workRoot: repo, now: Date.now(), observations: new Set() })
+      writeFileSync(path.join(repo, "b.txt"), "2\n")
+      execFileSync("git", ["add", "b.txt"], { cwd: repo })
+      const old = new Date(Date.now() - 86400_000).toUTCString()
+      execFileSync("git", ["commit", "-q", "-m", "spoof"], {
+        cwd: repo,
+        env: { ...process.env, GIT_COMMITTER_DATE: old, GIT_AUTHOR_DATE: old },
+      })
+      const ledger = noticeLedgerPath(repo)!
+      // 伪造后 reflog 条目时间戳是旧的，但本地写入时刻是新的 ⇒ grace 内仍不判
+      const r1 = runAdvisoryCycle({ workRoot: repo, now: Date.now() + 500, observations: new Set() })
+      expect(r1.more).toBe(true)
+      expect(r1.wrote).toBe(0)
+      expect(ledgerRecords(readFileSync(ledger, "utf8")).filter((r) => r.kind === "unobserved-commit").length).toBe(0)
+      // 过了 grace ⇒ 正常判定
       const r2 = runAdvisoryCycle({
         workRoot: repo,
         now: Date.now() + ADVISORY_GRACE_MS + 5000,
