@@ -9,10 +9,10 @@
 | Author | architect（主会话） |
 | Parent | `ADR-role-aware-permissions`（其 D5② 免宣称由本文**部分**闭合；其 `:43` 的执行点表述由本文改写）＋ `ADR-class-write-scope-alignment`（能力面投影纪律，引用点 = `lib/delegate-core.ts:619-627` 的 ask/deny 计数派生） |
 | 关联 change | **已归档**（2026-11-18）：`openspec/changes/archive/2026-11-18-commit-gate-force-push-heredoc/`（Rev 1 + Rev 2 / 2.1 + Rev 3 的实施载体；AC 表 = V1 / V13–V18 的映射）；**D10 baseline 实现载体**（2026-11-28 归档）：`openspec/changes/archive/2026-11-28-commit-gate-baseline-known-failures/`（AC 表 = **V20–V25** 的映射：V20 → AC1 / V21 → AC1② / V22 → AC2 / V23 → AC3 / V24 → AC5 / V25 → AC4 + AC6；另 AC7 判别力 / AC8 回滚面 / AC9 门）。⚠ Rev 1 批次的 change = `role-aware-permissions`（V2–V12 的载体） |
-| 关联 backlog | **SU 2026-11-27（D10）**：`backlog: add-commit-gate-baseline-known-failures`（rdd-workflow 仓的 improvement 草稿；本 SU 只改**判据语义**，实现另案）—— ⚠ **实现已落地并归档**（2026-11-28，见上行「关联 change」）⇒ 本条 backlog **指针**仅作沿革；其草稿的状态行 / AC 仍是**实施前快照（未同步）**；本仓可点到的落地副本 = `.rddf/improvements/commit-gate-baseline-known-failures.md`； ① `openspec/changes/required-question-commit-confirm/proposal.md`（**已归档** 2026-11-19 ⇒ `openspec/changes/archive/2026-11-19-required-question-commit-confirm/`）的 AC5/AC6 原以「权限层加 ask」为机制结论⇒ **本文反转该档位** ⇒ **该 change 归档时已按本文改写 AC5/AC6**（当时的机制记为历史事实，现行机制以本文为准）；② `prompts/front.md` 的「提交由用户在确认后另行发起」措辞会陈旧（front 的 commit 本就 deny ⇒ 行为不变）|
-| AC 映射 | **V26（SU 2026-12-11）→ 无 change 映射**（实现另案立项后回填 AC 编号；V26 六项本身即验收判据）｜**V18 → AC0**（tokenizer 词值还原，**排在 V13–V17 之前实施** —— 词值还原是 V13–V15 heredoc 用例所依赖的同一份引号/转义规则，先落它可避免基于旧词值写用例再返工）；**V13 → AC1**、**V14 → AC2a + AC2b**、**V15 → AC3**、**V16 → AC4**、**V17 → AC5**、**V1 → AC6**（Rev 2 / 2.1 / Rev 3 批次，`openspec/changes/archive/2026-11-18-commit-gate-force-push-heredoc/proposal.md`）；**V2–V12 → `role-aware-permissions` 的 AC2–AC24**（Rev 1 批次）。AC7（回归）/ AC8（证据包）/ AC9（push-gate 前处理对齐）是本 change 的**附加**判据（无对应 V 项）；**D10 批次**：**V20 → AC1**、**V21 → AC1②**（无专属 AC ⇒ 落 AC1 的第二子句）、**V22 → AC2**、**V23 → AC3**、**V24 → AC5**、**V25 → AC4 + AC6**（另 AC7 判别力 / AC8 回滚面 / AC9 门） |
-| 审稿报告 | `.rddf/reviews/commit-verification-gate-review.md`（oracle → critic 输出誊写；oracle 轮逐条应答在同文件，**不进正文**）｜ **本 SU（2026-12-11）**：` .rddf/reviews/adr-commit-gate-ledger-location-review.md`（oracle 3 轮 ⇒ REJECT/REJECT/APPROVE；critic 1 轮 ⇒ `APPROVE_WITH_CONDITIONS` / 0 BLOCKER ⇒ 12 条 SHOULD_FIX 逐条处置见该文件） |
-| 修订 | **SU 2026-11-27（D10）**：D2① 追加**显式容忍**口径（失败且命中 `known_failures` ⇒ 视为通过；未命中仍拒）—— 决策与依据见 **D10**（含 D10④ 两个必答题的答案与实测数字），本行只留指针。2026-11-18：oracle / critic 的逐轮处置见审稿报告（§1–§2.4）；本文只保留**结论**。**Rev 2（2026-11-18，用户裁决）**：强推形状补 `+refspec` / `--mirror`（D4 / D9⑬）；heredoc 预处理改单遍跨行引号感知（D5 第 0 步 / D9⑫）；新增 D9⑭（删除类未纳入）；计数以 D4 为**唯一定义处**。Rev 2 的审查与逐条处置见审稿报告 §7（**不进正文**）。⚠ **Verification 勾选口径**：只勾**有证据**的项 —— V1 / V13–V18 的证据在审稿报告 §9（本批）与 §4.1（变红演练）；V2–V12 的证据在 §4 / §4.2（Rev 1 批次）⇒ 保持未勾（归档批统一核对），**不**在本文声称「已全部验证」。**Rev 3（2026-11-18，用户裁决并入本批）**：规划期实测发现**命令词的引用 / 转义**形态漏判（`g\it commit` / `$'git' commit` / `$"git" commit` ⇒ bash 真的执行 `git commit`，门禁判 `isCommit: false`）⇒ D5③ 扩为「**引用 / 转义还原后也算命令词**」、D9 新增 ⑮、Verification 增 V18。**Rev 3 收尾（归档前补登）**：D9 新增 ⑯（引号包住的 `git` 子命令 ⇒ fail-closed 误拒，方向安全）并把 ⑮ 的后果类补成两类（单条命令词不可识别 / **行吞** —— 后者会让**其后**的真命令完全不可见）。**2026-11-18（实施）**：D9 前言 / V10 / ⑯ 行补「标识口径 + 三处载体 + 机械载体」（change `commit-gate-d9-three-place-registration`；**不改任何决策内容**）；**2026-11-20（实施）**：回滚路径步骤 1/2 **清单化**（`.rddf/rollback/commit-gate.json`）并在隔离副本实测通过 ⇒ V12 勾选；步骤 2 的覆盖面补全（含同一批措辞的其它投影）＋登记保留项（D9⑯ 指针行）。**事实性补登，不改决策**。**2026-12-07（事实性订正，不改决策）**：D5⑩ 首句与 **D3**「仓库根」口径订正为「判定对象 = shell 的 **`workdir`**（缺失时回退会话目录）」，与本 ADR **D9⑪**（`:241`，明写「有意为之」）及实现（`plugins/commit-gate.ts:161-164`：`workRoot` 取 `workdir`、`stateRoot` 取会话）对齐 —— 原文「门禁只能判定会话所在的仓」与之矛盾；D5⑧ 补「**两类拒因**」的区分（权限档位面 / 判定对象错位面）并声明**枚举不穷尽**；D5⑩ 的文案要求句与已落地文案对齐，并把误挂本条的 `cd /other && git commit` 归因交还 D5⑧ ⇒ 只改**表述与理由归属**，**被拒形态集合逐字不变**。⚠ ① 的「宿主按串匹配」前提自 **v2.99 ③** 起即登记为**待复核**（本批不裁定，已在 `docs/CHANGELOG.md` v2.103 残留内点名）。文案侧对应落地 = commit `3cf6dde`（oracle PASS-WITH-NOTES / critic APPROVE_WITH_CONDITIONS）；本批（ADR 措辞订正）审稿：oracle（其他审查）`判定: APPROVE` → critic（arch 档）`APPROVE_WITH_CONDITIONS` / `mergeable: yes` / **无 BLOCKER**（2 条 SHOULD_FIX + 3 条 NIT **全部本批已修**，逐条处置见 `.rddf/reviews/adr-commit-gate-wording-review.md`）；登记 = `docs/CHANGELOG.md` v2.103。**不新开 Rev 号、不新开 openspec change**。**2026-12-07（口径订正，不改判定标准）**：D5⑦ 补短选项簇解析口径（按 git 真实解析：簇内从左到右、遇带值选项即止；必带值 vs 可选值只认紧贴两类对「下一个 argv」的处理相反）⇒ 此前被误拒的形态（`-ma` / `-m"<含 a/o/i 的消息>"`）按**判定标准**（实际提交内容集 ≠ 暂存区）不再属闭口；**判定标准与被拒形态清单不变**；登记 = `docs/CHANGELOG.md` v2.104 **2026-12-09（口径收窄，已审）**：D5⑥ / V6 的 fail-closed 收窄为「**有子命令候选却不可解析**」；**只带全局选项**（`git --version` / `git --exec-path`）**不是 commit**（修复实测误拒，见 `tests/commit-gate.test.ts`）；**裸 `git` 保持 fail-closed**（最小改动；shell function / PATH wrapper 属既有盲区）；同批按实测把 `.rddf/commit-gate.json` 的 `timeout_ms` 调至 900000（本仓 `bun test tests/` ≈ 569s）。  **2026-12-11（留痕落点，已审）**：D9⑱ 的留痕落点由工作树内 `.rddf/state/commit-gate-notices.jsonl` 迁到 **`<git-common-dir>/info/commit-gate-notices.jsonl`**（见 SU 2026-12-11）；理由 = 写在工作树会进入 `delegate` 的交付证据面（假越界 + 洗绿 `no_work_evidence`）。留痕内容 / 触发条件 / 三判据 / delegate 的 A/U 定义**均不变**；新增判据 **V26**（实现另案立项后回填 AC 映射）。审稿：oracle 3 轮 + critic 1 轮 ⇒ **0 BLOCKER**（12 条 SHOULD_FIX 逐条处置见 `.rddf/reviews/adr-commit-gate-ledger-location-review.md`）。 |
+| 关联 backlog | **SU 2026-11-27（D10）**：`backlog: add-commit-gate-baseline-known-failures`（rdd-workflow 仓的 improvement 草稿；本 SU 只改**判据语义**，实现另案）—— ⚠ **实现已落地并归档**（2026-11-28，见上行「关联 change」）⇒ 本条 backlog **指针**仅作沿革；其草稿的状态行 / AC 仍是**实施前快照（未同步）**；本仓可点到的落地副本 = `.rddf/improvements/commit-gate-baseline-known-failures.md`； ① `openspec/changes/required-question-commit-confirm/proposal.md`（**已归档** 2026-11-19 ⇒ `openspec/changes/archive/2026-11-19-required-question-commit-confirm/`）的 AC5/AC6 原以「权限层加 ask」为机制结论⇒ **本文反转该档位** ⇒ **该 change 归档时已按本文改写 AC5/AC6**（当时的机制记为历史事实，现行机制以本文为准）；② `prompts/front.md` 的「提交由用户在确认后另行发起」措辞会陈旧（front 的 commit 本就 deny ⇒ 行为不变）；**SU 2026-12-19**：backlog: external-commit-observability（本 SU 只定语义，实现另案；未立项）|
+| AC 映射 | **V26（SU 2026-12-11）→ 无 change 映射**（实现另案立项后回填 AC 编号；V26 六项本身即验收判据）｜**V18 → AC0**（tokenizer 词值还原，**排在 V13–V17 之前实施** —— 词值还原是 V13–V15 heredoc 用例所依赖的同一份引号/转义规则，先落它可避免基于旧词值写用例再返工）；**V13 → AC1**、**V14 → AC2a + AC2b**、**V15 → AC3**、**V16 → AC4**、**V17 → AC5**、**V1 → AC6**（Rev 2 / 2.1 / Rev 3 批次，`openspec/changes/archive/2026-11-18-commit-gate-force-push-heredoc/proposal.md`）；**V2–V12 → `role-aware-permissions` 的 AC2–AC24**（Rev 1 批次）。AC7（回归）/ AC8（证据包）/ AC9（push-gate 前处理对齐）是本 change 的**附加**判据（无对应 V 项）；**D10 批次**：**V20 → AC1**、**V21 → AC1②**（无专属 AC ⇒ 落 AC1 的第二子句）、**V22 → AC2**、**V23 → AC3**、**V24 → AC5**、**V25 → AC4 + AC6**（另 AC7 判别力 / AC8 回滚面 / AC9 门）｜**SU 2026-12-19**：**V27–V30 → 无 change 映射**（实现另案立项后回填 AC 编号） |
+| 审稿报告 | `.rddf/reviews/commit-verification-gate-review.md`（oracle → critic 输出誊写；oracle 轮逐条应答在同文件，**不进正文**）｜ **本 SU（2026-12-11）**：` .rddf/reviews/adr-commit-gate-ledger-location-review.md`（oracle 3 轮 ⇒ REJECT/REJECT/APPROVE；critic 1 轮 ⇒ `APPROVE_WITH_CONDITIONS` / 0 BLOCKER ⇒ 12 条 SHOULD_FIX 逐条处置见该文件）｜ **本 SU（2026-12-19）**：`.rddf/reviews/adr-commit-gate-external-observability-review.md` |
+| 修订 | **SU 2026-11-27（D10）**：D2① 追加**显式容忍**口径（失败且命中 `known_failures` ⇒ 视为通过；未命中仍拒）—— 决策与依据见 **D10**（含 D10④ 两个必答题的答案与实测数字），本行只留指针。2026-11-18：oracle / critic 的逐轮处置见审稿报告（§1–§2.4）；本文只保留**结论**。**Rev 2（2026-11-18，用户裁决）**：强推形状补 `+refspec` / `--mirror`（D4 / D9⑬）；heredoc 预处理改单遍跨行引号感知（D5 第 0 步 / D9⑫）；新增 D9⑭（删除类未纳入）；计数以 D4 为**唯一定义处**。Rev 2 的审查与逐条处置见审稿报告 §7（**不进正文**）。⚠ **Verification 勾选口径**：只勾**有证据**的项 —— V1 / V13–V18 的证据在审稿报告 §9（本批）与 §4.1（变红演练）；V2–V12 的证据在 §4 / §4.2（Rev 1 批次）⇒ 保持未勾（归档批统一核对），**不**在本文声称「已全部验证」。**Rev 3（2026-11-18，用户裁决并入本批）**：规划期实测发现**命令词的引用 / 转义**形态漏判（`g\it commit` / `$'git' commit` / `$"git" commit` ⇒ bash 真的执行 `git commit`，门禁判 `isCommit: false`）⇒ D5③ 扩为「**引用 / 转义还原后也算命令词**」、D9 新增 ⑮、Verification 增 V18。**Rev 3 收尾（归档前补登）**：D9 新增 ⑯（引号包住的 `git` 子命令 ⇒ fail-closed 误拒，方向安全）并把 ⑮ 的后果类补成两类（单条命令词不可识别 / **行吞** —— 后者会让**其后**的真命令完全不可见）。**2026-11-18（实施）**：D9 前言 / V10 / ⑯ 行补「标识口径 + 三处载体 + 机械载体」（change `commit-gate-d9-three-place-registration`；**不改任何决策内容**）；**2026-11-20（实施）**：回滚路径步骤 1/2 **清单化**（`.rddf/rollback/commit-gate.json`）并在隔离副本实测通过 ⇒ V12 勾选；步骤 2 的覆盖面补全（含同一批措辞的其它投影）＋登记保留项（D9⑯ 指针行）。**事实性补登，不改决策**。**2026-12-07（事实性订正，不改决策）**：D5⑩ 首句与 **D3**「仓库根」口径订正为「判定对象 = shell 的 **`workdir`**（缺失时回退会话目录）」，与本 ADR **D9⑪**（`:241`，明写「有意为之」）及实现（`plugins/commit-gate.ts:161-164`：`workRoot` 取 `workdir`、`stateRoot` 取会话）对齐 —— 原文「门禁只能判定会话所在的仓」与之矛盾；D5⑧ 补「**两类拒因**」的区分（权限档位面 / 判定对象错位面）并声明**枚举不穷尽**；D5⑩ 的文案要求句与已落地文案对齐，并把误挂本条的 `cd /other && git commit` 归因交还 D5⑧ ⇒ 只改**表述与理由归属**，**被拒形态集合逐字不变**。⚠ ① 的「宿主按串匹配」前提自 **v2.99 ③** 起即登记为**待复核**（本批不裁定，已在 `docs/CHANGELOG.md` v2.103 残留内点名）。文案侧对应落地 = commit `3cf6dde`（oracle PASS-WITH-NOTES / critic APPROVE_WITH_CONDITIONS）；本批（ADR 措辞订正）审稿：oracle（其他审查）`判定: APPROVE` → critic（arch 档）`APPROVE_WITH_CONDITIONS` / `mergeable: yes` / **无 BLOCKER**（2 条 SHOULD_FIX + 3 条 NIT **全部本批已修**，逐条处置见 `.rddf/reviews/adr-commit-gate-wording-review.md`）；登记 = `docs/CHANGELOG.md` v2.103。**不新开 Rev 号、不新开 openspec change**。**2026-12-07（口径订正，不改判定标准）**：D5⑦ 补短选项簇解析口径（按 git 真实解析：簇内从左到右、遇带值选项即止；必带值 vs 可选值只认紧贴两类对「下一个 argv」的处理相反）⇒ 此前被误拒的形态（`-ma` / `-m"<含 a/o/i 的消息>"`）按**判定标准**（实际提交内容集 ≠ 暂存区）不再属闭口；**判定标准与被拒形态清单不变**；登记 = `docs/CHANGELOG.md` v2.104 **2026-12-09（口径收窄，已审）**：D5⑥ / V6 的 fail-closed 收窄为「**有子命令候选却不可解析**」；**只带全局选项**（`git --version` / `git --exec-path`）**不是 commit**（修复实测误拒，见 `tests/commit-gate.test.ts`）；**裸 `git` 保持 fail-closed**（最小改动；shell function / PATH wrapper 属既有盲区）；同批按实测把 `.rddf/commit-gate.json` 的 `timeout_ms` 调至 900000（本仓 `bun test tests/` ≈ 569s）。  **2026-12-11（留痕落点，已审）**：D9⑱ 的留痕落点由工作树内 `.rddf/state/commit-gate-notices.jsonl` 迁到 **`<git-common-dir>/info/commit-gate-notices.jsonl`**（见 SU 2026-12-11）；理由 = 写在工作树会进入 `delegate` 的交付证据面（假越界 + 洗绿 `no_work_evidence`）。留痕内容 / 触发条件 / 三判据 / delegate 的 A/U 定义**均不变**；新增判据 **V26**（实现另案立项后回填 AC 映射）。审稿：oracle 3 轮 + critic 1 轮 ⇒ **0 BLOCKER**（12 条 SHOULD_FIX 逐条处置见 `.rddf/reviews/adr-commit-gate-ledger-location-review.md`）。**SU 2026-12-19（外部提交的可观测性）**：见 SU 2026-12-19 段（新增 V27–V30；不改 D2 / D3 / D5 / D10）；审稿记录见审稿报告行。 |
 
 ## 背景与问题
 
@@ -434,6 +434,73 @@ delegate 窗口内执行），至少覆盖：`role-gate` 的 `ledger.jsonl`（�
 - **回滚面**：`.rddf/rollback/commit-gate.json` 的第 8 条 `edit` 的 `find` 就是 D9⑱ **整行** ⇒ 本 SU 改口径后
   该锚点 `find_count=0`（`tests/rollback-manifests.test.ts` 实测红）⇒ **同批按新文本重算**（改清单，不改判据）。
 
+### SU 2026-12-19：外部提交的可观测性（D9 免宣称面的留痕）
+
+**状态**：`Accepted`（oracle ⇒ `APPROVE`；critic 1 轮 ⇒ `APPROVE` / 0 BLOCKER / `mergeable: yes`；逐轮处置见 `.rddf/reviews/adr-commit-gate-external-observability-review.md`）。本 SU **不改** `Status` 行 —— 该行被 `.rddf/rollback/commit-gate.json` 的 `edits` 逐字锚定，改它会令 `tests/rollback-manifests.test.ts` 红；SU 标记回填 Status 行列入实现另案同批。
+
+**问题**（实测，2026-12-18/19）：门禁挂在 `tool.execute.before`（opencode 的 shell 工具层）⇒ **非 opencode 触发的提交**（人类终端 / IDE / 其它 git 客户端）从不进入判定：既无拦截，也无留痕。实测事故：`7d2930b update free model list` 在 `bun test tests/` 红（`tests/model-catalog.test.ts` §3/§3b 的 30 条失败）时进了 HEAD；证据 = reflog 有 `commit:` 条目（主工作树）、`commit-observations` 无该 sha、`.rddf/commit-gate.json` 未变、无生效 hook。该红一周后才被调查撞见（期间 opencode 提交全被门禁拒，直到 v2.115 修复）。⇒ 缺口不是「拦」（工具层之外本就不在 D5 的判定面），而是**那一面之后无人看守**：外部提交既零拦截、也零留痕。
+
+**术语 / 判定谓词（只此一套，文案不得升级语义）**
+
+- **未观测提交（疑似绕过）** = 当前 worktree 的 HEAD reflog 中**产生提交的** commit 类动作（共享 `isCommitCreatingReflogEntry`，见下）产生的**完整 40 位 sha**，在判定时点 `commit-observations`（canonical `workRoot` 桶）中**无同 sha 记录**。
+- 它只是**候选信号**：**不等于**「已绕过 / 未经验证 / 违规」，不得作唯一证据；文案一律用「未观测 / 疑似」。
+- **不**叫「未验证」—— 与 D2① 的 `verify_commands` 无耦合（见下「HEAD 离线子集红」）。
+- 动作集合**复用** `plugins/commit-observer.ts` 的 `COMMIT_REFLOG_ACTION`（同样排除 fast-forward）并抽同模块的 `isCommitCreatingReflogEntry`（**排除不产生提交的纯移动条目**，如 `rebase (start): checkout <base>` —— 它命中 `^rebase\b` 但不新建提交）⇒ 共享导出、**禁止第二套正则**。
+- 匹配按**完整 sha**、不判 reachable（观测是「曾由工具层创建」的凭据，不是「仍在 HEAD 上」的凭据）；**禁止**为此调 `readObservations` 的默认实现（它每行调 `gitCommitReachable` ⇒ 每行 spawn 一个 git 子进程）⇒ 检测侧须走 `lib/delegate-commit-attribution.ts` 的轻量导出（`readObservedShas(workRoot)` 或 `checkReachable=false` 可选参，**默认行为不变**）。
+- **只对声明了 `<workRoot>/.rddf/commit-gate.json` 的仓**运行（未声明仓按 D3 本就不设门禁 ⇒ 报「绕过」只会是噪声）。
+
+**决策 1 —— 外部提交检测（advisory，零阻断）**
+
+- 对当前 worktree 的 HEAD reflog 中、基线之后且**已过宽限窗口**的未观测提交 ⇒ 每个 `(kind, sha)` 在 `<git-common-dir>/info/commit-gate-notices.jsonl` 追加**恰好一行**可解析通知（kind / 完整 sha / 时间 / worktree 标识 / 原因摘要；**不写** commit message 或大段测试输出）。
+- 落点 / 写入口复用 `lib/commit-gate.ts::noticeLedgerPath(workRoot)`（`isGitVisiblePath` 不变式）与既有 append 路径；观测桶复用 `lib/delegate-commit-attribution.ts::observationStorePath` 与**轻量读取导出**（不判 reachable，见上）。**禁止**在 hook / 脚本里重算路径、sha1 分桶或观测口径（第二份真源）。
+- **首跑基线（不回溯、不洪水）**：某 worktree 首次被检测时，在账本写**一行**基线行（「基线初始化：worktree=`<canonical workRoot>` 截至 `<sha>`，忽略 N 条历史」）—— 既有 reflog 历史（本仓 704 条）**不**逐条通知；只有基线之后的新条目进入判定。账本内无该 worktree 的基线行 ⇒ 视为未初始化 ⇒ 先落基线行、本轮不判。**禁止**用「wall-clock 未来截止时间」压制未来提交。
+- **进度水位行（同一账本，不另存状态库）**：每次排空后追加一行 per-worktree 进度行（「已扫至 `<sha>`」—— 账本 per-clone、reflog per-worktree ⇒ 行内带 worktree 标识）；下次只扫水位之后的新条目（防每次从基线重扫全部历史）。**水位推进下界（硬约束）**：只能推进到「已过 grace **且已完成判定**（含观测命中、无需写通知）」的最新条目 —— **严禁越过仍在 grace 内的未判条目**；因单轮批量 / 时长上限退出时，水位同样停在最后一个已判条目。水位行丢失 / 损坏 / 指向已不在 reflog 的 sha ⇒ **不得当作已扫** ⇒ 退化为从基线重扫（「`(kind, sha)` 已写则不重报」挡住重报）。
+- **宽限窗口（grace）+ 尾部自排空**：`commit-observer` 的 observation 在 `execute.after` 才落盘（晚于 git 进程退出）⇒ 后台 worker 先等**一次** `grace`（略 > `COMMIT_TAIL_WINDOW_MS` = 2000ms，如 3–5s；常量化、可注入时钟）再读观测；**grace 时点取 reflog 条目本地时间戳，不用 commit 的 `%ct`**（后者可被 `GIT_COMMITTER_DATE` 伪造）。worker 在释放单飞锁前**循环排空**水位后**已过 grace** 的条目（设单轮批量 / 时长上限，防持续提交下不退出）⇒ 「外部提交恰是搁置前的最后一次提交」也在当轮落账（不依赖「下次提交」）。`post-commit` 同步段仍**零 sleep、不跑验证、exit 0**（不挤占 `COMMIT_TAIL_WINDOW_MS`）。**单飞交接**：`post-commit` 在判锁**之前**落 pending 标记（`<git-common-dir>/info/` 下轻量标记、**按 worktree 键控** —— 文件名或标记内含 canonical `workRoot`：pending 落 per-clone 目录而 reflog / 水位是 per-worktree；worker 持锁期间排空所有带 pending 的 worktree）；持锁 worker 在最终扫描后**持锁状态下**清除标记，清除前若再现则继续排空 ⇒ 不存在「最终扫描后、放锁前落地」的丢报（亦可辅以有上限的锁等待）。**退出前置条件**：持锁 worker 只有在「水位之后已无任何未判条目（含仍在 grace 内的条目）」时才允许清除 pending 并放锁退出；最终扫描时水位之后仍有未过 grace 的未判条目 ⇒ 须在单轮时长上限内**补等其剩余 grace** 并完成判定后再推进水位 / 清 pending（撞上时长上限仍判不完 ⇒ **不得静默清标记退出**：保留 pending 并安排一次有上限的延迟自触发）。迟到的 observation **不**回写撤销已写通知（advisory 的已知假阳性面，见「代价」）。
+- **读出口（本 SU 的必要组成）**：留痕不得只是「另一个没人看的文件」—— `post-commit` 同步摘要打印账本最新一条 / 总行数（**尾部读取**，不整份 `JSON.parse`；沿用该 hook「先把上次结果摆在眼前」的铁律），同步段预算 < 500ms（不随账本增长膨胀）；`scripts/commit-gate-doctor.ts` 加显式模式读账本。⚠ 同步段先于后台落账 ⇒ **当轮**新写的那行由下一次提交摘要可见；「搁置前的最后一次提交」的当轮落账由上面的排空契约保证（落的是账本，可见靠下一次触发或手动 doctor）。
+
+**决策 2 —— HEAD 离线子集红（advisory）**
+
+- 名称 / 语义：**HEAD 离线子集红**（**不**叫「HEAD 未验证」；**子集绿 ⇏ D2① 绿**，与三判据无耦合）。
+- 判据（便宜的离线子集，两项，命令清单以单一实现常量为准）：① `bun scripts/model-catalog-check.ts --mode verified`（≡ `tests/model-catalog.test.ts` §3/§3b 的离线判据）；② `bash scripts/check-upstream-anchors.sh --require-src`。
+- **被测对象 = 被提交 sha 的 tree**（`git rev-parse <sha>^{tree}`）：**不读工作树**，不 `checkout` / `reset` / `stash`；物化只在工作树外（**优先 `git archive <sha> | tar -x -C <临时目录>`**，`trap` 清理；避免 `git worktree add` 写活仓 `.git/worktrees/`）；后台进程判**传入的 sha**（不判醒来时的 HEAD），并**显式清除钩子继承的 `GIT_DIR` / `GIT_WORK_TREE` / `GIT_INDEX_FILE` / `GIT_COMMON_DIR`**（或全程显式 `--git-dir` + `cwd`）。
+- **退出码映射（逐码；不可判定 ≠ 绿）**：`model-catalog-check --mode verified`：0 = 绿；1 = 红（未核验 / 摘要不符）；2 = 红（配置或清单缺失 / 损坏）；3 = `undetermined`（**不**记绿）。`check-upstream-anchors.sh --require-src`：0（PASS）= 绿；2 = 红；3（缺上游源码）= `undetermined`（**不**记绿）。**任何其它非 0 退出码 / 信号退出 ⇒ 一律 `undetermined`**（不得当绿、也不得吞掉）。红 / `undetermined` 都写一行（含 sha + 子集项 + 退出码 + 短原因）；同 `(kind, sha, check)` 至多一行。⚠ 噪声登记：无上游源码（`check-upstream-anchors.sh` 默认路径缺失）的 clone 每次提交都落一条 `undetermined`（advisory）。
+- 触发：`.githooks/post-commit` 后台（nohup）；单飞；unborn / 非 git ⇒ 静默跳过。**接线顺序**：新检测调用**不得**放在 `post-commit` 的 `[[ -x "$SCRIPT" ]] || exit 0`（e2e-runtime 的可执行检查）之后 —— e2e-runtime 缺失时检测仍须执行。
+
+**不做（已裁决的否定目标，非待办）**
+
+- **不新增 `.githooks/pre-commit` 硬门**、不改 `core.hooksPath` / `install-git-hooks.sh` 的「永不阻断」语义、**不改 `post-commit` 的 exit 0**、不在 `opencode.jsonc` 加档位、**不基于本留痕拒绝任何提交**。理由：人类终端 / IDE 正常提交流程、无 sessionID / 角色 / workdir 语义、`--no-verify` 可跳过、误拒非 opencode 提交；**advisory 是本 SU 的终态**。
+- 升级为阻断 = **决策反转** ⇒ 另开 SU 重新裁决；**不得**由实现常量 / 脚本 / 配置就地升级。
+- 不改 D2 三判据 / D3 / D5 / D10；不改 `commit-observer` 的观测口径与落点。
+- **不引入运行时关闭开关**（env 关检测 / 可调阈值 / sha 白名单 —— 都会成静默压制留痕的口）。
+- 本 SU 未做阻断**不构成**日后缩减 / 撤销观测面的理由（撤销任一观测判据同样须走 SU 逆转）。
+
+**D9 关系与四面登记义务**
+
+- 「外部提交不在门禁内」是 D1 执行点的直接推论，**现 D9 表未单列该项**；本 SU 给**可观测性**，**不**免除该免宣称（不拦截）。
+- 本 SU **不**提前改 D9 表（不动 D9 标题 / 标识行 / 计数；不新增表行 —— 计数守卫与四面覆盖在另案立项前无法满足，**同 D9⑰ 先例**）⇒ **V27** 钉住实现另案的同批义务：四面登记新增 D9⑲ + 重算 `.rddf/rollback/commit-gate.json`（含 `Status` 行锚点回填）+ 隔离副本 drill。
+- **与 D9⑱ 行的旧陈述**：其「三类情形 / doctor 不读账本」仅描述本 SU 之前的默认行为；本 SU 新增第 4/5 类留痕、且 doctor 新模式读账本 ⇒ 冲突以**本 SU 为准**（该行改写列入实现另案同批）。
+
+**选项对比（SU 专属）**
+
+| 方案 | 结论 | 理由 |
+|---|---|---|
+| **A 只留痕：reflog×观测差分 + HEAD 离线子集红（本 SU）** | ✅ 采纳 | 正命中失效模式：外部提交不触发工具层 ⇒ 拦不了，但能变「当天可见」；零阻断、复用既有落点、不进工作树 |
+| B 只做 HEAD 离线子集红（单独） | 否决 | 只答「子集红不红」、不答「谁绕过了工具层」；红未必来自外部提交，外部提交也未必立刻红 |
+| C `.githooks/pre-commit` 硬门（候选 3） | 否决（另案） | advisory → blocking 的**决策反转**（与「永不阻断」相反）；手跑提交每次等 ~103s、`--no-verify` 可跳；须另开 SU 由用户签批 |
+| D 新审计框架 / 守护进程 / 独立状态库 | 否决 | 过度设计；第二份账本 / 路径 / 正则是第二真源 |
+| E 全量 reflog 差分（无基线 / 宽限） | 否决 | 首跑 652 条洪水 + race 误报（observation 晚于 hook 落盘） |
+
+**代价 / 新的边界（将来 D9⑲ 的子集，实现另案落表）**
+
+- 假阳性面（advisory 可接受）：`commit-observer` 已知漏记面全部落进「未观测提交」—— 一次调用多次提交只记末次 / 提交后 checkout / `cd` 到别处提交 / 会话目录与 workdir 分叉 / `--amend`（首父不匹配）/ `--allow-empty`（paths 空）/ rebase·cherry-pick·merge 多提交 / 插件未加载 / 宿主重启 / 迟到 observation；文案一律「未观测 / 疑似」。
+- 漏报面：hook 未启用（`core.hooksPath` opt-in、换 clone、`git -c core.hooksPath=/dev/null`、IDE 不跑 hook）、reflog 过期 / 禁用（`core.logAllRefUpdates=false`、`reflog expire`、detached HEAD、非 HEAD 分支提交）、`commit-tree` + `update-ref`（无 reflog commit 动作）、bare / submodule 形态。
+- 账本限制全承 D9⑱（无锁 / 无轮转 / 旧行无 worktree 标识 / 随 clone 消失 / 非标准布局静默不写）；基线行随账本被删而失 ⇒ 下次重新初始化（不回溯）；基线损坏不得当已扫。
+- HEAD 离线子集**覆盖不到** D2① 全量（只看两项）；`--mode verified` 看不到上游下架（live 不在本检测内）。
+- 后台检测 / 锁 / 临时物化失败 ⇒ 静默（不影响提交）；单飞 ⇒ 重叠提交由持锁 worker 的排空循环 / 水位后重扫兜住（不丢）；「当天可见」= 当轮落账后由下一次提交摘要或手动跑 doctor 时可见，**不是**实时通知（同步段先于后台落账）。
+- 验收必须钉住**尾部提交**：单发外部提交后**不再有后续提交** ⇒ 当轮后台排空仍须把它落账（不得等「下次提交」）。
+
+**同批须同步（实现另案）**：检测模块 + CLI + `.githooks/post-commit` 后台调用 + doctor 读账本模式；`plugins/commit-observer.ts` 的动作正则抽共享（`isCommitCreatingReflogEntry` 等符号名以实现批落地为准，改名同批回填本文）；四面登记 D9⑲ + `.rddf/rollback/commit-gate.json` 锚点重算（含 `Status` 行）+ 隔离副本 drill；新 change 立项（planner）→ AC 映射回填 V27–V30。
+
 ## 选项对比表
 
 | 方案 | 结论 | 理由 |
@@ -453,6 +520,10 @@ delegate 窗口内执行），至少覆盖：`role-gate` 的 `ledger.jsonl`（�
 | **M 门禁降级为 warning（只提示不拒）** | ❌ 否决 | 放弃硬门 ⇒ 与「红必红、绿必绿」的判定确定性冲突；等价于「不设门禁 + 噪音」⇒ 严格差于 K（K 至少诚实） |
 | **N 失败标识清单（`match_failures` 取代子串）** | ⚠️ 更安全但更贵 | 免疫「`3 fail` ⊆ `13 fail`」类误命中，且与 `KNOWN_FAILURES.txt` **真正同语义**；但要**逐工具解析输出**提取失败标识（format.sh 列文件、bun test 列测试名，规则各异）⇒ commit 路径的复杂度与工具耦合度显著上升 ⇒ **本次不采纳**，其集合语义由**巡检层**吸收（见 D10②） |
 | **O 留痕落点迁 git 元数据区（SU 2026-12-11）** | ✅ 采纳 | 详见 **SU 2026-12-11** 段的「选项对比」表（B′ 采纳；A 消费侧过滤 / B XDG 仓外 / C 排除 `.rddf/state/**` / D `.gitignore` 四项否决）；**只改落点**，不动三判据、不动 `delegate` 的 A/U 定义 |
+| **P 只留痕：外部提交可观测性（SU 2026-12-19，本文推荐）** | ✅ 采纳 | 详见 **SU 2026-12-19** 段：reflog×观测差分（未观测提交）+ HEAD 离线子集红两项 advisory 留痕；零阻断、复用既有落点、不进工作树 |
+| **Q `.githooks/pre-commit` 硬门（候选 3）** | ❌ 否决（另案） | 详见 **SU 2026-12-19** 段的选项对比表（C 行）：advisory → blocking 的决策反转；须另开 SU 由用户签批 |
+| **R 只做 HEAD 离线子集红（候选 2 单独）** | ❌ 否决 | 详见 **SU 2026-12-19** 段的选项对比表（B 行）：不答「谁绕过了工具层」 |
+| **S 全量 reflog 差分（无基线 / 宽限）** | ❌ 否决 | 详见 **SU 2026-12-19** 段的选项对比表（E 行）：首跑洪水 + race 误报 |
 
 ## 后果 / 代价
 
@@ -612,3 +683,8 @@ delegate 窗口内执行），至少覆盖：`role-gate` 的 `ledger.jsonl`（�
     旧版写旧戳 / 旧戳删除 / `beforeSet` 漏报 / 扩展期旧位置写 / 非标准布局 fallback /
     `pair.json`·`ledger.jsonl`·`role-claims.json` 开放写入 ⇒ 全表见
     `docs/adr/ADR-host-control-state-evidence-isolation.md` 的 D5 矩阵（此处即该矩阵 8 行 ③ 的**全表**）。
+
+- [ ] **V27 D9⑲ 登记义务与回滚面**（SU 2026-12-19）：实现另案落地时 —— 四面登记新增 D9⑲（外部提交不在门禁内；缓解 = 未观测提交 + HEAD 离线子集红），`.rddf/rollback/commit-gate.json` 同批重算（含 `Status` 行锚点回填 SU 标记）+ 隔离副本 drill；新落点不得落工作树（沿用 V26⑥ 的真实 `git status` 判法）。**变红**：另案落地而 D9⑲ 未四面登记 / 清单未同步 / 新落点可见于 `git status`。
+- [ ] **V28 外部提交检测（未观测提交）**（SU 2026-12-19）：① 正例：声明仓构造一次绕过工具层的提交（无 observation）⇒ 账本恰好一行可解析记录（kind / sha / 时间 / worktree / 原因），`git status --porcelain` 前后一致、无新文件落工作树、HEAD / index 不变。② 负例（时序）：observation 在宽限窗口内迟到 ⇒ 不误报（注入时钟，不真 sleep）；宽限时点取 **reflog 条目时间戳**（`GIT_COMMITTER_DATE` 伪造 `%ct` 不得翻转判定）。③ 首跑不洪水 + 水位：预置 N 条历史 reflog ⇒ 首跑只写一行基线、历史条目零逐条通知；紧随的新外部提交恰报一次；进度行推进后不再重扫基线；重跑幂等；水位丢失不得当已扫。④ 尾部提交 + 单飞交接：**单发外部提交后无后续提交** ⇒ 当轮后台排空把它落账（不依赖「下次提交」）；**C1 起 worker，C2 在 grace / 检查窗口内落地且随后无 C3** ⇒ 水位不得越过 C2，C2 最终必落账（含 Decision 2 快速返回 + C2 在初始 grace 等待期内落地 ⇒ 必须补等剩余 grace 再退出，不得清标记走人）；**最终扫描与放锁之间落地的提交有接管者**（按 worktree 键控的 pending 标记 / 有上限等待）。⑤ 零阻断 + 接线：检测脚本缺失 / 抛错 / 账本不可写 ⇒ `post-commit` 仍 exit 0、`git commit` 退出码不受影响；同步段不调验证子进程且预算 < 500ms；**`e2e-runtime.sh` 缺失 / 不可执行时检测仍执行**。⑥ worktree：linked worktree 共享账本、观测桶按该 worktree 的 `workRoot` 哈希（复用 resolver）；基线 / 水位行带 worktree 标识。⑦ 谓词：`rebase (start): checkout <base>` 之类纯移动条目**不**算未观测提交（共享 `isCommitCreatingReflogEntry` 判别夹具）。**变红**：全量朴素扫描 ⇒ ③ 红；水位推进到 HEAD 吞掉 grace 内条目 ⇒ ③/④ 红；无宽限 / 用 `%ct` ⇒ ② 红；检测接阻断 ⇒ ⑤ 红；剪掉纯移动过滤 ⇒ ⑦ 红。
+- [ ] **V29 HEAD 离线子集红**（SU 2026-12-19）：① 正例：HEAD 提交引用未核验模型 / 摘要不符 ⇒ 通知含 sha + 子集项 + 退出码；**同仓工作树修绿而 HEAD 仍红 ⇒ 仍判红**（证明读的是 HEAD tree）；HEAD 绿而工作树脏 ⇒ 不判红。② 不可判定 ≠ 绿：`model-catalog-check` exit 3 / `check-upstream-anchors.sh --require-src` 缺上游源码（exit 3）⇒ 记 `undetermined` 一行，不得记绿；**未列出的非 0 退出码 / 信号退出同样归 `undetermined`**。③ 同一 `(kind, sha, check)` 至多一行；重跑幂等。④ 单飞：重叠触发不堆后台进程；后台判**提交时捕获的 sha**（醒来 HEAD 已变 ⇒ 仍判原 sha）；物化用 `git archive`（不写 `.git/worktrees/`）且清 `GIT_DIR` 等继承 env。**变红**：读工作树而非 HEAD tree ⇒ ① 红；SKIP 当绿 ⇒ ② 红。
+- [ ] **V30 advisory 形态锁**（SU 2026-12-19）：`.githooks/pre-commit` 不得引入 commit-gate 阻断；`.githooks/post-commit` 全部路径 exit 0；检测结果不接任何拒绝 / 失败分支；无运行时关闭 / 抑制开关（env / 阈值 / sha 白名单）。**变红**：新增 pre-commit 阻断 / post-commit 非零退出 / 结果被消费为拒绝 ⇒ V30 红。
