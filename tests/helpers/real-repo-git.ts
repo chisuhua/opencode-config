@@ -133,6 +133,24 @@ export function trackedFilesInRepo(relDir: string): string[] {
   }
 }
 
+/**
+ * 真仓薄包装：某文件在 git **索引**里的 mode（`git ls-files -s` 第一列，如 `100755`）。
+ * 未入库 / 非 git 目录 ⇒ 返回 `""`（调用方判红；判据不得静默通过）。
+ */
+export function indexModeInRepo(relFile: string): string {
+  try {
+    const out = execFileSync("git", ["ls-files", "-s", "--", relFile], {
+      cwd: ROOT,
+      encoding: "utf8",
+      timeout: REAL_REPO_GIT_CALL_TIMEOUT_MS,
+    }).trim()
+    return out ? out.split(/\s+/)[0]! : ""
+  } catch (err) {
+    rethrowIfCallTimeout(err, `git ls-files -s -- ${relFile}`)
+    return ""
+  }
+}
+
 /** 真仓薄包装：`a` 是否为 `b` 的祖先或同一 commit（两者都在**本仓**）。 */
 export function isAncestorInRepo(a: string, b: string): boolean {
   return isAncestor(ROOT, a, b)

@@ -52,6 +52,11 @@ const REAL_REPO_GUARDS = [
     testTitle: "插件目录下的每个条目都已入库（未入库的插件会被 server 直接加载 ⇒ 机制面漂移不可见）",
     budget: 1, // 1× trackedFilesInRepo（一次 ls-files 取全量 ⇒ 单次 spawn）
   },
+  {
+    file: "tests/config-guards.test.ts",
+    testTitle: "V14 脚本索引模式：git ls-files -s scripts/build-budget.sh = 100755",
+    budget: 1, // 1× indexModeInRepo
+  },
 ]
 
 /**
@@ -241,7 +246,7 @@ describe("真实仓 git 预算守卫（元守卫）", () => {
         continue
       }
       const block = parenSlice(src, src.indexOf("(", src.lastIndexOf("test(", titleAt)))
-      const calls = (block.match(/\b(?:lastCommitShaInRepo|isAncestorInRepo|trackedFilesInRepo)\(/g) ?? []).length
+      const calls = (block.match(/\b(?:lastCommitShaInRepo|isAncestorInRepo|trackedFilesInRepo|indexModeInRepo)\(/g) ?? []).length
       if (calls !== item.budget) {
         problems.push(`${item.file}「${item.testTitle}」：清单 budget=${item.budget}，源码实测 ${calls} 个 helper 调用点`)
       }
@@ -285,13 +290,14 @@ describe("真实仓 git 预算守卫（元守卫）", () => {
     expect(isGitCallTimeout({ code: "ETIMEDOUT", errno: -110, status: 0 })).toBe(true)
     expect(isGitCallTimeout({ status: 128 })).toBe(false)
 
-    // ② 接线（结构）：两个 catch 的**首句**都是 rethrowIfCallTimeout ⇒ 超时不会被 `return ""` / `return false` 吞掉
-    // ⚠ 这是按「当前正好三个 git helper」写的计数断言 —— **新增 helper 时，此处与 AC2 的
-    //   per-call timeout 计数（同为 3）都要同步加**，否则新 helper 的 catch 可以是漏网的。
+    // ② 接线（结构）：每个 catch 的**首句**都是 rethrowIfCallTimeout ⇒ 超时不会被 `return ""` / `return false` 吞掉
+    // ⚠ 这是按「当前正好四个 git helper」写的计数断言 —— **新增 helper 时，此处与 AC2 的
+    //   per-call timeout 计数（同为 4）都要同步加**，否则新 helper 的 catch 可以是漏网的。
     //   ⚠ 2026-12-04 新增第 3 个 helper `trackedFilesInRepo`（`plugins/` 入库完整性守卫用）。
+    //   ⚠ 2026-12-19 新增第 4 个 helper `indexModeInRepo`（V14 索引模式守卫用）。
     const src = readFileSync(path.join(TESTS_DIR, "helpers", "real-repo-git.ts"), "utf8")
     const guarded = src.match(/catch \(err\) \{\s*\n\s*rethrowIfCallTimeout\(err,/g) ?? []
-    expect(guarded.length, "三个 helper 的 catch 都必须先 rethrowIfCallTimeout（超时不得被吞）").toBe(3)
+    expect(guarded.length, "四个 helper 的 catch 都必须先 rethrowIfCallTimeout（超时不得被吞）").toBe(4)
   })
 
   test("AC2：两层预算常量 + 每次调用都带 per-call 超时 + 禁重试（结构）", () => {
@@ -300,8 +306,8 @@ describe("真实仓 git 预算守卫（元守卫）", () => {
     expect(src).toContain("REAL_REPO_GIT_CALL_TIMEOUT_MS = 12_000")
     // 算式必须写在注释里（预算的推导可复核，不是魔数）
     expect(src).toContain("3 次 × 12s = 36s < 45s")
-    // 两次 git 调用都必须带 per-call 预算（漏一处 ⇒ 该调用无上限）
-    expect((src.match(/timeout: REAL_REPO_GIT_CALL_TIMEOUT_MS/g) ?? []).length).toBe(3)
+    // 每次 git 调用都必须带 per-call 预算（漏一处 ⇒ 该调用无上限）
+    expect((src.match(/timeout: REAL_REPO_GIT_CALL_TIMEOUT_MS/g) ?? []).length).toBe(4)
     // 禁重试：helper 里不得出现循环（重试会放大占用，把「一次慢」放大成「必然超用例」）
     expect(src).not.toMatch(/\b(?:for|while)\s*\(/)
   })

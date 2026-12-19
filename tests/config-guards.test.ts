@@ -39,6 +39,7 @@ import {
   isAncestorInRepo,
   lastCommitSha,
   lastCommitShaInRepo,
+  indexModeInRepo,
 } from "./helpers/real-repo-git.ts"
 import {
   ARCH_FALLBACK_DIRS,
@@ -5887,20 +5888,14 @@ describe("构建并发预算：投影派生 + 真源在场（ADR-build-concurren
     })
   })
 
-  test("V14 脚本可执行位在场（agent 直接 `-j\"$(…)\"` 调用的前提）", async () => {
-    // ⚠ **取证形态说明**：ADR V14 的字面判据是 `git ls-files -s` = `100755`。走真实仓 git 需要
-    //   在 `tests/real-repo-git-budget.test.ts::REAL_REPO_GUARDS` 登记一条，而该数组**当前被
-    //   `role-class-write-set.json` 的 edits[124] 整块逐字锚定** ⇒ 追加会打断那份回滚清单的 `find`
-    //   （触发清单漂移 + 按 ADR-rollback-manifest-enforcement D5 须撤 last_drill 重跑演练）。
-    //   builder **不静默搅动回滚面** ⇒ 这里退而判**文件系统的可执行位**（索引模式在 `git add` 时
-    //   由它派生；本批实测 `git ls-files -s scripts/build-budget.sh` = `100755`）。
-    //   残余面（有人以 100644 提交）已登记进 `.rddf/rollback/pending/build-concurrency-budget.md`。
-    const { statSync } = await import("node:fs")
-    const p = path.join(import.meta.dir, "..", "scripts", "build-budget.sh")
-    const mode = statSync(p).mode
-    expect((mode & 0o111) !== 0, `scripts/build-budget.sh 缺可执行位（mode=${mode.toString(8)}）`).toBe(true)
-    expect((mode & 0o100) !== 0, "owner 必须可执行（直接调用的形态）").toBe(true)
-  })
+  test(
+    "V14 脚本索引模式：git ls-files -s scripts/build-budget.sh = 100755",
+    () => {
+      // ADR V14 的字面判据（`git ls-files -s` 的 mode 列）。
+      expect(indexModeInRepo("scripts/build-budget.sh")).toBe("100755")
+    },
+    { timeout: REAL_REPO_GIT_TEST_TIMEOUT_MS },
+  )
 
   test("V9 投影块 == 真源渲染（逐字 + 唯一）", () => {
     const canonical = renderBuildBudgetProjectionBlock()
