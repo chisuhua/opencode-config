@@ -1841,6 +1841,8 @@ describe("subagent 输入契约：规则真源 ↔ prompt / description 一致",
         "push-gate.ts",
         // ADR-commit-verification-gate D9②：门禁「在场性」的机械化（插件加载失败 ⇒ 门禁静默消失）
         "commit-gate-doctor.ts",
+        // ADR-commit-verification-gate SU 2026-12-19（D9⑲）：外部提交可观测性（advisory 纯逻辑）
+        "commit-gate-advisory.ts",
         // ADR-plan-multi-session-collaboration D2：协作 topic 的派生状态 + fork/join 判据
         "plan-topics.ts",
         // v2.54（回滚可达性原型）：清单 schema / plan / apply / 演练环境准备

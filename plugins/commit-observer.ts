@@ -67,16 +67,11 @@ const COMMIT_TIME_SLACK_MS = 1000
 const COMMIT_TAIL_WINDOW_MS = 2000
 
 /**
- * 提交类 reflog 动作（**主判据**）：这些动作会**产生提交**。
- *
- * ⚠ **fast-forward 要排除**：`git merge --ff-only` 的 reflog 动作是
- * `merge <branch>: Fast-forward` ⇒ 它**只是把 HEAD 移到既有提交**（没有新建提交）
- * ⇒ 若按 `^merge` 收 ⇒ 会把**既有侧线提交**记成本 session 的交付 ⇒ 假越界。
+ * 提交类 reflog 动作（**主判据**）与「是否产生提交」共享谓词已抽到 `lib/commit-gate-advisory.ts`
+ * （单一真源：commit-observer 与外部提交检测同用；fast-forward 排除 + 纯移动条目排除）。
  */
-const COMMIT_REFLOG_ACTION = /^(commit|merge|cherry-pick|pull|rebase|am|revert)\b/
-
-/** fast-forward 的 reflog 动作（**不产生提交** ⇒ 不记）。 */
-const FAST_FORWARD_REFLOG = /fast-forward/i
+import { isCommitCreatingReflogEntry } from "../lib/commit-gate-advisory.ts"
+export { isCommitCreatingReflogEntry }
 
 /** 取某次调用的 `HEAD`（非仓库 / 无提交 ⇒ null）。 */
 function gitHead(dir: string): string | null {
@@ -157,10 +152,7 @@ export default Plugin.define({
       //   ⇒ 判「这次 HEAD 移动是不是一次**提交动作**」。
       // ① 动作（reflog 主判据；reflog 不可用时跳过这一条 ⇒ 靠 ②③ 兜底）
       const action = lastReflogAction(prev.dir)
-      if (action !== null) {
-        if (!COMMIT_REFLOG_ACTION.test(action)) return
-        if (FAST_FORWARD_REFLOG.test(action)) return
-      }
+      if (action !== null && !isCommitCreatingReflogEntry(action)) return
       // ② 首父：必须是**调用前 HEAD**（unborn ⇒ 必须是根提交）
       //    ⇒ 只有「在我们看到的状态之上**新建**」的提交才算数 ⇒ 排除 fast-forward / 分支切换
       if (prev.head === null) {
