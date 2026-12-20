@@ -4,15 +4,15 @@
 
 | 字段 | 值 |
 |---|---|
-| Status | **Proposed**（2026-12-14：metis + oracle 2 轮 + critic 4 轮的全部 BLOCKER 已闭合并经复审验闭合；**待用户签批 `Accepted`**） |
+| Status | **Accepted**（2026-12-20；用户会话内口令「执行第 2 步」= 签批语义 —— 该步已明示为「ADR 仍 `Proposed`，签批 `Accepted`」。2026-12-14 审稿链：metis + oracle 2 轮 + critic 4 轮的全部 BLOCKER 已闭合并经复审验闭合；2026-12-20 D15 手动交接入口补录批：oracle 2 轮（第 2 轮 `治理面判定: BLOCK`：6 条 MUST 中 ③ 残余竞态，修复后经 critic 第 2 轮复核）+ critic 2 轮（终 `APPROVE_WITH_CONDITIONS` / 0 BLOCKER / `mergeable: yes`）；逐条处置见「审稿报告」行） |
 | Date | 2026-12-14 |
 | Author | architect（主会话） |
 | Parent | `ADR-role-aware-permissions`（分角色写集门控 + D5 八项免宣称）、`ADR-role-session-identity`（身份解析与 session 分区）、`ADR-front-multi-backend`（同一 worktree 单写入者）、`ADR-host-control-state-evidence-isolation`（控制面写入与证据窗隔离）。⚠ **术语消歧**：本篇的「handoff」= **降级会话交接**（同一工作树的会话接力）；与 `ADR-backend-handoff-role-class` 的「handoff」= **能力类交接**（派发后端交回主会话）**同名不同构** |
 | 关联 change | **两刀**：`model-fallback-free-tier`（**已归档** 2026-12-15 ⇒ `openspec/changes/archive/2026-12-15-model-fallback-free-tier/`）+ `model-fallback-handoff-tier`（**已归档** 2026-12-15 ⇒ `openspec/changes/archive/2026-12-15-model-fallback-handoff-tier/`）；**手动交接入口**（D15）：`model-fallback-manual-handoff`（**已归档** 2026-12-20 ⇒ `openspec/changes/archive/2026-12-20-model-fallback-manual-handoff/`） |
 | AC 映射 | **V1**（链与档位）↔ `model-fallback-free-tier` 的 **AC2–AC10 + AC16**（规格 §2.1 A1–A14）；**V2–V6**（交接对象 / 事务与租约 / 收尾期冻结 / 失败路径 / 交接上限）↔ `model-fallback-handoff-tier` 的 **AC1–AC16**（规格 §2.2–§2.4）；**V7**（落地登记）↔ 两刀的登记项（free-tier 的 AC1 / AC15 + handoff-tier 的 AC18）；**V8**（回归）↔ 两刀共用；**V9–V12**（探针）↔ `model-fallback-handoff-tier` 的**探针门**章节。逐条口径以各 change 的 proposal 为准 |
 | 工作规格 | `.rddf/reviews/model-fallback-handoff-spec.md`（落地登记清单 + 判据全表 + 载荷表 + 落点字段） |
-| 审稿报告 | `.rddf/reviews/model-fallback-handoff-arch-review.md`（审查链、各轮 finding 与闭合证据、遗留清扫）；2026-12-16 治理/收口批：`.rddf/reviews/model-fallback-handoff-tier-governance-review.md` |
-| 修订 | **2026-12-20**：补录 **D15 手动交接入口**（`/handoff-save` → `/handoff-resume`）+ D12 ② 新增终态（手动 pending ⇒ 自动路径让位并释放收尾态）+ V13–V17；关联 change `openspec/changes/archive/2026-12-20-model-fallback-manual-handoff/`（2026-12-20 归档）。**无决策反转**（选项表 J 的落地） |
+| 审稿报告 | `.rddf/reviews/model-fallback-handoff-arch-review.md`（审查链、各轮 finding 与闭合证据、遗留清扫）；2026-12-16 治理/收口批：`.rddf/reviews/model-fallback-handoff-tier-governance-review.md`；2026-12-20 D15 手动交接入口批：`.rddf/reviews/model-fallback-manual-handoff-review.md` |
+| 修订 | **2026-12-20**：补录 **D15 手动交接入口**（`/handoff-save` → `/handoff-resume`）+ D12 ② 新增终态（手动 pending ⇒ 自动路径让位并释放收尾态）+ V13–V17；关联 change `openspec/changes/archive/2026-12-20-model-fallback-manual-handoff/`（2026-12-20 归档）。**无决策反转**（选项表 J 的落地）。**2026-12-20 签批**：用户口令「执行第 2 步」⇒ Status `Proposed → Accepted`（本行与 Status 行为签批记录，无决策内容变更） |
 
 ## 背景与问题
 
