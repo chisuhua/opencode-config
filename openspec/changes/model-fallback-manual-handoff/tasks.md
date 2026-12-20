@@ -19,5 +19,5 @@
 - [x] T10 `docs/model-fallback-usage.md` §4/§7 + `docs/CHANGELOG.md` v2.116 + `docs/architecture/host-write-inventory.md` W7–W10
 - [x] T11 `.rddf/rollback/model-fallback.json` 重锚 + `.rddf/rollback/registry.json` 两条目退 `proving`
 - [x] T12 ADR `D15` / `D12②` / V13–V17 + `ADR-role-session-identity` D2 写入口表 + 规格 §2.7 / §4.3 / §4.5
-- [ ] T13 隔离副本演练：`bun scripts/rollback-drill.ts .rddf/rollback/model-fallback.json` PASS 后回填 `last_drill` 并把 `model-fallback` / `model-fallback-handoff-tier` 转回 `active`（依赖 commit 后 HEAD 含新 `find` 锚点）
-- [ ] T14 全量回归 `bun test tests/` 绿 + `bash scripts/check-upstream-anchors.sh` 绿（例如 `external-commit-observability` 收口后）
+- [x] T13 隔离副本演练：`bun scripts/rollback-drill.ts .rddf/rollback/model-fallback.json` PASS（基线 `9fcba29`）⇒ 已回填 `last_drill` 并把 `model-fallback` / `model-fallback-handoff-tier` 转回 `active`
+- [x] T14 全量回归 `bun test tests/` 绿 + `bash scripts/check-upstream-anchors.sh` 绿（2026-12-20）
