@@ -1,5 +1,5 @@
 /**
- * D9 十七项「三处登记」守卫（⑰ 由 D10 批次补入；①–⑯ 仍由已归档 change 的「十六项」小节承担） —— `ADR-commit-verification-gate` 的 **V10 机械载体**
+ * D9 十九项「三处登记」守卫（⑰ 由 D10 批次补入、⑱ 与 ⑲ 由后续 change 补入；①–⑯ 仍由已归档 change 的「十六项」小节承担） —— `ADR-commit-verification-gate` 的 **V10 机械载体**
  *
  * 判据真源：`docs/adr/ADR-commit-verification-gate.md` 的 **D9 表前言**（标识口径 + 三处载体）
  *          与 **V10**（「删掉任一处登记 ⇒ 红」）。
@@ -26,6 +26,7 @@
  * - **D9⑯** 引号包住的 `git` 子命令走 fail-closed 误拒 ⇒ 见 ADR D9 表（判据真源）
  * - **D9⑰** baseline 命中放行 ⇒ 见 ADR D9 表（判据真源）
  * - **D9⑱** 未声明仓的留痕是尽力而为 ⇒ 见 ADR D9 表（判据真源）
+ * - **D9⑲** 外部提交（非 opencode 触发）不在门禁内 ⇒ 见 ADR D9 表（判据真源）
  */
 import { describe, expect, test } from "bun:test"
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -183,8 +184,8 @@ export function violations(t: Texts): string[] {
   const v: string[] = []
   const expected = parseAdrItems(t.adr)
 
-  // AC3：源侧一致性（恰好 17、id 唯一、标题非空）
-  if (expected.length !== 18) v.push(`ADR D9 表应恰 18 项，实际 ${expected.length} 项`)
+  // AC3：源侧一致性（恰好 19、id 唯一、标题非空）
+  if (expected.length !== 19) v.push(`ADR D9 表应恰 19 项，实际 ${expected.length} 项`)
   const ids = expected.map((e) => e.id)
   if (new Set(ids).size !== ids.length) v.push("ADR D9 表的标识不唯一")
   for (const e of expected) if (norm(e.title) === "") v.push(`ADR 的 ${e.id} 标题为空`)
@@ -279,29 +280,29 @@ describe("AC2 行形态 + 标题保真（只写编号 / 标题走样 ⇒ 红）"
 })
 
 describe("AC3 期望集从 ADR 派生（不写死）", () => {
-  test("ADR 恰 18 项、标识唯一、标题非空", () => {
+  test("ADR 恰 19 项、标识唯一、标题非空", () => {
     const items = parseAdrItems(readFileSync(path.join(ROOT, ADR_REL), "utf8"))
-    expect(items.length).toBe(18)
+    expect(items.length).toBe(19)
     expect(new Set(items.map((i) => i.id)).size).toBe(items.length)
     for (const i of items) expect(norm(i.title).length).toBeGreaterThan(0)
   })
 
   test("派生对 ADR 文本的变化敏感（加一行 ⇒ 期望集变大）", () => {
     const adr = readFileSync(path.join(ROOT, ADR_REL), "utf8")
-    // ⚠ 探针用一个**未登记的新 id**（⑰ 已被 D10③′ 登记 ⇒ 用 ⑱）
-    const grown = parseAdrItems(`${adr}\n| ⑲ | **新增项标题** | 描述 |\n`)
-    expect(grown.map((i) => i.id)).toContain("D9⑲")
+    // ⚠ 探针用一个**未登记的新 id**（⑲ 已登记 ⇒ 用 ⑳）
+    const grown = parseAdrItems(`${adr}\n| ⑳ | **新增项标题** | 描述 |\n`)
+    expect(grown.map((i) => i.id)).toContain("D9⑳")
   })
 })
 
 describe("AC4 加新一行 ⇒ 必红（判别力）", () => {
   test("ADR 多一行而未登记 ⇒ 报对应 id 缺", () => {
     const base = realTexts()
-    // ⚠ 探针 id 必须**未登记**（⑰/⑱ 已登记 ⇒ 用 ⑲）
-    const v = violations(withOverride({ adr: `${base.adr}\n| ⑲ | **新增项标题** | 描述 |\n` }))
+    // ⚠ 探针 id 必须**未登记**（⑲ 已登记 ⇒ 用 ⑳）
+    const v = violations(withOverride({ adr: `${base.adr}\n| ⑳ | **新增项标题** | 描述 |\n` }))
     expect(v.length).toBeGreaterThan(0)
     for (const face of ["AC 面", "测试注释", "主题文档"]) {
-      expect(v).toContain(`${face} 缺 D9⑲`)
+      expect(v).toContain(`${face} 缺 D9⑳`)
     }
   })
 })

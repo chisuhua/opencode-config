@@ -358,6 +358,33 @@ export function observationWatermark(workRoot: string): number {
 }
 
 /**
+ * 只读观测桶里的全部 sha（**轻量读取**：不做 reachable 的 git spawn）。
+ * 供 commit-gate 外部提交检测用 —— 不得用 `readObservations` 的默认实现（每行 spawn 一次 `git merge-base`）。
+ */
+export function readObservedShas(workRoot: string): Set<string> {
+  const out = new Set<string>()
+  const file = observationStorePath(workRoot)
+  if (!existsSync(file)) return out
+  let raw: string
+  try {
+    raw = readFileSync(file, "utf8")
+  } catch {
+    return out
+  }
+  for (const line of raw.split("\n")) {
+    const t = line.trim()
+    if (!t) continue
+    try {
+      const o = JSON.parse(t) as { sha?: unknown }
+      if (typeof o.sha === "string" && o.sha.length > 0) out.add(o.sha)
+    } catch {
+      // 坏行跳过（append-only 文件可能因崩溃留半行）
+    }
+  }
+  return out
+}
+
+/**
  * 读该 workRoot 的观测（`reachable` 在**读时**重算 ⇒ 提交被改写后自动不可达）。
  *
  * @param fromOffset **窗口游标**（字节偏移）⇒ 只读该偏移之后的行（`0` = 全部）。
