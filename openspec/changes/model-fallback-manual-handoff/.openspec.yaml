@@ -1,0 +1,7 @@
+# 本 change 不产生 openspec 的 spec delta（本仓不使用 spec registry）。
+#
+# 判据真源：openspec/changes/model-fallback-manual-handoff/proposal.md 的 `## 验收标准` 段
+#   （↔ .rddf/reviews/model-fallback-handoff-spec.md §2.7 M1–M6 ↔ ADR-model-fallback-handoff-tier V13–V17）。
+schema: spec-driven
+created: 2026-12-20
+skip_specs: true

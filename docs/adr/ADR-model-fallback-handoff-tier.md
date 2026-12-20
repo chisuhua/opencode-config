@@ -12,6 +12,7 @@
 | AC 映射 | **V1**（链与档位）↔ `model-fallback-free-tier` 的 **AC2–AC10 + AC16**（规格 §2.1 A1–A14）；**V2–V6**（交接对象 / 事务与租约 / 收尾期冻结 / 失败路径 / 交接上限）↔ `model-fallback-handoff-tier` 的 **AC1–AC16**（规格 §2.2–§2.4）；**V7**（落地登记）↔ 两刀的登记项（free-tier 的 AC1 / AC15 + handoff-tier 的 AC18）；**V8**（回归）↔ 两刀共用；**V9–V12**（探针）↔ `model-fallback-handoff-tier` 的**探针门**章节。逐条口径以各 change 的 proposal 为准 |
 | 工作规格 | `.rddf/reviews/model-fallback-handoff-spec.md`（落地登记清单 + 判据全表 + 载荷表 + 落点字段） |
 | 审稿报告 | `.rddf/reviews/model-fallback-handoff-arch-review.md`（审查链、各轮 finding 与闭合证据、遗留清扫）；2026-12-16 治理/收口批：`.rddf/reviews/model-fallback-handoff-tier-governance-review.md` |
+| 修订 | **2026-12-20**：补录 **D15 手动交接入口**（`/handoff-save` → `/handoff-resume`）+ D12 ② 新增终态（手动 pending ⇒ 自动路径让位并释放收尾态）+ V13–V17；关联 change `model-fallback-manual-handoff`（已立项 2026-12-20，未归档）。**无决策反转**（选项表 J 的落地） |
 
 ## 背景与问题
 
@@ -172,7 +173,7 @@ free 段的尝试**独立计数**（不占 `state.switches >= chain.length * 2` 
 - **落地缝（必须钉，防复刻第二套判定）**：治理面路径判定**没有导出谓词**（`isMechanismPath` 是 `decideWrite` 内的闭包，`lib/role-policy.ts:560`；`matchesAny` 未导出 `:601`；`governance.hit` 只是结果字段 `:511`）⇒ 落地**必须**走既有判定点之一：**(a)** 在 `WriteCheckInput` 增 `freePhase` 标志，判定点插在 `denyAll`（`:580`）与治理面分支（`:583`）之间；**(b)** 插件后置用 `result.governance.hit`（`plugins/role-gate.ts:157` 已有同源用法）。**不得自建治理面路径判定**。
 - **失败姿态**：收尾态标记**损坏 / 不可读 ⇒ fail-closed**（拒绝治理面写入；同 `readClaims.corrupt ⇒ 保守拒绝` 的既有立场，`lib/role-lease.ts:687-692`）。
 - **清除顺序**：**先写墓碑、后删标记**（中间窗口两侧皆不生效属 fail-closed 方向）。
-- **标记的生命周期（必须规定，否则「冻结 ⇔ 将发生交接」只是入口期预测）**：冻结期 = **从进入 free 档，到「交接确定成立」或「确定不会发生」**。**四种终态的动作统一为「删除标记文件」**（= 释放冻结；写门读逻辑保持「文件存在即冻结」，**不引入「已释放」态** ⇒ 释放动作无二义）：① **交接成立**（墓碑写入）⇒ 删除（旧会话已被墓碑取代）；② **交接确定不会发生** —— D8 补偿失败、**D8 崩溃窗口**（写序 ① 已成、② 未成 ⇒ 新 sid 无租约、从未 prompt、旧会话仍持租约照常收尾）、提交前租约归属断言不通过（D10）、D7 三禁则不满足（保留但不 prompt）、尝试次数用尽（D5②）、或模型主动触发与 idle 兜底**都不触发**交接 ⇒ 删除（治理面恢复可写 ⇒ 治理任务留在本会话做 ⇒ 无孤儿）；③ **冻结超时**（自标记写入起超过 `handoff.freezeTimeoutMs`，缺省与 `confirmTimeoutMs` 同量级，**无论是否有在途交接尝试** ⇒ 崩溃窗口亦由此兜住）⇒ 删除（否则会话长期停在 free 档 ⇒ 治理面**永久冻结且无人接手**）；④ **会话离开 free 段**（用户 `/model` 切回 / 链推进到付费段）⇒ 删除（收尾期结束 ⇒ 治理任务回到本会话常态处理）。⚠ **② 的枚举是穷举** —— 新增任何「交接不会发生」的路径，必须同批补进 ② 与规格 §4.3（否则会出现无释放点的冻结）。
+- **标记的生命周期（必须规定，否则「冻结 ⇔ 将发生交接」只是入口期预测）**：冻结期 = **从进入 free 档，到「交接确定成立」或「确定不会发生」**。**四种终态的动作统一为「删除标记文件」**（= 释放冻结；写门读逻辑保持「文件存在即冻结」，**不引入「已释放」态** ⇒ 释放动作无二义）：① **交接成立**（墓碑写入）⇒ 删除（旧会话已被墓碑取代）；② **交接确定不会发生** —— D8 补偿失败、**D8 崩溃窗口**（写序 ① 已成、② 未成 ⇒ 新 sid 无租约、从未 prompt、旧会话仍持租约照常收尾）、提交前租约归属断言不通过（D10）、D7 三禁则不满足（保留但不 prompt）、尝试次数用尽（D5②）、**存在待接管的手动材料 ⇒ 自动路径让位**（D15；含 `commitHandoffOwnership` 锁内复检命中）、或模型主动触发与 idle 兜底**都不触发**交接 ⇒ 删除（治理面恢复可写 ⇒ 治理任务留在本会话做 ⇒ 无孤儿）；③ **冻结超时**（自标记写入起超过 `handoff.freezeTimeoutMs`，缺省与 `confirmTimeoutMs` 同量级，**无论是否有在途交接尝试** ⇒ 崩溃窗口亦由此兜住）⇒ 删除（否则会话长期停在 free 档 ⇒ 治理面**永久冻结且无人接手**）；④ **会话离开 free 段**（用户 `/model` 切回 / 链推进到付费段）⇒ 删除（收尾期结束 ⇒ 治理任务回到本会话常态处理）。⚠ **② 的枚举是穷举** —— 新增任何「交接不会发生」的路径，必须同批补进 ② 与规格 §4.3（否则会出现无释放点的冻结）。
 - **移交**：handoff 文件必须有 `governance_tasks` 段（数组，可为空但**必须存在**）⇒ 治理任务只经此路径进入新会话。
 
 ### D13 适用范围与已知 fail-closed 缺口
@@ -186,6 +187,22 @@ free 段的尝试**独立计数**（不占 `state.switches >= chain.length * 2` 
 ### D14 落地必须同批完成的仓内登记（缺一条即红或静默失效）
 
 清单见工作规格 `.rddf/reviews/model-fallback-handoff-spec.md` §1（**十三条**）：catalog 守卫 collector + `refs_digest` + 判别力负例；rollback registry 条目（`adr_primary` = 本 ADR）+ 清单 `adr_related` + **双向相等** + **分类器行进 `edits[]`**；撤 `last_drill` / 退 `proving` / 重跑演练；`tests/config-guards.test.ts` 的 `EXPECTED` 文件集合；`scripts/e2e-runtime.sh` 的 `map_cases`；`.gitignore` 登记**四个**状态目录（handoff / handoff-tombstone / free-phase / handoff-marker）+ `git check-ignore` 机判；`host-write-inventory` 登记**四行** + 按 `ADR-host-control-state-evidence-isolation` 判 W 级；`docs/model-fallback-usage.md` 同步；**新增分区写入函数**（读-改-写 + `tmp+rename` + 锁内；不得复用 `writeRoleSession`）；**分类器注释同批改写**；**`parseConfig` 必须解析 `free` 段 + 组链必须产出段边界**；**`plugins/commit-gate.ts` 的调用点必须补传会话身份**（墓碑要覆盖 commit 路径）；改 `prompts/build.md` 时的 5 份回滚清单锚点刷新 + 撤 `last_drill` + 退 `proving` + 重跑隔离副本演练。
+
+### D15 手动交接入口（`/handoff-save` → `/handoff-resume`）
+
+选项表 **J**（「保留为兜底入口」）的落地，与自动收尾解绑：**语义材料由仍可用的付费会话产出**，不依赖 free 档。
+
+| 入口 | 落点 | 做什么 / 不做什么 |
+|---|---|---|
+| `/handoff-save`（`handoff_save`） | `commands/handoff-save.md` + `plugins/model-fallback.ts` + `lib/handoff.ts::saveManualHandoff` | 旧会话**当前模型仍可用**时写材料（`origin:"manual"` + `work_root`；JSON 真源 + 同名 `.md` 简报）⇒ **零副作用**：不切模型、不建会话、不动租约、不写墓碑、不动收尾态。`discard:true`（`--discard`）撤销 pending 材料 |
+| `/handoff-resume`（`handoff_resume`） | `commands/handoff-resume.md` + `plugins/model-fallback.ts` + `lib/handoff.ts::resumeHandoff` | 在用户新开的会话里接管：**复用 D8 的提交段**（`commitHandoffOwnership`，写序 ①分区 → ②claims 改指）→ **复用 D11 的墓碑**（`writeTombstone`）→ 回填 `to_session` → 删收尾态。`--dry-run` 只预览；`semantic_only` / `.md` 路径只读零写 |
+
+- **手动优先**：该旧会话存在 pending manual 材料 ⇒ 自动路径让位（`aborted` stage `manual-pending`，零写；插件侧不冻结、不注入收尾指令；已冻结 ⇒ 释放收尾态，归 D12 ②）。自动侧与 `saveManualHandoff` **共用 `.role.lock` 互斥**：「复检 pending manual + 取幂等 marker + 写骨架」在一个锁内纯同步段；`backfillToSession` 与 `commitHandoffOwnership` 各自锁内再复检（`create` 期间 marker TTL 过期被 `/handoff-save` 覆盖、`--discard` 竞态均在写前拒）。
+- **预检对齐（「存得上就接得了」）**：保存（`.role.lock` 内）要求 `role.json` 未损坏、无墓碑、自动交接不在途（`isHandoffInFlight`）、旧会话仍持该角色 `active` 租约；接管要求材料 schema 合法且 `origin==="manual"`、未交接给别的会话、`work_root` 与本会话 `workRoot` 相同、旧会话仍持该角色 `active` 租约且无墓碑、目标是全新会话（无其它角色、不是派发后端 `role_class`）、`role.json` / `pair.json` 可读（fail-closed）。
+- **写入口 / 门控**：分区写入复用 `writeSessionRolePartitionLocked`（读-改-写 + 原子写 + `.role.lock` 内；D7）；工具权限 = **`ask`**（`opencode.jsonc` 的 build permission）；材料文件路径白名单 = `<stateRoot>/.rddf/state/handoff/` 内 `.json`/`.md`（拒符号链接）。
+- **取舍**：手动路径**不读** `handoff.enabled`（显式调用即用户授权，独立逃生口）；**不受** `handoff_depth ≤ 2` 约束（深度照实记录，「一个旧会话只交接一次」由墓碑保证）；`origin` 缺失的存量材料按 `auto`（不被手动接管）；`resumeHandoff` 预检-提交窗口以锁内 `requireManualPending` 复检收口（材料被 `--discard` ⇒ 不提交）。
+- **可重入**：同一目标会话重复接管 ⇒ `already-resumed`；提交成功而终态未写完 ⇒ 重跑补齐（判据 = 租约指向本会话 ∧（材料已回填本会话 ‖ 分区 `handoff_from` 记着该旧会话），防误墓碑无关旧会话）。
+- **落地登记**：`docs/model-fallback-usage.md` §4/§7、`docs/architecture/host-write-inventory.md` W7–W10、回滚清单 `.rddf/rollback/model-fallback.json` 重锚（`delete[]` 增两个 command 文件）；改动清单实质变化 ⇒ `model-fallback` / `model-fallback-handoff-tier` 条目退 `proving`，隔离副本演练 PASS 后回填 `last_drill` 并转回 `active`。
 
 ## 选项对比表
 
@@ -277,3 +294,11 @@ free 段的尝试**独立计数**（不占 `state.switches >= chain.length * 2` 
 - [ ] V10 free 模型产出 `summary` / `tasks` / `governance_tasks` 的**成功率**（N 次探针、K 次非空；判据是「缺字段不崩 + 骨架可用」）
 - [ ] V11 free 模型在多轮工具形态下能否发出**带参数**的 `handoff_dispatch`
 - [ ] V12 新会话是否**先读 handoff 再动手**（行为观察）
+
+**手动交接入口（D15）**
+
+- [ ] V13 **保存零副作用**（§2.7 M1）：`/handoff-save` 写 manual 材料（JSON + `.md`）+ 不切模型 / 不建会话 / 不动租约 / 不写墓碑 / 不动收尾态；预检不过零写（无租约 / 在途 marker / 墓碑 / `role.json` 损坏）
+- [ ] V14 **接管**（§2.7 M2–M3）：分区继承角色 + 租约改指 + 墓碑 + 回填 + 删收尾态；重复接管 ⇒ `already-resumed`；终态未写完可重跑补齐；无关旧会话不被误墓碑；预检不过零写
+- [ ] V15 **手动优先**（§2.7 M4）：pending manual ⇒ 自动路径让位（`stage=manual-pending`，不冻结 / 不注入 / 释放已有收尾态）；自动侧锁内互斥（复检 + marker + 骨架写）+ `backfillToSession` / `commitHandoffOwnership` 锁内复检（含 `create` 期间 TTL 过期覆盖与 `--discard` 竞态 ⇒ 拒提交）
+- [ ] V16 **权限与 fail-closed**（§2.7 M5）：`handoff_save` / `handoff_resume` = `ask`；`pair.json` / `role.json` / claims 损坏或 `work_root` 不符 ⇒ 拒；目标会话须全新且非派发后端；材料路径白名单仅 handoff 目录内 `.json`/`.md` 且拒符号链接；`semantic_only` / `.md` 零写
+- [ ] V17 **落地登记**（§2.7 M6）：usage doc / host-write-inventory / CHANGELOG 同步；回滚清单重锚 + 两条目退 `proving` → 演练 → 回填 `last_drill` + `active`

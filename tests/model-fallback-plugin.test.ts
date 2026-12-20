@@ -24,11 +24,11 @@
  *   ⇒ 本文件会在该日志里留几行（可接受：与 `tests/role-gate-plugin.test.ts` 同款取舍）。
  */
 import { afterAll, describe, expect, mock, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { readHandoffMaterial, writeFreePhaseMarker } from "../lib/handoff.ts"
-import { acquireLease } from "../lib/role-lease.ts"
+import { acquireLease, checkLeaseForWrite } from "../lib/role-lease.ts"
 
 // 宿主的 `@opencode/plugin` 是内建模块（本地装不上）⇒ 恒等替身；被测文件一字未改。
 mock.module("@opencode/plugin", () => ({ Plugin: { define: (x: any) => x } }))
@@ -504,5 +504,284 @@ describe("handoff 接线（T9 / T10）", () => {
     expect(interrupts).toEqual([])
     expect(existsSync(path.join(repo, ".rddf", "state", "handoff-tombstone", `${sid}.json`))).toBe(false)
     expect(existsSync(marker)).toBe(false)
+  })
+})
+
+// ── 手动接力工具（handoff_save / handoff_resume）────────────────────────────
+
+describe("手动接力工具（handoff_save / handoff_resume）", () => {
+  const TOOL_OLD = "ses_hp_manual_save_0020"
+  const TOOL_NEW = "ses_hp_manual_resume_0020"
+
+  test("handoff_save：写 manual 材料 + .md 简报；不动租约 / 无墓碑 / 不建会话；旧会话仍可写", async () => {
+    const { repo, tools, created } = await setupHandoff({ sid: TOOL_OLD })
+    const saveTool = tools.find((t) => t.name === "handoff_save")
+    expect(saveTool, "handoff_save 未注册").toBeTruthy()
+
+    const res = await saveTool.execute(
+      { summary: "进展 A", tasks: ["T1"], governance_tasks: ["改 ADR"] },
+      { sessionID: TOOL_OLD },
+    )
+    const parsed = JSON.parse(res.content)
+    expect(parsed.ok).toBe(true)
+    expect(parsed.outcome.status).toBe("saved")
+    const m = readHandoffMaterial(repo, TOOL_OLD)!
+    expect(m.origin).toBe("manual")
+    expect(m.to_session).toBeNull()
+    expect(m.handoff_depth).toBe(1)
+    expect(m.role).toBe("builder")
+    expect(m.summary).toBe("进展 A")
+    expect(m.tasks).toEqual(["T1"])
+    expect(m.governance_tasks).toEqual(["改 ADR"])
+    expect(existsSync(path.join(repo, ".rddf", "state", "handoff", `${TOOL_OLD}.md`))).toBe(true)
+    expect(existsSync(path.join(repo, ".rddf", "state", "handoff-tombstone", `${TOOL_OLD}.json`))).toBe(false)
+    expect(existsSync(path.join(repo, ".rddf", "state", "free-phase", `${TOOL_OLD}.json`))).toBe(false)
+    expect(created).toEqual([])
+    // 租约仍归旧会话（旧会话照常可写）
+    expect(
+      checkLeaseForWrite({ stateRoot: repo, workRoot: repo, role: "builder", sessionID: TOOL_OLD }).ok,
+    ).toBe(true)
+  })
+
+  test("pending manual 材料存在 ⇒ 进入 free 档不冻结、不注入收尾指令；idle 不派发（自动路径让位）", async () => {
+    const sid = "ses_hp_manual_yield_0021"
+    // 独立 tag：模型级冷却是**进程级**的（前序用例用过的同名模型可能仍在冷却）
+    const { repo, tools, hooks, synthetics, created, switches } = await setupHandoff({ sid, tag: "-y2" })
+    const saveTool = tools.find((t) => t.name === "handoff_save")
+    await saveTool.execute({ summary: "s" }, { sessionID: sid })
+
+    await hooks.retry!(hardFailEvent(sid))
+    expect(switches.length).toBe(1)
+    expect(switches[0]!.model.providerID).toBe("free-provider-y2")
+    expect(existsSync(path.join(repo, ".rddf", "state", "free-phase", `${sid}.json`))).toBe(false)
+    expect(synthetics).toEqual([])
+
+    await hooks["experimental.idle"]({ sessionID: sid })
+    expect(created).toEqual([])
+    expect(existsSync(path.join(repo, ".rddf", "state", "handoff-tombstone", `${sid}.json`))).toBe(false)
+    // 自动交接没有覆盖手动材料
+    expect(readHandoffMaterial(repo, sid)!.origin).toBe("manual")
+  })
+
+  test("handoff_resume：新会话接管（角色继承 + 租约改指 + 墓碑 + 材料回填）并返回 material", async () => {
+    const sid = "ses_hp_manual_resume_0022"
+    const newSid = "ses_hp_manual_resume_new_0022"
+    const { repo, tools } = await setupHandoff({ sid, tag: "-r2" })
+    const saveTool = tools.find((t) => t.name === "handoff_save")
+    const resumeTool = tools.find((t) => t.name === "handoff_resume")
+    expect(resumeTool, "handoff_resume 未注册").toBeTruthy()
+    await saveTool.execute({ summary: "进展 B", tasks: ["T1", "T2"], governance_tasks: ["改 ADR"] }, { sessionID: sid })
+
+    const res = await resumeTool.execute({}, { sessionID: newSid })
+    const parsed = JSON.parse(res.content)
+    expect(parsed.ok).toBe(true)
+    expect(parsed.outcome.status).toBe("resumed")
+    expect(parsed.material.summary).toBe("进展 B")
+    expect(parsed.material.tasks).toEqual(["T1", "T2"])
+
+    const roleDoc = JSON.parse(readFileSync(path.join(repo, ".rddf", "state", "role.json"), "utf8"))
+    expect(roleDoc.sessions[newSid].current_role).toBe("builder")
+    expect(roleDoc.sessions[newSid].handoff_from).toBe(sid)
+    expect(roleDoc.sessions[newSid].handoff_depth).toBe(1)
+    expect(roleDoc.sessions[newSid]).not.toHaveProperty("role_class")
+    const claims = JSON.parse(readFileSync(path.join(repo, ".rddf", "state", "role-claims.json"), "utf8"))
+    expect(claims.claims[`${path.resolve(repo)}|builder`].session_id).toBe(newSid)
+    expect(existsSync(path.join(repo, ".rddf", "state", "handoff-tombstone", `${sid}.json`))).toBe(true)
+    expect(readHandoffMaterial(repo, sid)!.to_session).toBe(newSid)
+    expect(checkLeaseForWrite({ stateRoot: repo, workRoot: repo, role: "builder", sessionID: newSid }).ok).toBe(true)
+    expect(checkLeaseForWrite({ stateRoot: repo, workRoot: repo, role: "builder", sessionID: sid }).ok).toBe(false)
+
+    // 重复执行 ⇒ already-resumed（幂等）
+    const again = JSON.parse((await resumeTool.execute({}, { sessionID: newSid })).content)
+    expect(again.ok).toBe(true)
+    expect(again.outcome.status).toBe("already-resumed")
+  })
+
+  test("handoff_resume dry_run / semantic_only / .md 路径：零写、不接管", async () => {
+    const sid = "ses_hp_manual_modes_0023"
+    const newSid = "ses_hp_manual_modes_new_0023"
+    const { repo, tools } = await setupHandoff({ sid })
+    const saveTool = tools.find((t) => t.name === "handoff_save")
+    const resumeTool = tools.find((t) => t.name === "handoff_resume")
+    await saveTool.execute({ summary: "进展 C", tasks: ["T9"] }, { sessionID: sid })
+
+    const dry = JSON.parse((await resumeTool.execute({ dry_run: true }, { sessionID: newSid })).content)
+    expect(dry.ok).toBe(true)
+    expect(dry.outcome.status).toBe("dry-run")
+
+    const sem = JSON.parse((await resumeTool.execute({ semantic_only: true }, { sessionID: newSid })).content)
+    expect(sem.ok).toBe(true)
+    expect(sem.mode).toBe("semantic-only")
+    expect(sem.content).toContain("进展 C")
+
+    const mdPath = `.rddf/state/handoff/${sid}.md`
+    const md = JSON.parse((await resumeTool.execute({ path: mdPath }, { sessionID: newSid })).content)
+    expect(md.ok).toBe(true)
+    expect(md.mode).toBe("semantic-only")
+    expect(md.content).toContain("进展 C")
+
+    // 零写：租约仍归旧会话、无新分区、无墓碑、材料仍 pending
+    expect(checkLeaseForWrite({ stateRoot: repo, workRoot: repo, role: "builder", sessionID: sid }).ok).toBe(true)
+    const roleDoc = JSON.parse(readFileSync(path.join(repo, ".rddf", "state", "role.json"), "utf8"))
+    expect(roleDoc.sessions[newSid]).toBeUndefined()
+    expect(existsSync(path.join(repo, ".rddf", "state", "handoff-tombstone", `${sid}.json`))).toBe(false)
+    expect(readHandoffMaterial(repo, sid)!.to_session).toBeNull()
+  })
+
+  test("非 build 主会话不保存（agent≠build）", async () => {
+    const sid = "ses_hp_manual_agent_0024"
+    const { tools } = await setupHandoff({ sid, agent: "explore" })
+    const saveTool = tools.find((t) => t.name === "handoff_save")
+    const parsed = JSON.parse((await saveTool.execute({ summary: "x" }, { sessionID: sid })).content)
+    expect(parsed.ok).toBe(false)
+  })
+
+  test("没有 pending 材料时 handoff_resume 报错且零写", async () => {
+    const sid = "ses_hp_manual_empty_0025"
+    const newSid = "ses_hp_manual_empty_new_0025"
+    const { tools } = await setupHandoff({ sid })
+    const resumeTool = tools.find((t) => t.name === "handoff_resume")
+    const parsed = JSON.parse((await resumeTool.execute({}, { sessionID: newSid })).content)
+    expect(parsed.ok).toBe(false)
+    expect(String(parsed.error)).toContain("没有其它会话待接管")
+  })
+
+  test("只有本会话自己的 pending 材料 ⇒ 报错指出不能自接管（不误报「没有其它会话」）", async () => {
+    const sid = "ses_hp_manual_self_0026"
+    const { tools } = await setupHandoff({ sid })
+    const saveTool = tools.find((t) => t.name === "handoff_save")
+    const resumeTool = tools.find((t) => t.name === "handoff_resume")
+    await saveTool.execute({ summary: "s" }, { sessionID: sid })
+    const parsed = JSON.parse((await resumeTool.execute({}, { sessionID: sid })).content)
+    expect(parsed.ok).toBe(false)
+    expect(String(parsed.error)).toContain("本会话自己")
+  })
+
+  test("session.model 缺失 ⇒ handoff_model 记为 unknown（不留空串）", async () => {
+    const sid = "ses_hp_manual_nomodel_0027"
+    const { repo, tools, ctx } = await setupHandoff({ sid })
+    const origGet = ctx.session.get
+    ctx.session.get = async (arg: any) => ({ ...(await origGet(arg)), model: undefined })
+    const saveTool = tools.find((t) => t.name === "handoff_save")
+    const parsed = JSON.parse((await saveTool.execute({ summary: "s" }, { sessionID: sid })).content)
+    expect(parsed.ok).toBe(true)
+    expect(readHandoffMaterial(repo, sid)!.handoff_model).toBe("unknown")
+  })
+})
+
+// ── 手动接力边界（oracle BLOCK 收口）：路径白名单 / fail-closed / 撤销 / 让位释放冻结 ──
+
+describe("手动接力边界：路径白名单 / fail-closed / 撤销 / 让位冻结", () => {
+  test("handoff_resume 的 path 只允许 handoff 目录内的 .json/.md（.env / /etc/passwd / 穿越 / 非白名单后缀 ⇒ 拒）", async () => {
+    const sid = "ses_hp_bound_path_0030"
+    const newSid = "ses_hp_bound_path_new_0030"
+    const { tools } = await setupHandoff({ sid })
+    const resumeTool = tools.find((t) => t.name === "handoff_resume")
+    for (const bad of [".env", "/etc/passwd", "../evil.md", ".rddf/state/role.json", ".rddf/state/handoff/evil.txt"]) {
+      const parsed = JSON.parse((await resumeTool.execute({ path: bad, semantic_only: true }, { sessionID: newSid })).content)
+      expect(parsed.ok, `path=${bad} 应被拒`).toBe(false)
+      expect(String(parsed.error)).toContain("只允许")
+    }
+  })
+
+  test("pair.json 不可读 ⇒ handoff_save / handoff_resume 均拒（fail-closed，同自动预检口径）", async () => {
+    const sid = "ses_hp_bound_pair_0031"
+    const newSid = "ses_hp_bound_pair_new_0031"
+    const { repo, tools } = await setupHandoff({ sid })
+    const saveTool = tools.find((t) => t.name === "handoff_save")
+    const resumeTool = tools.find((t) => t.name === "handoff_resume")
+    await saveTool.execute({ summary: "s" }, { sessionID: sid })
+    writeFileSync(path.join(repo, ".rddf", "state", "pair.json"), "{ broken")
+    const saved = JSON.parse((await saveTool.execute({ summary: "s2" }, { sessionID: sid })).content)
+    expect(saved.ok).toBe(false)
+    expect(String(saved.error)).toContain("pair.json")
+    const resumed = JSON.parse((await resumeTool.execute({}, { sessionID: newSid })).content)
+    expect(resumed.ok).toBe(false)
+    expect(String(resumed.error)).toContain("pair.json")
+    // 零写：租约仍归旧会话、无墓碑
+    expect(checkLeaseForWrite({ stateRoot: repo, workRoot: repo, role: "builder", sessionID: sid }).ok).toBe(true)
+    expect(existsSync(path.join(repo, ".rddf", "state", "handoff-tombstone", `${sid}.json`))).toBe(false)
+  })
+
+  test("目标会话 role.json 损坏（解析告警）⇒ 不接管（避免写分区时整文件覆盖）", async () => {
+    const sid = "ses_hp_bound_rolecorrupt_0032"
+    const newSid = "ses_hp_bound_rolecorrupt_new_0032"
+    const { repo, tools } = await setupHandoff({ sid })
+    const saveTool = tools.find((t) => t.name === "handoff_save")
+    const resumeTool = tools.find((t) => t.name === "handoff_resume")
+    await saveTool.execute({ summary: "s" }, { sessionID: sid })
+    writeFileSync(path.join(repo, ".rddf", "state", "role.json"), "{ broken")
+    const resumed = JSON.parse((await resumeTool.execute({}, { sessionID: newSid })).content)
+    expect(resumed.ok).toBe(false)
+    expect(String(resumed.error)).toContain("告警")
+    expect(readFileSync(path.join(repo, ".rddf", "state", "role.json"), "utf8")).toBe("{ broken")
+  })
+
+  test("收尾态已冻结 + manual pending ⇒ idle 让位并释放冻结标记（不白冻 10 min）", async () => {
+    const sid = "ses_hp_bound_frozen_0033"
+    const { repo, tools, hooks, created } = await setupHandoff({ sid })
+    const saveTool = tools.find((t) => t.name === "handoff_save")
+    await saveTool.execute({ summary: "s" }, { sessionID: sid })
+    writeFreePhaseMarker(repo, sid, "free-provider/free-model")
+    const marker = path.join(repo, ".rddf", "state", "free-phase", `${sid}.json`)
+    expect(existsSync(marker)).toBe(true)
+    await hooks["experimental.idle"]({ sessionID: sid })
+    expect(existsSync(marker)).toBe(false)
+    expect(created).toEqual([])
+    expect(existsSync(path.join(repo, ".rddf", "state", "handoff-tombstone", `${sid}.json`))).toBe(false)
+    expect(readHandoffMaterial(repo, sid)!.origin).toBe("manual")
+  })
+
+  test("handoff_save discard：撤销 pending 材料（JSON + .md），第二次撤销报无材料", async () => {
+    const sid = "ses_hp_bound_discard_0034"
+    const { repo, tools } = await setupHandoff({ sid })
+    const saveTool = tools.find((t) => t.name === "handoff_save")
+    await saveTool.execute({ summary: "s" }, { sessionID: sid })
+    expect(existsSync(path.join(repo, ".rddf", "state", "handoff", `${sid}.json`))).toBe(true)
+    const d1 = JSON.parse((await saveTool.execute({ discard: true }, { sessionID: sid })).content)
+    expect(d1.ok).toBe(true)
+    expect(readHandoffMaterial(repo, sid)).toBeNull()
+    expect(existsSync(path.join(repo, ".rddf", "state", "handoff", `${sid}.md`))).toBe(false)
+    const d2 = JSON.parse((await saveTool.execute({ discard: true }, { sessionID: sid })).content)
+    expect(d2.ok).toBe(false)
+    // 租约未动 ⇒ 旧会话仍可写
+    expect(checkLeaseForWrite({ stateRoot: repo, workRoot: repo, role: "builder", sessionID: sid }).ok).toBe(true)
+  })
+
+  test("自己的 pending 不被裸 resume 自选：B 接管 A 后自己保存 ⇒ B 里裸 resume 走 already-resumed（不是 args 报错）", async () => {
+    const sid = "ses_hp_bound_own_a_0035"
+    const newSid = "ses_hp_bound_own_b_0035"
+    const { tools } = await setupHandoff({ sid })
+    const saveTool = tools.find((t) => t.name === "handoff_save")
+    const resumeTool = tools.find((t) => t.name === "handoff_resume")
+    await saveTool.execute({ summary: "A" }, { sessionID: sid })
+    const r1 = JSON.parse((await resumeTool.execute({}, { sessionID: newSid })).content)
+    expect(r1.ok).toBe(true)
+    expect(r1.outcome.status).toBe("resumed")
+    // B 自己保存（B 已持 builder 租约）
+    const bSaved = JSON.parse((await saveTool.execute({ summary: "B" }, { sessionID: newSid })).content)
+    expect(bSaved.ok, "B 自己保存应成功").toBe(true)
+    // B 里裸 resume：排除自己的 pending ⇒ 命中 findManualHandoffResumedTo ⇒ 幂等应答
+    const r2 = JSON.parse((await resumeTool.execute({}, { sessionID: newSid })).content)
+    expect(r2.ok).toBe(true)
+    expect(r2.outcome.status).toBe("already-resumed")
+    expect(r2.outcome.fromSession).toBe(sid)
+  })
+
+  test("path 白名单拒符号链接（handoff 目录内 symlink 指向仓外 ⇒ 不读回内容）", async () => {
+    const sid = "ses_hp_bound_symlink_0036"
+    const newSid = "ses_hp_bound_symlink_new_0036"
+    const { repo, tools } = await setupHandoff({ sid })
+    const saveTool = tools.find((t) => t.name === "handoff_save")
+    const resumeTool = tools.find((t) => t.name === "handoff_resume")
+    await saveTool.execute({ summary: "s" }, { sessionID: sid })
+    const dir = path.join(repo, ".rddf", "state", "handoff")
+    const outside = path.join(repo, "outside-secret.md")
+    writeFileSync(outside, "SECRET-CONTENT")
+    symlinkSync(outside, path.join(dir, "leak.md"))
+    const parsed = JSON.parse((await resumeTool.execute({ path: ".rddf/state/handoff/leak.md" }, { sessionID: newSid })).content)
+    expect(parsed.ok).toBe(false)
+    expect(String(parsed.error)).toContain("符号链接")
+    expect(JSON.stringify(parsed)).not.toContain("SECRET-CONTENT")
   })
 })

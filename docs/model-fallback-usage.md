@@ -269,6 +269,27 @@ opencode service restart
 - ⚠ **冻结只在 `edit` / `write` 面生效**：`shell` 重定向 / `patch` 工具 / Code Mode 的 `Bun.file` **仍可绕开**（与既有写门八项免宣称同口径，如实登记不是「结构性挡住」）。
 - ⚠ **free 档仍不判定「是不是真的免费」**：`free` 段是配置语义（见 §1 的提醒）。
 
+### 手动接力：`/handoff-save` → `/handoff-resume`
+
+自动交接的**手动入口**（不依赖额度耗尽、不切模型、不派发会话）：在还能干活的旧会话里把交接材料存成离线文件，用户**自己**新开一个会话接手。
+
+| 命令 | 在哪跑 | 做什么 |
+|---|---|---|
+| `/handoff-save` | 旧会话（当前模型仍可用） | 调 `handoff_save` 工具：整理 `summary` / `tasks` / `governance_tasks` ⇒ 写材料。**不切模型、不建会话、不动租约、不写墓碑**（旧会话照常可写） |
+| `/handoff-resume` | 你新开的会话 | 调 `handoff_resume` 工具：默认模式 = **接管**（写新会话角色分区 + 租约改指新会话 + 给旧会话写墓碑 + 释放旧会话收尾态）⇒ 按 `tasks` 继续 |
+
+- **落盘**：`<stateRoot>/.rddf/state/handoff/<旧 sid>.json`（**机器真源**）+ 同名 `.md`（人读简报，可跨机粘贴，**不参与判定**）。`origin` 字段区分来源：`manual` = 手动保存，`auto` = 自动收尾交接；手动材料另记 `work_root`。
+- **手动优先**：该旧会话存在待接管的手动材料时，**自动路径让位**（不冻结、不注入收尾指令、不派发新会话；若已冻结则**释放收尾态标记**，旧会话照常工作）。自动侧与 `/handoff-save` 共用 `.role.lock`：「复检 pending manual + 取幂等 marker + 写骨架」同一锁内；`backfillToSession` 与提交前 `commitHandoffOwnership` 各自锁内再复检（`create` 期间 marker TTL 过期被覆盖、`--discard` 竞态均在写前拒）。
+- **保存预检**（任一不过 ⇒ 拒存，零写）：build 主会话（`pair.json` 可读、非后端）、角色可继承（非 `no-role`）、**本会话仍持该角色 active 租约**（先有一次写类工具调用会占用租约）、自动交接不在途（幂等 marker）、`role.json` 未损坏。
+- **接管预检**（任一不过 ⇒ 不接管且零写）：材料存在且 `schema=handoff-v1` / `origin=manual` / 未交接给别的会话、角色可继承（非 `no-role`）、旧会话无墓碑、旧会话仍是该角色 active 租约持有者、目标会话不是派发后端且没有别的角色、目标会话未持别的 active 租约、`role.json` 未损坏、`pair.json` 可读、`work_root` 与本会话 `workRoot` 一致。
+- **只预览**：`--dry-run`（同参数拼写 `dry_run: true`）；**只读语义 / 跨机粘贴**：`--semantic-only`（或直接给 `.md` 路径）⇒ 零写、不接管身份。`path` 只接受 `<stateRoot>/.rddf/state/handoff/` 目录内的 `.json` / `.md`（不接受任意路径；目录内的符号链接也被拒）；跨机粘贴请直接把 `.md` 文本贴进对话，或先把 `.md` 放进本项目的 handoff 目录再传路径。
+- **撤销**：`/handoff-save --discard`（`handoff_save` 传 `discard: true`）⇒ 删本会话 pending 的手动材料 JSON + `.md`；不动租约 / 墓碑。
+- **权限**：`handoff_save` / `handoff_resume` 在 build 的 permission 里是 **`ask`**（调用需用户确认 —— 它们会写状态文件 / 改指租约 / 写墓碑）；非 build agent 没配该键（默认放行），但运行时被工具自身拒（仅 build 主会话可保存 / 接管；非 build 只能走 `semantic_only` 只读）。
+- **限制**：接管**只支持 build 主会话**；手动路径**不受** `handoff_depth ≤ 2` 约束（深度照实记录；「一个旧会话只交接一次」由墓碑保证）；接管**不切模型**（要换模型你自己 `/model`）；材料与接管会话须在**同一 `workRoot`**（否则报 `work-root`）。
+- **与 `handoff.enabled` 的关系**：手动入口**不读** `handoff.enabled`（它是独立于自动交接的手动逃生口）；`handoff.enabled=false` 只关自动冻结/派发。
+- ⚠ **门控面同自动路径**：接管后旧会话只在 `edit` / `write` 面被拦（`shell` / `patch` / Code Mode 仍可绕开；与写门八项免宣称同口径）；`git commit` 经 commit-gate 的墓碑读点被拒。
+- ⚠ **存量的 `origin` 缺失**按 `auto` 处理（旧材料不会被手动路径接管）；坏 `schema` 的 manual 材料不算 pending（不会卡死自动路径）。
+
 ## 5. 排障
 
 ### 日志在哪
@@ -325,6 +346,9 @@ opencode service restart
 | `scripts/model-catalog-check.ts` | **catalog 存活判据**（死 id / 未声明变体）：`--mode live` 查 live catalog · `--mode verified` 查仓内清单 · `--refresh` 写回清单 |
 | `tests/model-catalog.test.ts` | catalog 存活守卫（进 `bun test tests/` ⇒ 进提交门） |
 | `tests/fixtures/model-catalog.verified.json` | **已核验清单**（快照：`captured_at` + live catalog 条数 + 已核验 id 列表） |
+| `commands/handoff-save.md` | `/handoff-save` 手动保存 handoff 材料（`handoff_save` 工具） |
+| `commands/handoff-resume.md` | `/handoff-resume` 在新会话里接管（`handoff_resume` 工具；`--dry-run` / `--semantic-only`） |
+| `lib/handoff.ts` | 交接核心（材料 / 墓碑 / 收尾态 / 幂等锁 + 手动保存 `saveManualHandoff` / 接管 `resumeHandoff`） |
 | `.rddf/reviews/model-fallback-verify.md` | 验收报告（判据 + 证据 + 已知边界） |
 
 ## 8. 运行时证据与重跑触发

@@ -39,7 +39,7 @@
  * 但 **node 内置模块（node:fs / node:os / node:path）可用**（实测 e2e 通过）；
  * 相对路径 import 同目录的 ../lib/*.ts 也可用。
  */
-import { appendFileSync, mkdirSync, readFileSync } from "node:fs"
+import { appendFileSync, lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs"
 import { homedir } from "node:os"
 import path from "node:path"
 
@@ -49,13 +49,22 @@ import { readSessionPartition, resolveRole, type Role } from "../lib/role-identi
 import { leaseKey, readClaims } from "../lib/role-lease.ts"
 import {
   checkHandoffFeasibility,
+  discardManualHandoff,
   enterFreePhase,
   expireFreePhaseIfStale,
+  findManualHandoffResumedTo,
+  findPendingManualHandoffs,
+  hasPendingManualHandoff,
+  handoffMaterialPath,
   isFreePhaseFrozen,
   isWithinHandoffLimits,
   readFreePhaseMarker,
+  readHandoffMaterial,
   removeFreePhase,
+  renderHandoffMarkdown,
+  resumeHandoff,
   runHandoff,
+  saveManualHandoff,
   type HandoffFeasibility,
   type HandoffOutcome,
 } from "../lib/handoff.ts"
@@ -177,6 +186,35 @@ export default Plugin.define({
       })
     }
 
+    /**
+     * 「build 主会话」判据（自动预检 ⑥ 与手动 `/handoff-save` / `/handoff-resume` 同一口径）：
+     * `agent === "build"`、无 `parentID`、不在 `pair.json`、分区不带 `role_class`。
+     */
+    const isBuildMainSession = (r: { stateRoot: string; session: any }, agent: string, sessionID: string): boolean => {
+      if (agent !== "build") return false
+      if (r.session?.parentID) return false
+      const pair = readPairInfo(r.stateRoot)
+      if (!pair.readable) return false // pair.json 不可读 ⇒ fail-closed（ADR D13）
+      if (pair.has(sessionID)) return false
+      try {
+        if (readSessionPartition(r.stateRoot, sessionID)?.roleClass) return false
+      } catch {
+        /* 分区读失败 ⇒ 按无 role_class（与 computeFeasibility 原口径一致） */
+      }
+      return true
+    }
+
+    /** git 事实来源 = `ctx.vcs`（不假定 child_process）；缺失 / 失败 ⇒ 空快照（不阻断）。 */
+    const readGitFacts = async (): Promise<{ base?: string; status?: unknown[] }> => {
+      try {
+        const st = await (ctx as any).vcs?.status?.()
+        if (Array.isArray(st)) return { base: "", status: st.slice(0, 50) }
+      } catch {
+        /* 事实缺失不阻断（骨架仍可用） */
+      }
+      return { base: "", status: [] }
+    }
+
     const computeFeasibility = async (
       sessionID: string,
       agent: string,
@@ -190,13 +228,7 @@ export default Plugin.define({
       const r = await rootsFor(sessionID)
       if (!r) return null
       const pair = readPairInfo(r.stateRoot)
-      let partitionRoleClass: string | null = null
-      try {
-        partitionRoleClass = readSessionPartition(r.stateRoot, sessionID)?.roleClass ?? null
-      } catch {
-        partitionRoleClass = null
-      }
-      const isBuildMain = agent === "build" && !r.session?.parentID && !pair.has(sessionID) && !partitionRoleClass
+      const isBuildMain = isBuildMainSession(r, agent, sessionID)
       const resolved = resolveRole({
         stateRoot: r.stateRoot,
         globalRoot: homedir(),
@@ -228,6 +260,13 @@ export default Plugin.define({
       freeTierSessions.set(sessionID, { ...to })
       if (!handoffCfg.enabled) {
         log(`handoff: handoff.enabled=false ⇒ 不冻结（free 收尾照常）；session=${sessionID}`)
+        return
+      }
+      // 手动优先（`/handoff-save` 已留 pending 材料）⇒ 自动收尾交接整段让位（不冻结、不注入收尾指令）
+      const pre = await rootsFor(sessionID)
+      if (!pre) return
+      if (hasPendingManualHandoff(pre.stateRoot, sessionID)) {
+        log(`handoff: 存在待接管的手动材料（origin=manual）⇒ 自动收尾交接让位（不冻结、不注入收尾指令）；session=${sessionID}`)
         return
       }
       const info = await computeFeasibility(sessionID, agent)
@@ -290,6 +329,15 @@ export default Plugin.define({
           log(`handoff: ${reason} ⇒ 删除收尾态标记（不交接）；session=${sessionID}`)
           return { status: "aborted", stage: "free-phase", reason }
         }
+        // 手动优先：pending manual 材料存在 ⇒ 自动路径让位（不派发；收尾态冻结也释放 —— 交接由用户手动接管，
+        // 旧会话在 `/handoff-resume` 之前照常工作）
+        if (hasPendingManualHandoff(r.stateRoot, sessionID)) {
+          removeFreePhase(r.stateRoot, sessionID)
+          freeTierSessions.delete(sessionID)
+          handoffInstructed.delete(sessionID)
+          log(`handoff: 存在待接管的手动材料（origin=manual）⇒ 自动交接让位（释放收尾态）；session=${sessionID}`)
+          return { status: "aborted", stage: "manual-pending", reason: "存在待接管的手动 handoff 材料 ⇒ 自动交接让位" }
+        }
         const info = await computeFeasibility(sessionID, agent)
         if (!info) return { status: "aborted", stage: "session", reason: "取不到会话信息" }
         const check = checkHandoffFeasibility(info.feasibility)
@@ -304,13 +352,7 @@ export default Plugin.define({
           return { status: "aborted", stage: "target", reason: "付费段无可选候选（全部冷却或未配置）" }
         }
         // git 事实来源 = ctx.vcs（探针 P4：不假定 child_process）
-        let git: { base?: string; status?: unknown[] } = { base: "", status: [] }
-        try {
-          const st = await (ctx as any).vcs?.status?.()
-          if (Array.isArray(st)) git = { ...git, status: st.slice(0, 50) }
-        } catch {
-          /* 事实缺失不阻断交接（骨架仍可用） */
-        }
+        const git = await readGitFacts()
         const outcome = await runHandoff({
           ctx,
           stateRoot: info.stateRoot,
@@ -393,9 +435,247 @@ export default Plugin.define({
       },
     })
 
+    /** `handoff_save` 工具（`/handoff-save`）：手动保存材料；零副作用（不切模型 / 不建会话 / 不动租约 / 不写墓碑）。 */
+    const handoffSaveTool = () => ({
+      name: "handoff_save",
+      description:
+        "手动把当前会话的 handoff 材料保存为离线文件（/handoff-save）：只写材料（JSON 真源 + .md 简报），不切模型、不建会话、不动租约、不写墓碑；旧会话照常可写。`discard: true` = 撤销待接管的手动材料（/handoff-save --discard）。",
+      input: {
+        type: "object",
+        properties: {
+          summary: { type: "string", description: "语义摘要（当前进展 / 下一步 / 注意事项）" },
+          tasks: { type: "array", description: "剩余任务列表（有序、可逐条执行）" },
+          governance_tasks: { type: "array", description: "治理面待办（ADR / prompts / commands / 配置等，逐条列出）" },
+          discard: { type: "boolean", description: "撤销本会话待接管的手动材料（删 JSON + .md），不保存" },
+        },
+        additionalProperties: false,
+      },
+      options: { codemode: false },
+      async execute(input: any, toolContext: any) {
+        const sessionID = typeof toolContext?.sessionID === "string" ? toolContext.sessionID : ""
+        if (!sessionID) return { content: JSON.stringify({ ok: false, error: "缺 sessionID" }) }
+        const r = await rootsFor(sessionID)
+        if (!r) return { content: JSON.stringify({ ok: false, error: "取不到会话信息" }) }
+        const agent = typeof r.session?.agent === "string" ? r.session.agent : ""
+        if (!isBuildMainSession(r, agent, sessionID)) {
+          const pair = readPairInfo(r.stateRoot)
+          return {
+            content: JSON.stringify({
+              ok: false,
+              error: !pair.readable
+                ? "pair.json 不可读（fail-closed）⇒ 不保存"
+                : "只支持 build 主会话（被派发后端 / 子代理 / 非 build agent 不保存手动交接材料）",
+            }),
+          }
+        }
+        const args = input && typeof input === "object" ? input : {}
+        if (args.discard === true) {
+          const res = discardManualHandoff(r.stateRoot, sessionID)
+          return { content: JSON.stringify({ ok: res.ok, mode: "discard", ...(res.reason ? { error: res.reason } : {}) }) }
+        }
+        const resolved = resolveRole({ stateRoot: r.stateRoot, globalRoot: homedir(), sessionID, agent })
+        if (resolved.warning) {
+          return { content: JSON.stringify({ ok: false, error: `角色解析告警（${resolved.warning}）⇒ 不保存` }) }
+        }
+        if (resolved.role === "no-role") {
+          return { content: JSON.stringify({ ok: false, error: "当前会话角色为 no-role ⇒ 不可交接" }) }
+        }
+        const model = r.session?.model
+        const handoffModel =
+          model?.providerID && model?.id
+            ? formatModel({ providerID: String(model.providerID), id: String(model.id) })
+            : "unknown" // session.model 缺失时不留空串字段
+        const outcome = saveManualHandoff({
+          stateRoot: r.stateRoot,
+          workRoot: r.workRoot,
+          fromSession: sessionID,
+          agent,
+          role: resolved.role,
+          handoffModel,
+          git: await readGitFacts(),
+          summary: typeof args.summary === "string" ? args.summary : "",
+          tasks: Array.isArray(args.tasks) ? args.tasks : [],
+          governanceTasks: Array.isArray(args.governance_tasks) ? args.governance_tasks : [],
+        })
+        return { content: JSON.stringify({ ok: outcome.status === "saved", outcome }) }
+      },
+    })
+
+    /**
+     * `handoff_resume` 工具（`/handoff-resume`）：默认模式 = 接管（分区 + 租约改指 + 墓碑）；
+     * `semantic_only` / `.md` 路径 = 只读语义、零写（跨机粘贴用）。
+     */
+    const handoffResumeTool = () => ({
+      name: "handoff_resume",
+      description:
+        "在（新开的）会话里接手手动保存的 handoff 材料（/handoff-resume）：默认读材料并接管旧会话的角色与租约（写角色分区 + 改指租约 + 写墓碑）并返回 summary/tasks；semantic_only=true 或 .md 路径只读语义、零写（跨机粘贴：直接把 .md 文本贴进对话，或先把 .md 放进本项目 .rddf/state/handoff/ 后传路径）。",
+      input: {
+        type: "object",
+        properties: {
+          from_session: { type: "string", description: "旧 session id（与 path 二选一；都缺省 ⇒ 本项目最新 pending manual 材料）" },
+          path: { type: "string", description: "材料文件路径（.json 材料 / .md 简报；.md 走 semantic_only）" },
+          dry_run: { type: "boolean", description: "只预览将发生什么，不写任何状态" },
+          semantic_only: { type: "boolean", description: "只读语义，不接管身份（零写）" },
+        },
+        additionalProperties: false,
+      },
+      options: { codemode: false },
+      async execute(input: any, toolContext: any) {
+        const sessionID = typeof toolContext?.sessionID === "string" ? toolContext.sessionID : ""
+        if (!sessionID) return { content: JSON.stringify({ ok: false, error: "缺 sessionID" }) }
+        const r = await rootsFor(sessionID)
+        if (!r) return { content: JSON.stringify({ ok: false, error: "取不到会话信息" }) }
+        const agent = typeof r.session?.agent === "string" ? r.session.agent : ""
+        const cwd = typeof r.session?.location?.directory === "string" ? r.session.location.directory : ""
+        const args = input && typeof input === "object" ? input : {}
+        const dryRun = args.dry_run === true
+        const semanticOnly = args.semantic_only === true
+        const rawPath = typeof args.path === "string" && args.path.trim() ? args.path.trim() : ""
+        const rawFrom = typeof args.from_session === "string" && args.from_session.trim() ? args.from_session.trim() : ""
+        /** 材料文件白名单：只允许 `<stateRoot>/.rddf/state/handoff/` 目录内的 `.json` / `.md`（防任意路径读，绕开宿主 read 权限）。 */
+        const materialDir = path.resolve(r.stateRoot, ".rddf", "state", "handoff")
+        const resolveMaterialFile = (raw: string): { ok: true; abs: string } | { ok: false; error: string } => {
+          const abs = path.resolve(cwd || process.cwd(), raw)
+          if (path.dirname(abs) !== materialDir) {
+            return { ok: false, error: `只允许 ${materialDir} 目录内的 handoff 材料文件（.json / .md）` }
+          }
+          if (!/\.(md|json)$/i.test(path.basename(abs))) {
+            return { ok: false, error: "只允许 .json / .md 的 handoff 材料文件" }
+          }
+          try {
+            // 拒符号链接：handoff 目录内的 symlink 会把白名单变成任意文件读（lstat 是对最终路径的、不跟随链接）
+            if (lstatSync(abs).isSymbolicLink()) return { ok: false, error: "拒绝符号链接形式的材料文件" }
+            const real = realpathSync(abs)
+            const realDir = realpathSync(materialDir)
+            if (path.dirname(real) !== realDir) {
+              return { ok: false, error: `材料文件解析后不在 ${materialDir} 目录内（拒绝）` }
+            }
+          } catch (e: any) {
+            return { ok: false, error: `读不到 ${abs}：${String(e?.message ?? e)}` }
+          }
+          return { ok: true, abs }
+        }
+
+        // ── semantic_only / .md：只读语义，零写 ──
+        if (semanticOnly || rawPath.endsWith(".md")) {
+          if (rawPath) {
+            const file = resolveMaterialFile(rawPath)
+            if (!file.ok) return { content: JSON.stringify({ ok: false, error: file.error }) }
+            try {
+              const text = readFileSync(file.abs, "utf8")
+              return { content: JSON.stringify({ ok: true, mode: "semantic-only", path: file.abs, content: text }) }
+            } catch (e: any) {
+              return { content: JSON.stringify({ ok: false, error: `读不到 ${file.abs}：${String(e?.message ?? e)}` }) }
+            }
+          }
+          let sid = rawFrom
+          if (!sid) sid = findPendingManualHandoffs(r.stateRoot)[0]?.from_session ?? ""
+          const m = sid ? readHandoffMaterial(r.stateRoot, sid) : null
+          if (!m) return { content: JSON.stringify({ ok: false, error: "没有可读的手动 handoff 材料" }) }
+          return {
+            content: JSON.stringify({
+              ok: true,
+              mode: "semantic-only",
+              from_session: sid,
+              content: renderHandoffMarkdown(m),
+            }),
+          }
+        }
+
+        // ── 接管模式：只支持 build 主会话 ──
+        if (!isBuildMainSession(r, agent, sessionID)) {
+          const pair = readPairInfo(r.stateRoot)
+          return {
+            content: JSON.stringify({
+              ok: false,
+              error: !pair.readable
+                ? "pair.json 不可读（fail-closed）⇒ 不接管"
+                : "只支持 build 主会话接管（被派发后端 / 子代理 / 非 build agent 不接管）；跨机粘贴请直接把 .md 文本贴进对话，或先把 .md 放进本项目 .rddf/state/handoff/ 再用 semantic_only / .md 路径",
+            }),
+          }
+        }
+        // 目标会话身份可判（role.json 损坏 / 非法角色 ⇒ 告警 ⇒ 不接管；否则写分区会整文件覆盖损坏文件）
+        const targetRole = resolveRole({ stateRoot: r.stateRoot, globalRoot: homedir(), sessionID, agent })
+        if (targetRole.warning) {
+          return {
+            content: JSON.stringify({ ok: false, error: `目标会话角色解析告警（${targetRole.warning}）⇒ 不接管（fail-closed）` }),
+          }
+        }
+
+        // ── 定位材料 ──
+        let fromSession = rawFrom
+        if (!fromSession && rawPath) {
+          const file = resolveMaterialFile(rawPath)
+          if (!file.ok) return { content: JSON.stringify({ ok: false, error: file.error }) }
+          const abs = file.abs
+          let doc: any
+          try {
+            doc = JSON.parse(readFileSync(abs, "utf8"))
+          } catch (e: any) {
+            return { content: JSON.stringify({ ok: false, error: `读不到 / 解析失败 ${abs}：${String(e?.message ?? e)}` }) }
+          }
+          fromSession = typeof doc?.from_session === "string" ? doc.from_session : ""
+          if (!fromSession) return { content: JSON.stringify({ ok: false, error: `材料缺 from_session：${abs}` }) }
+          if (handoffMaterialPath(r.stateRoot, fromSession) !== abs) {
+            return {
+              content: JSON.stringify({
+                ok: false,
+                error: "该 .json 不在本项目 state 目录 ⇒ 不可在本项目接管（跨机粘贴请直接把 .md 文本贴进对话，或用 semantic_only 传本目录内的 .md）",
+                path: abs,
+              }),
+            }
+          }
+        }
+        let pendingList: ReturnType<typeof findPendingManualHandoffs> = []
+        if (!fromSession) {
+          // 排除「本会话自己」的 pending（B 接管 A 后又自己 `/handoff-save` ⇒ 材料 from_session=B；裸 resume 不应自选）
+          const allPending = findPendingManualHandoffs(r.stateRoot)
+          pendingList = allPending.filter((p) => p.from_session !== sessionID)
+          fromSession = pendingList[0]?.from_session ?? ""
+          if (!fromSession) {
+            // 无 pending ⇒ 本会话可能早已接管过（重复 `/handoff-resume`）⇒ 走幂等应答（already-resumed）
+            fromSession = findManualHandoffResumedTo(r.stateRoot, sessionID) ?? ""
+          }
+          if (!fromSession) {
+            const selfOnly = allPending.some((p) => p.from_session === sessionID)
+            return {
+              content: JSON.stringify({
+                ok: false,
+                error: selfOnly
+                  ? "仅有本会话自己的待接管材料（不能在本会话接管自己）⇒ 请在新开的会话里执行 /handoff-resume"
+                  : "本项目没有其它会话待接管的手动 handoff 材料（先在旧会话里 /handoff-save）",
+              }),
+            }
+          }
+        }
+
+        const outcome = resumeHandoff({
+          stateRoot: r.stateRoot,
+          workRoot: r.workRoot,
+          fromSession,
+          toSession: sessionID,
+          dryRun,
+          log,
+        })
+        const ok = outcome.status === "resumed" || outcome.status === "already-resumed" || outcome.status === "dry-run"
+        return {
+          content: JSON.stringify({
+            ok,
+            outcome,
+            ...(outcome.status !== "aborted" ? { material: outcome.material } : {}),
+            ...(pendingList.length > 1
+              ? { other_pending: pendingList.slice(1).map((p) => p.from_session) }
+              : {}),
+          }),
+        }
+      },
+    })
+
     if (typeof (ctx as any).tool?.transform === "function") {
       await (ctx as any).tool.transform((editor: any) => {
         editor.add(handoffDispatchTool())
+        editor.add(handoffSaveTool())
+        editor.add(handoffResumeTool())
       })
     }
 

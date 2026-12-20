@@ -1960,6 +1960,14 @@ describe("subagent 输入契约：规则真源 ↔ prompt / description 一致",
     expect(edit["*"], "edit 的通配仍须 allow（否则实施面全被拦）").toBe("allow")
   })
 
+  test("ask 档：手动接力工具 handoff_save / handoff_resume ⇒ ask（模型不得未经确认改指租约 / 写墓碑）", () => {
+    const CFG = JSON.parse(readFileSync(path.join(ROOT, "opencode.jsonc"), "utf8"))
+    const perm = CFG.agent?.build?.permission ?? {}
+    for (const tool of ["handoff_save", "handoff_resume"]) {
+      expect(perm[tool], `build 的 permission 缺「${tool}: ask」⇒ 模型可未经用户确认保存/接管/让位`).toBe("ask")
+    }
+  })
+
   test("只读 subagent 的输出节数与名单：prompt 自述 / build.md / design 卡片 三处有序全等", () => {
     const buildMd = readFileSync(path.join(ROOT, "prompts", "build.md"), "utf8")
     const designMd = readFileSync(path.join(ROOT, "docs", "MULTI-AGENT-DESIGN.md"), "utf8")

@@ -11,7 +11,7 @@
 | 关联 change | **已实施 + 已验收 + 已归档**（2026-11-19）：`openspec/changes/archive/2026-11-19-role-aware-permissions/`（**已立项 2026-11-17**；与门控/租约同一 change 同批落地；验收 = `.rddf/reviews/role-aware-permissions-verify.md` 第 2 轮终 **24/24 PASS**） |
 | AC 映射 | 本文 **V1–V10 ↔ AC1–AC10**（change 的验收标准表） |
 | 审稿报告 | `.rddf/reviews/role-aware-permissions-consultation.md`（oracle **2 轮** + critic **1 轮**；逐条闭合见 §8.3/§8.4） |
-| 修订 | **2026-11-17（签批后）**：D4 第 3 步补「sid 缺失 ⇒ 跳过镜像步」+ 后果章同步；D2 锁归属补「`role.json` 读写在同一锁内」。**均为与 D1 对齐的事实性修正，不改决策**<br>**2026-12-04（v2.98）**：D1 的读链在 `prompts/build.md`「状态来源」段**逐条落地** —— 补四步的**落点名**（`partition` / `mirror` / `global` / `default`）与**降级后果**（「新会话默认落 `default` ⇒ `general` ⇒ **门控按 `general` 的写集（`**`，全放行）执行** ⇒ 开场报告必须如实报」+ 登记命令）。**读链与 sid 守卫逐字未动**（D1 的决策未变），只把「落点是什么 / 落空会怎样」显式化 —— 即 **D1 读链在 `prompts/build.md`「状态来源」段的落地（对应 V2 三分支）** |
+| 修订 | **2026-11-17（签批后）**：D4 第 3 步补「sid 缺失 ⇒ 跳过镜像步」+ 后果章同步；D2 锁归属补「`role.json` 读写在同一锁内」。**均为与 D1 对齐的事实性修正，不改决策**<br>**2026-12-04（v2.98）**：D1 的读链在 `prompts/build.md`「状态来源」段**逐条落地** —— 补四步的**落点名**（`partition` / `mirror` / `global` / `default`）与**降级后果**（「新会话默认落 `default` ⇒ `general` ⇒ **门控按 `general` 的写集（`**`，全放行）执行** ⇒ 开场报告必须如实报」+ 登记命令）。**读链与 sid 守卫逐字未动**（D1 的决策未变），只把「落点是什么 / 落空会怎样」显式化 —— 即 **D1 读链在 `prompts/build.md`「状态来源」段的落地（对应 V2 三分支）**<br>**2026-12-20**：D2 写入口表补登 `lib/delegate-core.ts::writeSessionRolePartitionLocked`（`model-fallback-handoff-tier` D7 的交接分区写入口，不写 `role_class`/窗口键/顶层镜像；此前登记为 backlog）。 |
 
 ## 背景与问题
 
@@ -60,6 +60,7 @@
 |---|---|---|---|---|
 | **`scripts/role-switch.sh`**（新：**主会话侧**写入口，支持 `--by user\|auto` / `--exit` / `--grant-window`；机制侧另有 `lib/delegate-core.ts::writeRoleSession` 写**派发后端自己的分区**） | 本 session 分区（`current_role`/`updated_at`/`updated_by`/`session_id`/`auto_switch_window`/**`auto_answer`**）+ 顶层镜像 + `history` | **由 `lib/role-lease.ts` 自己取**（脚本不持锁）；**`role.json` 的读-改-写也在同一锁内完成**（由该模块回调写入）——否则与 `writeRoleSession` 并发互踩 | `tmp + rename`；**读-改-写保留其它分区** | `prompts/build.md:593` 改为调用它；**禁止模型手写 JSON** |
 | `lib/delegate-core.ts` `writeRoleSession` | **仅后端 sid 的分区**，**整对象覆盖**（`current_role:"builder"` + `role_class`） | 调用方已持锁 | `writeJsonAtomic` | **不得写顶层**（去掉 `:1700` 回填）；`agent === "build"` 须**断言**（否则非 build agent 会写入非法角色值） |
+| `lib/delegate-core.ts` `writeSessionRolePartitionLocked`（自取锁变体 `writeSessionRolePartition`；经 `commitHandoffOwnership` 调用，`runHandoff` / `resumeHandoff` 共用） | 目标 sid 分区（`current_role` + 可选 `handoff_from` / `handoff_depth`） | **调用方须已持 `.role.lock`**（自取锁变体自行取锁） | `writeJsonAtomic`（`cleanupOnError`） | **读-改-写**（保留其它分区）；**不写** `role_class` / 窗口键 / 顶层镜像；只透传交接元数据键（`handoff_from` / `handoff_depth`） |
 | `scripts/role-init.sh` | 缺失时创建 | **无锁** | 非原子（`cat >`） | 只在缺失时跑；**登记为残留** |
 | `scripts/role-migrate-v2.sh` | 一次性迁移 | 无锁 | jq + mv | 迁移完成后退役 |
 | `prompts/build.md` 的**全部** role.json 写点：`:593` 口令切换 / `:596` 退出角色 / `:668` 授予窗口 / `:694` 窗口内自动切换 / `:700` 关闭窗口 | 本 session 分区（按写点分别：`current_role`、`auto_switch_window`、`history`、`used+1`） | 经 `role-switch.sh` | 同上 | **不得**直接写 —— `role-switch.sh` 须支持 `--by auto`、`--exit`（切 `no-role`+清窗口）、`--grant-window` 子命令；⚠ **`:696` 不是写点**（窗口耗尽只输出 halted 报告） |

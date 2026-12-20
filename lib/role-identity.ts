@@ -93,7 +93,7 @@ function asRole(value: unknown): Role | null {
 export function readSessionPartition(
   stateRoot: string,
   sessionID: string,
-): { role?: Role; roleClass?: string } | null {
+): { role?: Role; roleClass?: string; handoffFrom?: string; handoffDepth?: number } | null {
   if (!sessionID) return null
   const read = readRoleFile(path.join(stateRoot, ROLE_REL))
   if (read.corrupt || !read.value || typeof read.value !== "object") return null
@@ -102,7 +102,15 @@ export function readSessionPartition(
   if (!part || typeof part !== "object") return null
   const role = asRole(part.current_role) ?? undefined
   const roleClass = typeof part.role_class === "string" && part.role_class.length > 0 ? part.role_class : undefined
-  return { ...(role ? { role } : {}), ...(roleClass ? { roleClass } : {}) }
+  // 交接元数据（`writeSessionRolePartitionLocked` 写；手动接管预检用 —— 同一分区读取面，不另写第二份 reader）
+  const handoffFrom = typeof part.handoff_from === "string" ? part.handoff_from : undefined
+  const handoffDepth = typeof part.handoff_depth === "number" && Number.isFinite(part.handoff_depth) ? part.handoff_depth : undefined
+  return {
+    ...(role ? { role } : {}),
+    ...(roleClass ? { roleClass } : {}),
+    ...(handoffFrom ? { handoffFrom } : {}),
+    ...(handoffDepth !== undefined ? { handoffDepth } : {}),
+  }
 }
 
 export function resolveRole(input: ResolveRoleInput): ResolvedRole {

@@ -120,6 +120,8 @@
         "lsp": "allow",
         "skill": "allow",
         "question": "allow",
+        "handoff_save": "ask",
+        "handoff_resume": "ask",
         "codebase-memory-mcp_index_repository": "ask",
         "codebase-memory-mcp_ingest_traces": "ask",
         "codebase-memory-mcp_manage_adr": "ask",
