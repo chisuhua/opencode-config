@@ -1,5 +1,5 @@
 ---
-状态: 已立项
+状态: "✅ **已完成并归档**（2026-12-21 归档）"
 优先级: P1
 ---
 # improvement: external-commit-observability

@@ -1,0 +1,7 @@
+# 本 change 不产生 openspec 的 spec delta（本仓不使用 spec registry）。
+#
+# 判据真源：openspec/changes/external-commit-observability/proposal.md 的 `## 验收标准` 段
+#   （↔ .rddf/improvements/external-commit-observability.md ↔ docs/adr/ADR-commit-verification-gate.md V27–V30）。
+schema: spec-driven
+created: 2026-12-21
+skip_specs: true
