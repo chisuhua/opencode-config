@@ -54,9 +54,12 @@ export interface ParsedResult {
   nodeId?: string
   runId?: string
   goalKey?: string
+  dispatchId?: string
   startedAt?: string
   completedAt?: string
   inputs: ParsedInput[]
+  /** §2 畸形原因（非空 ⇒ input_ref_malformed） */
+  inputsMalformed?: string
   outputs: string[]
   acceptance: string[]
   decisions: { id: string; text: string }[]
@@ -76,6 +79,7 @@ export interface ParsedManifest {
   resultPath?: string
   decisionIds: string[]
   version?: string
+  dispatchId?: string
 }
 
 export interface TrialNode {
@@ -182,16 +186,31 @@ export function parseResult(text: string): ParsedResult {
           if (key === "node_id") res.nodeId = val
           else if (key === "run_id") res.runId = val
           else if (key === "goal_key") res.goalKey = val
+          else if (key === "dispatch_id") res.dispatchId = val
           else if (key === "started_at") res.startedAt = val
           else if (key === "completed_at") res.completedAt = val
         }
         break
       }
       case 2: {
+        // 只校验 bullet 行（模板提示语等非 bullet 行忽略）
+        let noneCount = 0
+        let bullets = 0
         for (const line of lines) {
+          if (!/^[-*]\s+/.test(line)) continue
+          bullets += 1
+          if (/^[-*]\s+\(none\)\s*$/.test(line)) {
+            noneCount += 1
+            continue
+          }
           const m = INPUT_LINE.exec(line)
           if (m) res.inputs.push({ nodeId: m[1], manifestPath: m[2], version: m[3] })
+          else res.inputsMalformed = res.inputsMalformed ?? `无法解析的 input_ref 行：${line}`
         }
+        if (bullets === 0) res.inputsMalformed = res.inputsMalformed ?? "§2 输入区为空（无上游须写 `- (none)`）"
+        else if (noneCount > 1) res.inputsMalformed = res.inputsMalformed ?? "§2 出现多条 `- (none)`"
+        else if (noneCount > 0 && res.inputs.length > 0)
+          res.inputsMalformed = res.inputsMalformed ?? "§2 同时出现 `- (none)` 与 input_ref"
         break
       }
       case 3: {
@@ -254,6 +273,7 @@ export function parseManifest(text: string): ParsedManifest {
       else if (key === "run_id") res.runId = val
       else if (key === "result_path") res.resultPath = val
       else if (key === "version") res.version = val
+      else if (key === "dispatch_id") res.dispatchId = val
       else if (key === "decision_ids") {
         res.decisionIds = val
           .split(/[,\s]+/)
@@ -292,6 +312,10 @@ export interface LedgerRow {
   scope?: string[]
   goal_key?: unknown
   work_root?: string
+  dispatch_id?: string
+  dispatched_at?: string
+  completed_at?: string
+  settled?: boolean
 }
 
 export interface LedgerIndex {
@@ -301,6 +325,8 @@ export interface LedgerIndex {
   dispatch: Map<string, LedgerRow>
   /** 后端 session → 终态行（带 outcome 且非 busy） */
   terminal: Map<string, LedgerRow>
+  /** 执行级唯一关联键 dispatch_id → 行列表（>1 行 ⇒ 关联歧义） */
+  byDispatchId: Map<string, LedgerRow[]>
   rows: LedgerRow[]
 }
 
@@ -328,7 +354,13 @@ export function parseLedger(text: string): LedgerIndex {
   const bySession = new Map<string, LedgerRow[]>()
   const dispatch = new Map<string, LedgerRow>()
   const terminal = new Map<string, LedgerRow>()
+  const byDispatchId = new Map<string, LedgerRow[]>()
   for (const row of rows) {
+    if (typeof row.dispatch_id === "string" && row.dispatch_id.length > 0) {
+      const list = byDispatchId.get(row.dispatch_id) ?? []
+      list.push(row)
+      byDispatchId.set(row.dispatch_id, list)
+    }
     const sid = row.backend_session_id
     if (!sid) continue
     const list = bySession.get(sid) ?? []
@@ -337,7 +369,7 @@ export function parseLedger(text: string): LedgerIndex {
     if (row.event === "dispatched") dispatch.set(sid, row)
     if (row.outcome !== undefined && row.outcome !== null && row.outcome !== "busy") terminal.set(sid, row)
   }
-  return { bySession, dispatch, terminal, rows }
+  return { bySession, dispatch, terminal, byDispatchId, rows }
 }
 
 // ── 检查 ────────────────────────────────────────────────────────────────────
@@ -380,33 +412,91 @@ export function checkTrial(trialDir: string, opts: CheckOptions = {}): {
 
   const byId = new Map(nodes.map((n) => [n.id, n]))
 
-  // ── ledger 索引（可选）：node ↔ 后端 session 的映射靠 **goal_key.intent** ──
-  const ledger = opts.ledgerText ? parseLedger(opts.ledgerText) : null
-  const ledgerDispatchGoal = new Map<string, string>()
-  const ledgerDispatchAt = new Map<string, string>()
-  const ledgerTerminalAt = new Map<string, string>()
-  if (ledger) {
-    const intentToSession = new Map<string, string>()
-    for (const [sid, rows] of ledger.bySession) {
-      for (const row of rows) {
-        const gk = row.goal_key
-        const intent =
-          typeof gk === "string" ? gk : gk && typeof gk === "object" ? (gk as any).intent : undefined
-        if (typeof intent === "string" && intent.length > 0) intentToSession.set(intent, sid)
-      }
+  // ── run_id 一致性（RESULT §1 与 manifest 双向）──
+  const runNodes = nodes.filter((n) => n.result)
+  const seenRunIds = new Set<string>()
+  for (const node of runNodes) {
+    const rid = node.result!.runId
+    if (!rid) {
+      violations.push({
+        code: "run_id_missing_or_mismatch",
+        node: node.id,
+        detail: "RESULT.md §1 缺 run_id",
+        severity: "blocking",
+      })
+    } else {
+      seenRunIds.add(rid)
     }
+    if (node.manifest && node.manifest.runId !== rid) {
+      violations.push({
+        code: "run_id_missing_or_mismatch",
+        node: node.id,
+        detail: `manifest.md 的 run_id=${node.manifest.runId ?? "(缺失)"} 与 RESULT.md §1 的 ${rid ?? "(缺失)"} 不一致`,
+        severity: "blocking",
+      })
+    }
+  }
+  if (seenRunIds.size > 1) {
+    violations.push({
+      code: "run_id_missing_or_mismatch",
+      detail: `同一 trial 内节点的 run_id 不一致：${[...seenRunIds].join(", ")}`,
+      severity: "blocking",
+    })
+  }
+
+  // ── manifest.decision_ids 镜像一致性（RESULT §5 为真源）──
+  for (const node of nodes) {
+    if (!node.result || !node.manifest) continue
+    const truth = new Set(node.result.decisions.map((d) => d.id))
+    const mirror = new Set(node.manifest.decisionIds)
+    const same = truth.size === mirror.size && [...truth].every((id) => mirror.has(id))
+    if (!same) {
+      violations.push({
+        code: "manifest_decision_ids_mismatch",
+        node: node.id,
+        detail:
+          `manifest.md 的 decision_ids=[${[...mirror].join(",")}] 与 RESULT.md §5 决策 ID=[${[...truth].join(",")}] 不一致`,
+        severity: "blocking",
+      })
+    }
+  }
+
+  // ── ledger 索引（可选）：节点 ↔ ledger 行按 **dispatch_id** 精确唯一关联 ──
+  const ledger = opts.ledgerText ? parseLedger(opts.ledgerText) : null
+  const nodeLedger = new Map<string, LedgerRow>()
+  if (ledger) {
     for (const node of nodes) {
-      const gk = node.result?.goalKey
-      if (!gk) continue
-      const sid = intentToSession.get(gk)
-      if (!sid) continue
-      const dispatchRow = ledger.dispatch.get(sid)
-      if (dispatchRow) {
-        if (typeof dispatchRow.goal === "string") ledgerDispatchGoal.set(node.id, dispatchRow.goal)
-        if (dispatchRow.recorded_at) ledgerDispatchAt.set(node.id, dispatchRow.recorded_at)
+      if (!node.result) continue
+      const did = node.result.dispatchId
+      if (!did) {
+        violations.push({
+          code: "ledger_association_missing",
+          node: node.id,
+          detail: "RESULT.md §1 缺 dispatch_id，无法与 ledger 独立取证关联",
+          severity: "blocking",
+        })
+        continue
       }
-      const terminalRow = ledger.terminal.get(sid)
-      if (terminalRow?.recorded_at) ledgerTerminalAt.set(node.id, terminalRow.recorded_at)
+      const rows = ledger.byDispatchId.get(did) ?? []
+      if (rows.length === 0) {
+        violations.push({
+          code: "ledger_association_missing",
+          node: node.id,
+          detail: `ledger 中找不到 dispatch_id=${did} 的行`,
+          severity: "blocking",
+        })
+        continue
+      }
+      if (rows.length > 1) {
+        violations.push({
+          code: "ledger_association_ambiguous",
+          node: node.id,
+          detail: `ledger 中 dispatch_id=${did} 匹配到 ${rows.length} 行（必须唯一）`,
+          severity: "blocking",
+        })
+        continue
+      }
+      nodeLedger.set(node.id, rows[0])
     }
   }
 
@@ -436,6 +526,14 @@ export function checkTrial(trialDir: string, opts: CheckOptions = {}): {
         code: "result_node_id_mismatch",
         node: node.id,
         detail: `RESULT.md 的 node_id=${node.result.nodeId} 与目录名 ${node.id} 不一致`,
+        severity: "blocking",
+      })
+    }
+    if (node.result.inputsMalformed) {
+      violations.push({
+        code: "input_ref_malformed",
+        node: node.id,
+        detail: node.result.inputsMalformed,
         severity: "blocking",
       })
     }
@@ -474,8 +572,64 @@ export function checkTrial(trialDir: string, opts: CheckOptions = {}): {
   // ── 边（从下游 RESULT 的 input_refs 派生）──
   for (const node of nodes) {
     if (!node.result) continue
+    const hasInputs = node.result.inputs.length > 0
+    // 有上游的节点必需 brief-received.md（有 ledger 也不豁免）
+    if (hasInputs && node.briefReceived === undefined) {
+      violations.push({
+        code: "brief_missing",
+        node: node.id,
+        detail: "有上游的节点缺 brief-received.md（完整简报副本；ledger 记录不得替代它）",
+        severity: "blocking",
+      })
+    }
+    // 形态证据面：完整简报（自述）与 ledger goal（独立证据）分别核验
+    const shapeSources: { source: "self-report" | "ledger"; text: string }[] = []
+    if (node.briefReceived !== undefined) shapeSources.push({ source: "self-report", text: node.briefReceived })
+    const ownLedgerRow = nodeLedger.get(node.id)
+    if (ownLedgerRow && typeof ownLedgerRow.goal === "string") {
+      shapeSources.push({ source: "ledger", text: ownLedgerRow.goal })
+    }
+    if (!ledger && node.briefReceived !== undefined && hasInputs) {
+      violations.push({
+        code: "handoff_shape_self_reported",
+        node: node.id,
+        detail: "交接形态由后端自存的简报副本判定（无 ledger 派发记录可比对）⇒ 自述证据",
+        severity: "info",
+      })
+    }
+
+    // 指针集合一致：goal/brief 中出现的 manifest 指针集合 == input_refs.manifestPath 集合
+    const expectedPointers = new Set(node.result.inputs.map((i) => i.manifestPath))
+    for (const { source, text } of shapeSources) {
+      const found = new Set(text.match(/[A-Za-z0-9._\/-]*manifest\.md/g) ?? [])
+      const same = found.size === expectedPointers.size && [...found].every((p) => expectedPointers.has(p))
+      if (!same) {
+        violations.push({
+          code: "input_ref_pointer_mismatch",
+          node: node.id,
+          detail:
+            `下游简报（${source}）的 manifest 指针集合 [${[...found].join(", ")}] 与 input_refs ` +
+            `[${[...expectedPointers].join(", ")}] 不一致`,
+          severity: "blocking",
+        })
+      }
+    }
+
     for (const input of node.result.inputs) {
       edges.push({ from: input.nodeId, to: node.id })
+
+      // manifestPath 基准 = trial 根，规范化后必须恰好解析到 <trial-root>/<上游>/manifest.md
+      const actualAbs = path.resolve(trialDir, input.manifestPath)
+      const expectedAbs = path.resolve(trialDir, input.nodeId, "manifest.md")
+      if (actualAbs !== expectedAbs) {
+        violations.push({
+          code: "input_ref_path_mismatch",
+          node: node.id,
+          detail: `input_refs 的 manifestPath=${input.manifestPath} 解析为 ${actualAbs}，应指向 ${expectedAbs}`,
+          severity: "blocking",
+        })
+      }
+
       const upstream = byId.get(input.nodeId)
       if (!upstream) {
         violations.push({
@@ -494,6 +648,16 @@ export function checkTrial(trialDir: string, opts: CheckOptions = {}): {
           severity: "blocking",
         })
         continue
+      }
+      if (upstream.manifest && (!upstream.manifest.version || input.version !== upstream.manifest.version)) {
+        violations.push({
+          code: "input_ref_version_mismatch",
+          node: node.id,
+          detail:
+            `input_refs.version=${input.version ?? "(缺失)"} 与上游 ${input.nodeId} manifest.version=` +
+            `${upstream.manifest.version ?? "(缺失)"} 不一致`,
+          severity: "blocking",
+        })
       }
 
       // ── C2：决策回指覆盖 ──
@@ -522,86 +686,82 @@ export function checkTrial(trialDir: string, opts: CheckOptions = {}): {
         }
       }
 
-      // ── C3/C4：交接形态（指针 vs 转写）──
-      // ⚠ **证据源优先级**：ledger 里的**实际派发 goal**（独立取证）＞ 后端自存的简报副本（自述）。
-      const ledgerGoal = ledgerDispatchGoal.get(node.id)
-      const shapeText = ledgerGoal ?? node.briefReceived
-      const shapeSource = ledgerGoal !== undefined ? "ledger" : node.briefReceived !== undefined ? "self-report" : null
-      if (shapeSource === null) {
-        violations.push({
-          code: "brief_missing",
-          node: node.id,
-          detail: "无法核验下游收到的简报：既无 ledger 派发记录，也无 brief-received.md 副本",
-          severity: "blocking",
-        })
-      } else {
-        if (!shapeText.includes(input.manifestPath)) {
+      // ── C3/C4：交接形态（指针 vs 转写）── 两个证据面分别核验
+      const upstreamContent: string[] = [
+        ...upstream.result.decisions.map((d) => d.text),
+        ...upstream.result.assumptions,
+        ...upstream.result.openQuestions,
+        ...upstream.result.failures,
+      ]
+        .map((t) => t.trim())
+        .filter((t) => t.length >= 8)
+      for (const { source, text } of shapeSources) {
+        if (!text.includes(input.manifestPath)) {
           violations.push({
             code: "handoff_pointer_missing",
             node: node.id,
-            detail: `下游简报（${shapeSource}）里没有上游 ${input.nodeId} 的 manifest 指针：${input.manifestPath}`,
+            detail: `下游简报（${source}）里没有上游 ${input.nodeId} 的 manifest 指针：${input.manifestPath}`,
             severity: "blocking",
           })
         }
-        // 转写检测（**内容级**）：下游简报里出现上游 RESULT 的**内容行正文**
-        // （决策 / 假设 / 开放问题 / 失败与未覆盖）⇒ 确证搬运了上游内容。
-        //
-        // ⚠ **为什么不用「小节标题」做判据**：两个节点通常**共用同一套 RESULT 骨架**
-        //   （九个小节标题逐字相同）⇒ 下游简报里带自己的骨架标题是**合法形态**，
-        //   用标题判定会把合法形态**必然误报**。内容才是上游独有的。
-        const upstreamContent: string[] = [
-          ...upstream.result.decisions.map((d) => d.text),
-          ...upstream.result.assumptions,
-          ...upstream.result.openQuestions,
-          ...upstream.result.failures,
-        ]
-          .map((t) => t.trim())
-          .filter((t) => t.length >= 8)
-        const copied = upstreamContent.filter((t) => shapeText.includes(t))
+        const copied = upstreamContent.filter((t) => text.includes(t))
         if (copied.length > 0) {
           violations.push({
             code: "handoff_content_copied",
             node: node.id,
-            detail: `下游简报（${shapeSource}）里出现上游 ${input.nodeId} 的内容正文（确证搬运）：${copied.length} 条`,
+            detail: `下游简报（${source}）里出现上游 ${input.nodeId} 的内容正文（确证搬运）：${copied.length} 条`,
             severity: "blocking",
           })
         }
-        const bytes = Buffer.byteLength(shapeText, "utf8")
+        const bytes = Buffer.byteLength(text, "utf8")
         if (bytes > maxBriefBytes) {
           violations.push({
             code: "handoff_brief_too_large",
             node: node.id,
-            detail: `下游简报（${shapeSource}）${bytes} 字节 > 上限 ${maxBriefBytes} 字节（交接应是「指针 + 少量裁决」）`,
+            detail: `下游简报（${source}）${bytes} 字节 > 上限 ${maxBriefBytes} 字节（交接应是「指针 + 少量裁决」）`,
             severity: "blocking",
-          })
-        }
-        if (shapeSource === "self-report") {
-          violations.push({
-            code: "handoff_shape_self_reported",
-            node: node.id,
-            detail: "交接形态由后端自存的简报副本判定（无 ledger 派发记录可比对）⇒ 自述证据",
-            severity: "info",
           })
         }
       }
 
-      // ── C5：顺序（A 终结早于 B 起跑）──
-      // ⚠ **优先用 ledger 独立取证**（下游派发时刻 vs 上游完成时刻）；
-      //   取不到才退回后端自述时间戳，并标注证据强度。
-      const uDoneLedger = ledgerTerminalAt.get(input.nodeId)
-      const dStartLedger = ledgerDispatchAt.get(node.id)
-      if (uDoneLedger && dStartLedger) {
-        const tu = Date.parse(uDoneLedger)
-        const td = Date.parse(dStartLedger)
-        if (Number.isFinite(tu) && Number.isFinite(td) && td < tu) {
-          violations.push({
-            code: "ledger_order_violation",
-            node: node.id,
-            detail:
-              `ledger 独立取证：下游派发时刻 ${dStartLedger} 早于上游完成时刻 ${uDoneLedger}` +
-              `（上游未终结就派了下游）`,
-            severity: "blocking",
-          })
+      // ── C5：顺序与可消费性 ──
+      if (ledger) {
+        const upRow = nodeLedger.get(input.nodeId)
+        const downRow = nodeLedger.get(node.id)
+        if (upRow) {
+          if (!(upRow.settled === true && upRow.outcome === "succeeded")) {
+            violations.push({
+              code: "upstream_not_consumable",
+              node: node.id,
+              detail:
+                `上游 ${input.nodeId} 不是可消费终结（settled=${String(upRow.settled)}, ` +
+                `outcome=${String(upRow.outcome)}；须 settled=true ∧ outcome="succeeded"）`,
+              severity: "blocking",
+            })
+          }
+          const upDone = upRow.completed_at
+          const downStart = downRow ? (downRow.dispatched_at ?? downRow.recorded_at) : undefined
+          if (upDone && downStart) {
+            const tu = Date.parse(upDone)
+            const td = Date.parse(downStart)
+            if (Number.isFinite(tu) && Number.isFinite(td) && td < tu) {
+              violations.push({
+                code: "ledger_order_violation",
+                node: node.id,
+                detail:
+                  `ledger 独立取证：下游派发时刻 ${downStart} 早于上游完成时刻 ${upDone}` +
+                  `（上游未终结就派了下游）`,
+                severity: "blocking",
+              })
+            }
+          } else {
+            violations.push({
+              code: "ledger_order_unavailable",
+              node: node.id,
+              detail: "该边的顺序无法用 ledger 独立取证（缺 completed_at 或 dispatched_at）⇒ 退回后端自述时间戳判定",
+              severity: "info",
+            })
+          }
         }
       } else {
         const uDone = upstream.result.completedAt
@@ -625,16 +785,36 @@ export function checkTrial(trialDir: string, opts: CheckOptions = {}): {
             severity: "blocking",
           })
         }
-        if (ledger) {
-          violations.push({
-            code: "ledger_order_unavailable",
-            node: node.id,
-            detail:
-              "该边的顺序无法用 ledger 独立取证（缺派发行或缺终态行）⇒ 退回后端自述时间戳判定",
-            severity: "info",
-          })
-        }
       }
+    }
+  }
+
+  // ── 依赖图成环检测（由 input_refs 派生的边）──
+  {
+    const adj = new Map<string, string[]>()
+    for (const e of edges) {
+      const list = adj.get(e.from) ?? []
+      list.push(e.to)
+      adj.set(e.from, list)
+    }
+    const color = new Map<string, 0 | 1 | 2>()
+    let cycle = false
+    const dfs = (u: string): void => {
+      color.set(u, 1)
+      for (const v of adj.get(u) ?? []) {
+        const c = color.get(v) ?? 0
+        if (c === 1) cycle = true
+        else if (c === 0) dfs(v)
+      }
+      color.set(u, 2)
+    }
+    for (const id of nodes.map((n) => n.id)) if ((color.get(id) ?? 0) === 0) dfs(id)
+    if (cycle) {
+      violations.push({
+        code: "dep_cycle",
+        detail: "由 input_refs 派生的节点依赖图成环",
+        severity: "blocking",
+      })
     }
   }
 

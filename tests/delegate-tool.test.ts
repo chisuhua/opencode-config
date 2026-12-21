@@ -507,6 +507,54 @@ describe("ledger 行产生时机（D5）", () => {
     expect(rows[1].outcome).toBe("busy")
   })
 
+  test("行追加 dispatch_id / 双时间戳 / settled（单行、行时机不变）", async () => {
+    const project = fixtureProject()
+    const { ctx, sessions } = createFakeCtx()
+    const summary = await runDelegate(ctx, {
+      ...BASE,
+      project_dir: project,
+      goal_key: { intent: "task-a" },
+    })
+    const rows = readFileSync(ledgerPath(project), "utf8").trim().split("\n").map((l) => JSON.parse(l))
+    expect(rows.length).toBe(1)
+    expect(rows[0].dispatch_id).toBeTruthy()
+    expect(rows[0].dispatched_at).toBeTruthy()
+    expect(rows[0].completed_at).toBeTruthy()
+    expect(rows[0].settled).toBe(true)
+    expect(rows[0].goal_key).toEqual({ repo: "", intent: "task-a" })
+    // dispatch_id 随简报传给后端
+    const session = sessions.get(summary.session_id)!
+    expect(session.prompts[0]).toContain(`dispatch_id）: ${rows[0].dispatch_id}`)
+  })
+
+  test("wait 超时 ⇒ settled=false 且不写 completed_at", async () => {
+    const project = fixtureProject()
+    const prev = process.env.DELEGATE_WAIT_TIMEOUT_MS
+    process.env.DELEGATE_WAIT_TIMEOUT_MS = "20"
+    try {
+      const { ctx } = createFakeCtx({ waitNeverResolves: true })
+      const summary = await runDelegate(ctx, { ...BASE, project_dir: project })
+      const rows = readFileSync(ledgerPath(project), "utf8").trim().split("\n").map((l) => JSON.parse(l))
+      expect(rows.length).toBe(1)
+      expect(summary.wait_timed_out).toBe(true)
+      expect(rows[0].settled).toBe(false)
+      expect(rows[0].completed_at).toBeUndefined()
+    } finally {
+      if (prev === undefined) delete process.env.DELEGATE_WAIT_TIMEOUT_MS
+      else process.env.DELEGATE_WAIT_TIMEOUT_MS = prev
+    }
+  })
+
+  test("busy 拒单行 settled=false", async () => {
+    const project = fixtureProject()
+    const { ctx } = createFakeCtx({ busy: true })
+    const first = await runDelegate(ctx, { ...BASE, project_dir: project })
+    await runDelegate(ctx, { ...BASE, project_dir: project, resume_session: first.session_id })
+    const rows = readFileSync(ledgerPath(project), "utf8").trim().split("\n").map((l) => JSON.parse(l))
+    expect(rows[1].outcome).toBe("busy")
+    expect(rows[1].settled).toBe(false)
+  })
+
   test("校验失败不落行", async () => {
     const project = fixtureProject()
     const { ctx } = createFakeCtx()

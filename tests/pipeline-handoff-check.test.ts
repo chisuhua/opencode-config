@@ -16,6 +16,7 @@ interface ResultSpec {
   nodeId?: string
   runId?: string
   goalKey?: string
+  dispatchId?: string
   startedAt?: string
   completedAt?: string
   inputs?: { nodeId: string; manifestPath: string; version?: string }[]
@@ -28,6 +29,8 @@ interface ResultSpec {
   carried?: { nodeId: string; decisionId: string }[]
   /** 故意省略的小节编号（1..9） */
   omitSections?: number[]
+  /** 故意留空 §2（默认无 inputs 时写 `- (none)`） */
+  emptyInput?: boolean
 }
 
 function resultBody(spec: ResultSpec): string {
@@ -43,15 +46,18 @@ function resultBody(spec: ResultSpec): string {
   if (spec.nodeId) idLines.push(`- node_id: ${spec.nodeId}`)
   if (spec.runId) idLines.push(`- run_id: ${spec.runId}`)
   if (spec.goalKey) idLines.push(`- goal_key: ${spec.goalKey}`)
+  if (spec.dispatchId) idLines.push(`- dispatch_id: ${spec.dispatchId}`)
   if (spec.startedAt) idLines.push(`- started_at: ${spec.startedAt}`)
   if (spec.completedAt) idLines.push(`- completed_at: ${spec.completedAt}`)
   sec(1, "标识", idLines)
   sec(
     2,
     "输入",
-    (spec.inputs ?? []).map(
-      (i) => `- ${i.nodeId} :: ${i.manifestPath}${i.version ? ` :: ${i.version}` : ""}`,
-    ),
+    spec.emptyInput
+      ? []
+      : spec.inputs && spec.inputs.length > 0
+        ? spec.inputs.map((i) => `- ${i.nodeId} :: ${i.manifestPath}${i.version ? ` :: ${i.version}` : ""}`)
+        : ["- (none)"],
   )
   sec(3, "输出", (spec.outputs ?? []).map((o) => `- ${o}`))
   sec(4, "验收", spec.acceptance ?? ["- 判据 :: PASS :: cmd exit=0"])
@@ -79,8 +85,15 @@ function makeTrial(nodes: Record<string, NodeSpec>): string {
   for (const [id, spec] of Object.entries(nodes)) {
     const dir = path.join(base, id)
     mkdirSync(dir, { recursive: true })
+    // 默认 run_id / dispatch_id / input version（需要缺值负例时显式传 ""）
+    const rawResult: ResultSpec = { ...(spec.result ?? { nodeId: id }) }
+    if (!("runId" in rawResult)) rawResult.runId = "trial-001"
+    if (!("dispatchId" in rawResult)) rawResult.dispatchId = `dsp-${id}`
+    if (rawResult.inputs) {
+      rawResult.inputs = rawResult.inputs.map((i) => ({ ...i, version: i.version ?? "v1" }))
+    }
     if (spec.result !== null) {
-      writeFileSync(path.join(dir, "RESULT.md"), resultBody(spec.result ?? { nodeId: id }))
+      writeFileSync(path.join(dir, "RESULT.md"), resultBody(rawResult))
     }
     if (spec.manifest !== null) {
       const m =
@@ -89,18 +102,24 @@ function makeTrial(nodes: Record<string, NodeSpec>): string {
           "# MANIFEST",
           `- node_id: ${id}`,
           `- run_id: trial-001`,
+          `- dispatch_id: ${rawResult.dispatchId ?? ""}`,
           "- result_path: RESULT.md",
           "- version: v1",
-          `- decision_ids: ${(spec.result?.decisions ?? []).map((d) => d.id).join(", ")}`,
+          `- decision_ids: ${(rawResult.decisions ?? []).map((d) => d.id).join(", ")}`,
           "",
         ].join("\n")
       writeFileSync(path.join(dir, "manifest.md"), m)
     }
-    if (spec.brief !== null) {
-      writeFileSync(
-        path.join(dir, "brief-received.md"),
-        spec.brief ?? `请消费上游交付物：../A/manifest.md\n需要回指 A 的 D1。\n`,
-      )
+    const inputs = rawResult.inputs ?? []
+    if (spec.brief === undefined) {
+      if (inputs.length > 0) {
+        writeFileSync(
+          path.join(dir, "brief-received.md"),
+          `请消费上游交付物：${inputs.map((i) => i.manifestPath).join("、")}\n需要回指上游的全部决策 ID。\n`,
+        )
+      }
+    } else if (spec.brief !== null) {
+      writeFileSync(path.join(dir, "brief-received.md"), spec.brief)
     }
   }
   return base
@@ -118,9 +137,10 @@ describe("parseResult", () => {
         nodeId: "A",
         runId: "trial-001",
         goalKey: "feature-x",
+        dispatchId: "dsp-A",
         startedAt: "2026-12-21T10:00:00Z",
         completedAt: "2026-12-21T10:30:00Z",
-        inputs: [{ nodeId: "A0", manifestPath: "../A0/manifest.md", version: "v1" }],
+        inputs: [{ nodeId: "A0", manifestPath: "A0/manifest.md", version: "v1" }],
         outputs: ["src/x.ts"],
         decisions: [{ id: "D1", text: "选 A 方案" }],
         carried: [{ nodeId: "A0", decisionId: "D7" }],
@@ -128,8 +148,9 @@ describe("parseResult", () => {
     )
     expect(r.nodeId).toBe("A")
     expect(r.runId).toBe("trial-001")
+    expect(r.dispatchId).toBe("dsp-A")
     expect(r.completedAt).toBe("2026-12-21T10:30:00Z")
-    expect(r.inputs).toEqual([{ nodeId: "A0", manifestPath: "../A0/manifest.md", version: "v1" }])
+    expect(r.inputs).toEqual([{ nodeId: "A0", manifestPath: "A0/manifest.md", version: "v1" }])
     expect(r.decisions.map((d) => d.id)).toEqual(["D1"])
     expect(r.carried).toEqual([{ nodeId: "A0", decisionId: "D7" }])
     expect(r.sectionTitles.length).toBe(REQUIRED_SECTIONS.length)
@@ -171,7 +192,7 @@ describe("checkTrial", () => {
           nodeId: "B",
           startedAt: "2026-12-21T10:40:00Z",
           completedAt: "2026-12-21T11:00:00Z",
-          inputs: [{ nodeId: "A", manifestPath: "../A/manifest.md", version: "v1" }],
+          inputs: [{ nodeId: "A", manifestPath: "A/manifest.md", version: "v1" }],
           carried: [{ nodeId: "A", decisionId: "D1" }],
         },
       },
@@ -206,7 +227,7 @@ describe("checkTrial", () => {
         result: {
           nodeId: "B",
           startedAt: "2026-12-21T10:40:00Z",
-          inputs: [{ nodeId: "A", manifestPath: "../A/manifest.md" }],
+          inputs: [{ nodeId: "A", manifestPath: "A/manifest.md" }],
         },
       },
     })
@@ -227,7 +248,7 @@ describe("checkTrial", () => {
         result: {
           nodeId: "B",
           startedAt: "2026-12-21T10:40:00Z",
-          inputs: [{ nodeId: "A", manifestPath: "../A/manifest.md" }],
+          inputs: [{ nodeId: "A", manifestPath: "A/manifest.md" }],
           carried: [],
         },
       },
@@ -249,7 +270,7 @@ describe("checkTrial", () => {
         result: {
           nodeId: "B",
           startedAt: "2026-12-21T10:40:00Z",
-          inputs: [{ nodeId: "A", manifestPath: "../A/manifest.md" }],
+          inputs: [{ nodeId: "A", manifestPath: "A/manifest.md" }],
           carried: [{ nodeId: "A", decisionId: "D9" }],
         },
       },
@@ -271,7 +292,7 @@ describe("checkTrial", () => {
         result: {
           nodeId: "B",
           startedAt: "2026-12-21T10:40:00Z",
-          inputs: [{ nodeId: "A", manifestPath: "../A/manifest.md" }],
+          inputs: [{ nodeId: "A", manifestPath: "A/manifest.md" }],
         },
         brief: "上游原文：行数按换行符切分，末尾空行计 1 行\n",
       },
@@ -293,10 +314,10 @@ describe("checkTrial", () => {
         result: {
           nodeId: "B",
           startedAt: "2026-12-21T10:40:00Z",
-          inputs: [{ nodeId: "A", manifestPath: "../A/manifest.md" }],
+          inputs: [{ nodeId: "A", manifestPath: "A/manifest.md" }],
         },
         // 下游简报里带自己的 RESULT 骨架（小节标题与上游同名）⇒ 不得误判
-        brief: "消费 ../A/manifest.md\n产出骨架：\n## 5. 决策\n- D1 :: <结论>\n",
+        brief: "消费 A/manifest.md\n产出骨架：\n## 5. 决策\n- D1 :: <结论>\n",
       },
     })
     const r = checkTrial(dir)
@@ -310,7 +331,7 @@ describe("checkTrial", () => {
         result: {
           nodeId: "B",
           startedAt: "2026-12-21T10:40:00Z",
-          inputs: [{ nodeId: "A", manifestPath: "../A/manifest.md" }],
+          inputs: [{ nodeId: "A", manifestPath: "A/manifest.md" }],
         },
         brief: "请参考上游结论。\n",
       },
@@ -326,9 +347,9 @@ describe("checkTrial", () => {
         result: {
           nodeId: "B",
           startedAt: "2026-12-21T10:40:00Z",
-          inputs: [{ nodeId: "A", manifestPath: "../A/manifest.md" }],
+          inputs: [{ nodeId: "A", manifestPath: "A/manifest.md" }],
         },
-        brief: `../A/manifest.md\n${"x".repeat(DEFAULT_MAX_BRIEF_BYTES + 10)}\n`,
+        brief: `A/manifest.md\n${"x".repeat(DEFAULT_MAX_BRIEF_BYTES + 10)}\n`,
       },
     })
     const r = checkTrial(dir)
@@ -341,7 +362,7 @@ describe("checkTrial", () => {
         result: {
           nodeId: "B",
           startedAt: "2026-12-21T10:40:00Z",
-          inputs: [{ nodeId: "GHOST", manifestPath: "../GHOST/manifest.md" }],
+          inputs: [{ nodeId: "GHOST", manifestPath: "GHOST/manifest.md" }],
         },
       },
     })
@@ -356,7 +377,7 @@ describe("checkTrial", () => {
         result: {
           nodeId: "B",
           startedAt: "2026-12-21T10:00:00Z",
-          inputs: [{ nodeId: "A", manifestPath: "../A/manifest.md" }],
+          inputs: [{ nodeId: "A", manifestPath: "A/manifest.md" }],
         },
       },
     })
@@ -370,7 +391,7 @@ describe("checkTrial", () => {
       B: {
         result: {
           nodeId: "B",
-          inputs: [{ nodeId: "A", manifestPath: "../A/manifest.md" }],
+          inputs: [{ nodeId: "A", manifestPath: "A/manifest.md" }],
         },
       },
     })
@@ -403,7 +424,7 @@ describe("parseLedger", () => {
           recorded_at: "2026-12-21T10:00:00Z",
           event: "dispatched",
           backend_session_id: "ses_b",
-          goal: "消费 ../A/manifest.md",
+          goal: "消费 A/manifest.md",
           goal_key: { repo: "demo", intent: "task-b" },
         }),
         JSON.stringify({
@@ -414,7 +435,7 @@ describe("parseLedger", () => {
         }),
       ].join("\n"),
     )
-    expect(idx.dispatch.get("ses_b")?.goal).toBe("消费 ../A/manifest.md")
+    expect(idx.dispatch.get("ses_b")?.goal).toBe("消费 A/manifest.md")
     expect(idx.terminal.get("ses_a")?.recorded_at).toBe("2026-12-21T10:30:00Z")
     expect(idx.rows.length).toBe(2)
   })
@@ -429,8 +450,19 @@ describe("checkTrial + ledger（独立取证）", () => {
   function ledgerText(rows: unknown[]): string {
     return rows.map((r) => JSON.stringify(r)).join("\n")
   }
+  const srcRow = (dispatchId: string, extra: Record<string, unknown> = {}) => ({
+    recorded_at: "2026-12-21T10:00:00Z",
+    dispatched_at: "2026-12-21T10:00:00Z",
+    outcome: "succeeded",
+    settled: true,
+    completed_at: "2026-12-21T10:30:00Z",
+    backend_session_id: `ses_${dispatchId}`,
+    dispatch_id: dispatchId,
+    goal: "goal",
+    ...extra,
+  })
 
-  test("ledger 独立判定：下游派发晚于上游完成 ⇒ 无 order 违例", () => {
+  test("ledger 独立判定：下游派发晚于上游完成 ⇒ 无 order 违例、无 association 违例", () => {
     const dir = makeTrial({
       A: {
         result: {
@@ -446,30 +478,24 @@ describe("checkTrial + ledger（独立取证）", () => {
           nodeId: "B",
           goalKey: "task-b",
           startedAt: "2026-12-21T10:40:00Z",
-          inputs: [{ nodeId: "A", manifestPath: "../A/manifest.md" }],
+          inputs: [{ nodeId: "A", manifestPath: "A/manifest.md" }],
           carried: [{ nodeId: "A", decisionId: "D1" }],
         },
       },
     })
     const r = checkTrial(dir, {
       ledgerText: ledgerText([
-        {
-          recorded_at: "2026-12-21T10:30:00Z",
-          outcome: "succeeded",
-          backend_session_id: "ses_a",
-          goal_key: { repo: "demo", intent: "task-a" },
-        },
-        {
-          recorded_at: "2026-12-21T10:35:00Z",
-          event: "dispatched",
-          backend_session_id: "ses_b",
-          goal: "消费 ../A/manifest.md；回指 A/D1",
-          goal_key: { repo: "demo", intent: "task-b" },
-        },
+        srcRow("dsp-A", { goal: "A goal" }),
+        srcRow("dsp-B", {
+          dispatched_at: "2026-12-21T10:35:00Z",
+          completed_at: "2026-12-21T10:40:00Z",
+          goal: "消费 A/manifest.md；回指 A/D1",
+        }),
       ]),
     })
-    expect(codesOf(r.violations)).not.toContain("ledger_order_violation")
-    expect(codesOf(r.violations)).not.toContain("order_violation")
+    expect(codesOf(r.violations)).toEqual([])
+    expect(r.violations.some((v) => v.code === "handoff_shape_self_reported")).toBe(false)
+    expect(r.violations.some((v) => v.code === "ledger_order_unavailable")).toBe(false)
   })
 
   test("ledger 独立判定：下游派发早于上游完成 ⇒ ledger_order_violation", () => {
@@ -487,26 +513,18 @@ describe("checkTrial + ledger（独立取证）", () => {
           nodeId: "B",
           goalKey: "task-b",
           startedAt: "2026-12-21T10:40:00Z",
-          inputs: [{ nodeId: "A", manifestPath: "../A/manifest.md" }],
+          inputs: [{ nodeId: "A", manifestPath: "A/manifest.md" }],
           carried: [{ nodeId: "A", decisionId: "D1" }],
         },
       },
     })
     const r = checkTrial(dir, {
       ledgerText: ledgerText([
-        {
-          recorded_at: "2026-12-21T10:30:00Z",
-          outcome: "succeeded",
-          backend_session_id: "ses_a",
-          goal_key: { repo: "demo", intent: "task-a" },
-        },
-        {
-          recorded_at: "2026-12-21T10:10:00Z",
-          event: "dispatched",
-          backend_session_id: "ses_b",
-          goal: "消费 ../A/manifest.md",
-          goal_key: { repo: "demo", intent: "task-b" },
-        },
+        srcRow("dsp-A", { goal: "A goal" }),
+        srcRow("dsp-B", {
+          dispatched_at: "2026-12-21T10:10:00Z",
+          goal: "消费 A/manifest.md",
+        }),
       ]),
     })
     expect(codesOf(r.violations)).toContain("ledger_order_violation")
@@ -527,26 +545,84 @@ describe("checkTrial + ledger（独立取证）", () => {
           nodeId: "B",
           goalKey: "task-b",
           startedAt: "2026-12-21T10:40:00Z",
-          inputs: [{ nodeId: "A", manifestPath: "../A/manifest.md" }],
+          inputs: [{ nodeId: "A", manifestPath: "A/manifest.md" }],
+          carried: [{ nodeId: "A", decisionId: "D1" }],
         },
-        // 自述副本干净，但 ledger 记录的派发内容带上游正文 ⇒ 以 ledger 为准
-        brief: "干净副本：消费 ../A/manifest.md\n",
+        // 自述副本干净，但 ledger 记录的派发内容带上游正文
+        brief: "干净副本：消费 A/manifest.md\n需要回指上游的全部决策 ID。\n",
       },
     })
     const r = checkTrial(dir, {
       ledgerText: ledgerText([
-        {
-          recorded_at: "2026-12-21T10:35:00Z",
-          event: "dispatched",
-          backend_session_id: "ses_b",
-          goal: "上游全文：行数按换行符切分，末尾空行计 1 行\n",
-          goal_key: { repo: "demo", intent: "task-b" },
-        },
+        srcRow("dsp-A", { goal: "A goal" }),
+        srcRow("dsp-B", {
+          goal: "上游全文：行数按换行符切分，末尾空行计 1 行；A/manifest.md",
+        }),
       ]),
     })
     const v = r.violations.find((x) => x.code === "handoff_content_copied")
     expect(v).toBeDefined()
     expect(v!.detail).toContain("ledger")
+  })
+
+  test("完整简报搬运（ledger goal 干净时仍受检）⇒ handoff_content_copied", () => {
+    const dir = makeTrial({
+      A: {
+        result: {
+          nodeId: "A",
+          completedAt: "2026-12-21T10:30:00Z",
+          decisions: [{ id: "D1", text: "行数按换行符切分，末尾空行计 1 行" }],
+        },
+      },
+      B: {
+        result: {
+          nodeId: "B",
+          startedAt: "2026-12-21T10:40:00Z",
+          inputs: [{ nodeId: "A", manifestPath: "A/manifest.md" }],
+          carried: [{ nodeId: "A", decisionId: "D1" }],
+        },
+        brief: "消费 A/manifest.md\n任务全文：行数按换行符切分，末尾空行计 1 行\n",
+      },
+    })
+    const r = checkTrial(dir, {
+      ledgerText: ledgerText([
+        srcRow("dsp-A", { goal: "A goal" }),
+        srcRow("dsp-B", { goal: "消费 A/manifest.md；回指 A 的全部决策 ID" }),
+      ]),
+    })
+    const v = r.violations.find((x) => x.code === "handoff_content_copied")
+    expect(v).toBeDefined()
+    expect(v!.detail).toContain("self-report")
+  })
+
+  test("goal 只含指针、不字面枚举决策 ID ⇒ 不阻断（trial B 形态）", () => {
+    const dir = makeTrial({
+      A: {
+        result: {
+          nodeId: "A",
+          completedAt: "2026-12-21T10:30:00Z",
+          decisions: [{ id: "D1", text: "x" }],
+        },
+      },
+      B: {
+        result: {
+          nodeId: "B",
+          startedAt: "2026-12-21T10:40:00Z",
+          inputs: [{ nodeId: "A", manifestPath: "A/manifest.md" }],
+          carried: [{ nodeId: "A", decisionId: "D1" }],
+        },
+      },
+    })
+    const r = checkTrial(dir, {
+      ledgerText: ledgerText([
+        srcRow("dsp-A", { goal: "A goal" }),
+        srcRow("dsp-B", {
+          dispatched_at: "2026-12-21T10:35:00Z",
+          goal: "消费 A/manifest.md（v1）；回指 A 的全部决策 ID",
+        }),
+      ]),
+    })
+    expect(codesOf(r.violations)).toEqual([])
   })
 
   test("无 ledger ⇒ 交接形态由自述副本判定（标 info）", () => {
@@ -556,11 +632,154 @@ describe("checkTrial + ledger（独立取证）", () => {
         result: {
           nodeId: "B",
           startedAt: "2026-12-21T10:40:00Z",
-          inputs: [{ nodeId: "A", manifestPath: "../A/manifest.md" }],
+          inputs: [{ nodeId: "A", manifestPath: "A/manifest.md" }],
         },
       },
     })
     const r = checkTrial(dir)
     expect(r.violations.some((v) => v.code === "handoff_shape_self_reported" && v.severity === "info")).toBe(true)
+  })
+
+  test("ledger 缺 dispatch_id ⇒ ledger_association_missing；重复 ⇒ ambiguous", () => {
+    const dir = makeTrial({
+      A: { result: { nodeId: "A", completedAt: "2026-12-21T10:30:00Z" } },
+    })
+    const missing = checkTrial(dir, {
+      ledgerText: ledgerText([{ recorded_at: "2026-12-21T10:30:00Z", outcome: "succeeded", backend_session_id: "ses_x" }]),
+    })
+    expect(codesOf(missing.violations)).toContain("ledger_association_missing")
+    const duplicate = checkTrial(dir, {
+      ledgerText: ledgerText([srcRow("dsp-A"), srcRow("dsp-A")]),
+    })
+    expect(codesOf(duplicate.violations)).toContain("ledger_association_ambiguous")
+  })
+
+  test("上游未 settled / outcome 非 succeeded ⇒ upstream_not_consumable", () => {
+    const dir = makeTrial({
+      A: { result: { nodeId: "A", completedAt: "2026-12-21T10:30:00Z" } },
+      B: {
+        result: {
+          nodeId: "B",
+          startedAt: "2026-12-21T10:40:00Z",
+          inputs: [{ nodeId: "A", manifestPath: "A/manifest.md" }],
+        },
+      },
+    })
+    const r = checkTrial(dir, {
+      ledgerText: ledgerText([
+        srcRow("dsp-A", { outcome: "unverified", completed_at: "2026-12-21T10:30:00Z" }),
+        srcRow("dsp-B", { dispatched_at: "2026-12-21T11:00:00Z", goal: "消费 A/manifest.md" }),
+      ]),
+    })
+    expect(codesOf(r.violations)).toContain("upstream_not_consumable")
+  })
+
+  test("有 ledger 也必须有完整 brief-received.md（ledger 不替代它）", () => {
+    const dir = makeTrial({
+      A: { result: { nodeId: "A", completedAt: "2026-12-21T10:30:00Z" } },
+      B: {
+        result: {
+          nodeId: "B",
+          startedAt: "2026-12-21T10:40:00Z",
+          inputs: [{ nodeId: "A", manifestPath: "A/manifest.md" }],
+        },
+        brief: null,
+      },
+    })
+    const r = checkTrial(dir, {
+      ledgerText: ledgerText([
+        srcRow("dsp-A", { goal: "A goal" }),
+        srcRow("dsp-B", { goal: "消费 A/manifest.md；回指全部决策 ID" }),
+      ]),
+    })
+    expect(codesOf(r.violations)).toContain("brief_missing")
+  })
+})
+
+describe("闭环判据（ADR D1）", () => {
+  test("run_id 缺失/漂移 ⇒ run_id_missing_or_mismatch", () => {
+    const dir = makeTrial({
+      A: { result: { nodeId: "A", completedAt: "2026-12-21T10:30:00Z" } },
+      B: { result: { nodeId: "B", runId: "trial-002", startedAt: "2026-12-21T10:40:00Z" } },
+    })
+    expect(codesOf(checkTrial(dir).violations)).toContain("run_id_missing_or_mismatch")
+  })
+
+  test("§2 为空（非 - (none)）⇒ input_ref_malformed", () => {
+    const dir = makeTrial({ B: { result: { nodeId: "B", emptyInput: true } } })
+    expect(codesOf(checkTrial(dir).violations)).toContain("input_ref_malformed")
+  })
+
+  test("简报指针集合与 input_refs 不一致 ⇒ input_ref_pointer_mismatch", () => {
+    const dir = makeTrial({
+      A: { result: { nodeId: "A", completedAt: "2026-12-21T10:30:00Z" } },
+      B: {
+        result: {
+          nodeId: "B",
+          startedAt: "2026-12-21T10:40:00Z",
+          inputs: [{ nodeId: "A", manifestPath: "A/manifest.md" }],
+        },
+        brief: "消费 A/manifest.md 与 EXTRA/manifest.md\n",
+      },
+    })
+    expect(codesOf(checkTrial(dir).violations)).toContain("input_ref_pointer_mismatch")
+  })
+
+  test("manifestPath 未解析到上游 manifest ⇒ input_ref_path_mismatch", () => {
+    const dir = makeTrial({
+      A: { result: { nodeId: "A", completedAt: "2026-12-21T10:30:00Z" } },
+      B: {
+        result: {
+          nodeId: "B",
+          startedAt: "2026-12-21T10:40:00Z",
+          inputs: [{ nodeId: "A", manifestPath: "WRONG/manifest.md" }],
+        },
+      },
+    })
+    expect(codesOf(checkTrial(dir).violations)).toContain("input_ref_path_mismatch")
+  })
+
+  test("input_refs.version 与上游 manifest.version 不一致 ⇒ input_ref_version_mismatch", () => {
+    const dir = makeTrial({
+      A: { result: { nodeId: "A", completedAt: "2026-12-21T10:30:00Z" } },
+      B: {
+        result: {
+          nodeId: "B",
+          startedAt: "2026-12-21T10:40:00Z",
+          inputs: [{ nodeId: "A", manifestPath: "A/manifest.md", version: "v2" }],
+        },
+      },
+    })
+    expect(codesOf(checkTrial(dir).violations)).toContain("input_ref_version_mismatch")
+  })
+
+  test("依赖图成环 ⇒ dep_cycle", () => {
+    const dir = makeTrial({
+      A: {
+        result: {
+          nodeId: "A",
+          inputs: [{ nodeId: "B", manifestPath: "B/manifest.md" }],
+        },
+      },
+      B: {
+        result: {
+          nodeId: "B",
+          inputs: [{ nodeId: "A", manifestPath: "A/manifest.md" }],
+        },
+      },
+    })
+    expect(codesOf(checkTrial(dir).violations)).toContain("dep_cycle")
+  })
+
+  test("manifest.decision_ids 与 RESULT §5 不一致 ⇒ manifest_decision_ids_mismatch", () => {
+    const dir = makeTrial({
+      A: {
+        result: { nodeId: "A", decisions: [{ id: "D1", text: "x" }] },
+        manifest: ["# MANIFEST", "- node_id: A", "- run_id: trial-001", "- version: v1", "- decision_ids: D9", ""].join(
+          "\n",
+        ),
+      },
+    })
+    expect(codesOf(checkTrial(dir).violations)).toContain("manifest_decision_ids_mismatch")
   })
 })

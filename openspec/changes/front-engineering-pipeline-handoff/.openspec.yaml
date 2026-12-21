@@ -1,0 +1,7 @@
+# 本 change 不产生 openspec 的 spec delta（本仓不使用 spec registry）。
+#
+# 判据真源：openspec/changes/front-engineering-pipeline-handoff/proposal.md 的 `## 验收标准` 段
+#   （↔ docs/adr/ADR-front-engineering-pipeline-handoff.md 的 Verification V01–V15）。
+schema: spec-driven
+created: 2026-12-22
+skip_specs: true

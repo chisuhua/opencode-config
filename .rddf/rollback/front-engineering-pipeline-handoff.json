@@ -1,0 +1,633 @@
+{
+  "version": 1,
+  "mechanism": "front-engineering-pipeline-handoff",
+  "adr": "docs/adr/ADR-front-engineering-pipeline-handoff.md",
+  "notes": "front 工程管线交接契约（ADR-front-engineering-pipeline-handoff，Accepted 2026-12-22）：① sync delegate ledger 单行追加 goal_key/dispatch_id/dispatched_at/completed_at/settled（不改行数/行时机）；② buildBrief 渲染 dispatch_id；③ checker 按 dispatch_id 唯一关联 + D1 闭环判据；④ 测试扩展与 fixture/golden 同步。⚠ 共享 claim：`lib/delegate-core.ts` 与 delegate-knowledge-delivery / delegate-slot-kernel 组清单共享（已同批 rebase `delegate-knowledge-delivery.json` 的 find）；后退役者按 README 第 4/5 条。⚠ 决策记录（ADR / 审稿报告 / change 三件）不删。retire 自己 + 删本清单文件。",
+  "retire": [
+    "front-engineering-pipeline-handoff"
+  ],
+  "delete": [
+    ".rddf/rollback/front-engineering-pipeline-handoff.json"
+  ],
+  "edits": [
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "import { randomUUID } from \"node:crypto\"",
+      "replace": ""
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "\nimport {\n  attributeChanges,",
+      "replace": "import {\n  attributeChanges,"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "  opts?: { vcs?: boolean; base?: { raw: string; sha: string }; dispatchId?: string },",
+      "replace": "  opts?: { vcs?: boolean; base?: { raw: string; sha: string } },"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "  if (opts?.dispatchId) lines.push(`- 执行标识（dispatch_id）: ${opts.dispatchId}`)",
+      "replace": ""
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "\n  lines.push(`- 工程根: ${projectRoot}`)",
+      "replace": "  lines.push(`- 工程根: ${projectRoot}`)"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "          const dispatchId = `dsp_${randomUUID().replace(/-/g, \"\").slice(0, 16)}`\n          const dispatchedAt = new Date().toISOString()",
+      "replace": ""
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "\n          const ledgerBase = {",
+      "replace": "          const ledgerBase = {"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "            recorded_at: dispatchedAt,",
+      "replace": "            recorded_at: new Date().toISOString(),"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "            ...(brief.goal_key ? { goal_key: brief.goal_key } : {}),\n            dispatch_id: dispatchId,\n            dispatched_at: dispatchedAt,",
+      "replace": ""
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "\n          }\n          if (busy) {",
+      "replace": "          }\n          if (busy) {"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "              settled: false,",
+      "replace": ""
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "\n              blocked_reason: null,",
+      "replace": "              blocked_reason: null,"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "            { vcs, base: baseline.raw && baseline.sha ? { raw: baseline.raw, sha: baseline.sha } : undefined, dispatchId },",
+      "replace": "            { vcs, base: baseline.raw && baseline.sha ? { raw: baseline.raw, sha: baseline.sha } : undefined },"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "          // settled = 该次 wait 已落定（与 outcome 正交）：超时 / 异常 / 结果未知 ⇒ false\n          const settled = !waitTimedOut && waitError === undefined && outcome != null && outcome !== \"unknown\"\n",
+      "replace": ""
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "\n          registerSession(stateRoot, sessionID, frontSessionID, effectiveAgent, kind, {",
+      "replace": "          registerSession(stateRoot, sessionID, frontSessionID, effectiveAgent, kind, {"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "            settled,\n            ...(settled ? { completed_at: new Date().toISOString() } : {}),",
+      "replace": ""
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "\n            host_outcome: hostOutcome,\n            blocked_reason,\n            out_of_scope_files: outOfScope,",
+      "replace": "            host_outcome: hostOutcome,\n            blocked_reason,\n            out_of_scope_files: outOfScope,"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "  dispatchId?: string\n  startedAt?: string",
+      "replace": "  startedAt?: string"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "  /** §2 畸形原因（非空 ⇒ input_ref_malformed） */\n  inputsMalformed?: string",
+      "replace": ""
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "\n  outputs: string[]",
+      "replace": "  outputs: string[]"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "  dispatchId?: string",
+      "replace": ""
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "\n}\n\nexport interface TrialNode {",
+      "replace": "}\n\nexport interface TrialNode {"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "          else if (key === \"dispatch_id\") res.dispatchId = val",
+      "replace": ""
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "\n          else if (key === \"started_at\") res.startedAt = val",
+      "replace": "          else if (key === \"started_at\") res.startedAt = val"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "        // 只校验 bullet 行（模板提示语等非 bullet 行忽略）\n        let noneCount = 0\n        let bullets = 0",
+      "replace": ""
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "\n        for (const line of lines) {\n          if (!/^[-*]\\s+/.test(line)) continue",
+      "replace": "        for (const line of lines) {\n          if (!/^[-*]\\s+/.test(line)) continue"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "          if (!/^[-*]\\s+/.test(line)) continue\n          bullets += 1\n          if (/^[-*]\\s+\\(none\\)\\s*$/.test(line)) {\n            noneCount += 1\n            continue\n          }",
+      "replace": ""
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "\n          const m = INPUT_LINE.exec(line)",
+      "replace": "          const m = INPUT_LINE.exec(line)"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "          else res.inputsMalformed = res.inputsMalformed ?? `无法解析的 input_ref 行：${line}`",
+      "replace": ""
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "\n        }\n        if (bullets === 0) res.inputsMalformed = res.inputsMalformed ?? \"§2 输入区为空（无上游须写 `- (none)`）\"",
+      "replace": "        }\n        if (bullets === 0) res.inputsMalformed = res.inputsMalformed ?? \"§2 输入区为空（无上游须写 `- (none)`）\""
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "        if (bullets === 0) res.inputsMalformed = res.inputsMalformed ?? \"§2 输入区为空（无上游须写 `- (none)`）\"\n        else if (noneCount > 1) res.inputsMalformed = res.inputsMalformed ?? \"§2 出现多条 `- (none)`\"\n        else if (noneCount > 0 && res.inputs.length > 0)\n          res.inputsMalformed = res.inputsMalformed ?? \"§2 同时出现 `- (none)` 与 input_ref\"",
+      "replace": ""
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "\n        break\n      }\n      case 3: {",
+      "replace": "        break\n      }\n      case 3: {"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "      else if (key === \"dispatch_id\") res.dispatchId = val",
+      "replace": ""
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "\n      else if (key === \"decision_ids\") {",
+      "replace": "      else if (key === \"decision_ids\") {"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "  dispatch_id?: string\n  dispatched_at?: string\n  completed_at?: string\n  settled?: boolean",
+      "replace": ""
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "\n}\n\nexport interface LedgerIndex {",
+      "replace": "}\n\nexport interface LedgerIndex {"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "  /** 执行级唯一关联键 dispatch_id → 行列表（>1 行 ⇒ 关联歧义） */\n  byDispatchId: Map<string, LedgerRow[]>",
+      "replace": ""
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "\n  rows: LedgerRow[]",
+      "replace": "  rows: LedgerRow[]"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "  const byDispatchId = new Map<string, LedgerRow[]>()",
+      "replace": ""
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "\n  for (const row of rows) {",
+      "replace": "  for (const row of rows) {"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "    if (typeof row.dispatch_id === \"string\" && row.dispatch_id.length > 0) {\n      const list = byDispatchId.get(row.dispatch_id) ?? []\n      list.push(row)\n      byDispatchId.set(row.dispatch_id, list)\n    }",
+      "replace": ""
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "\n    const sid = row.backend_session_id",
+      "replace": "    const sid = row.backend_session_id"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "  return { bySession, dispatch, terminal, byDispatchId, rows }",
+      "replace": "  return { bySession, dispatch, terminal, rows }"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "  // ── run_id 一致性（RESULT §1 与 manifest 双向）──\n  const runNodes = nodes.filter((n) => n.result)\n  const seenRunIds = new Set<string>()\n  for (const node of runNodes) {\n    const rid = node.result!.runId\n    if (!rid) {\n      violations.push({\n        code: \"run_id_missing_or_mismatch\",\n        node: node.id,\n        detail: \"RESULT.md §1 缺 run_id\",\n        severity: \"blocking\",\n      })\n    } else {\n      seenRunIds.add(rid)",
+      "replace": "  // ── ledger 索引（可选）：node ↔ 后端 session 的映射靠 **goal_key.intent** ──\n  const ledger = opts.ledgerText ? parseLedger(opts.ledgerText) : null\n  const ledgerDispatchGoal = new Map<string, string>()\n  const ledgerDispatchAt = new Map<string, string>()\n  const ledgerTerminalAt = new Map<string, string>()\n  if (ledger) {\n    const intentToSession = new Map<string, string>()\n    for (const [sid, rows] of ledger.bySession) {\n      for (const row of rows) {\n        const gk = row.goal_key\n        const intent =\n          typeof gk === \"string\" ? gk : gk && typeof gk === \"object\" ? (gk as any).intent : undefined\n        if (typeof intent === \"string\" && intent.length > 0) intentToSession.set(intent, sid)\n      }"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "    if (node.manifest && node.manifest.runId !== rid) {\n      violations.push({\n        code: \"run_id_missing_or_mismatch\",\n        node: node.id,\n        detail: `manifest.md 的 run_id=${node.manifest.runId ?? \"(缺失)\"} 与 RESULT.md §1 的 ${rid ?? \"(缺失)\"} 不一致`,\n        severity: \"blocking\",\n      })\n    }\n  }\n  if (seenRunIds.size > 1) {\n    violations.push({\n      code: \"run_id_missing_or_mismatch\",\n      detail: `同一 trial 内节点的 run_id 不一致：${[...seenRunIds].join(\", \")}`,\n      severity: \"blocking\",\n    })\n  }\n\n  // ── manifest.decision_ids 镜像一致性（RESULT §5 为真源）──\n  for (const node of nodes) {\n    if (!node.result || !node.manifest) continue\n    const truth = new Set(node.result.decisions.map((d) => d.id))\n    const mirror = new Set(node.manifest.decisionIds)\n    const same = truth.size === mirror.size && [...truth].every((id) => mirror.has(id))\n    if (!same) {\n      violations.push({\n        code: \"manifest_decision_ids_mismatch\",\n        node: node.id,\n        detail:\n          `manifest.md 的 decision_ids=[${[...mirror].join(\",\")}] 与 RESULT.md §5 决策 ID=[${[...truth].join(\",\")}] 不一致`,\n        severity: \"blocking\",\n      })\n    }\n  }\n\n  // ── ledger 索引（可选）：节点 ↔ ledger 行按 **dispatch_id** 精确唯一关联 ──\n  const ledger = opts.ledgerText ? parseLedger(opts.ledgerText) : null\n  const nodeLedger = new Map<string, LedgerRow>()\n  if (ledger) {",
+      "replace": ""
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "\n    for (const node of nodes) {",
+      "replace": "    for (const node of nodes) {"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "      if (!node.result) continue\n      const did = node.result.dispatchId\n      if (!did) {\n        violations.push({\n          code: \"ledger_association_missing\",\n          node: node.id,\n          detail: \"RESULT.md §1 缺 dispatch_id，无法与 ledger 独立取证关联\",\n          severity: \"blocking\",\n        })\n        continue",
+      "replace": "      const gk = node.result?.goalKey\n      if (!gk) continue\n      const sid = intentToSession.get(gk)\n      if (!sid) continue\n      const dispatchRow = ledger.dispatch.get(sid)\n      if (dispatchRow) {\n        if (typeof dispatchRow.goal === \"string\") ledgerDispatchGoal.set(node.id, dispatchRow.goal)\n        if (dispatchRow.recorded_at) ledgerDispatchAt.set(node.id, dispatchRow.recorded_at)"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "      const rows = ledger.byDispatchId.get(did) ?? []\n      if (rows.length === 0) {\n        violations.push({\n          code: \"ledger_association_missing\",\n          node: node.id,\n          detail: `ledger 中找不到 dispatch_id=${did} 的行`,\n          severity: \"blocking\",\n        })\n        continue\n      }\n      if (rows.length > 1) {\n        violations.push({\n          code: \"ledger_association_ambiguous\",\n          node: node.id,\n          detail: `ledger 中 dispatch_id=${did} 匹配到 ${rows.length} 行（必须唯一）`,\n          severity: \"blocking\",\n        })\n        continue\n      }\n      nodeLedger.set(node.id, rows[0])",
+      "replace": "      const terminalRow = ledger.terminal.get(sid)\n      if (terminalRow?.recorded_at) ledgerTerminalAt.set(node.id, terminalRow.recorded_at)"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "    if (node.result.inputsMalformed) {\n      violations.push({\n        code: \"input_ref_malformed\",\n        node: node.id,\n        detail: node.result.inputsMalformed,\n        severity: \"blocking\",\n      })\n    }",
+      "replace": ""
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "\n    if (!node.manifest) {",
+      "replace": "    if (!node.manifest) {"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "    const hasInputs = node.result.inputs.length > 0\n    // 有上游的节点必需 brief-received.md（有 ledger 也不豁免）\n    if (hasInputs && node.briefReceived === undefined) {\n      violations.push({\n        code: \"brief_missing\",\n        node: node.id,\n        detail: \"有上游的节点缺 brief-received.md（完整简报副本；ledger 记录不得替代它）\",\n        severity: \"blocking\",\n      })\n    }\n    // 形态证据面：完整简报（自述）与 ledger goal（独立证据）分别核验\n    const shapeSources: { source: \"self-report\" | \"ledger\"; text: string }[] = []\n    if (node.briefReceived !== undefined) shapeSources.push({ source: \"self-report\", text: node.briefReceived })\n    const ownLedgerRow = nodeLedger.get(node.id)\n    if (ownLedgerRow && typeof ownLedgerRow.goal === \"string\") {\n      shapeSources.push({ source: \"ledger\", text: ownLedgerRow.goal })\n    }\n    if (!ledger && node.briefReceived !== undefined && hasInputs) {\n      violations.push({\n        code: \"handoff_shape_self_reported\",\n        node: node.id,\n        detail: \"交接形态由后端自存的简报副本判定（无 ledger 派发记录可比对）⇒ 自述证据\",\n        severity: \"info\",\n      })\n    }\n\n    // 指针集合一致：goal/brief 中出现的 manifest 指针集合 == input_refs.manifestPath 集合\n    const expectedPointers = new Set(node.result.inputs.map((i) => i.manifestPath))\n    for (const { source, text } of shapeSources) {\n      const found = new Set(text.match(/[A-Za-z0-9._\\/-]*manifest\\.md/g) ?? [])\n      const same = found.size === expectedPointers.size && [...found].every((p) => expectedPointers.has(p))\n      if (!same) {\n        violations.push({\n          code: \"input_ref_pointer_mismatch\",\n          node: node.id,\n          detail:\n            `下游简报（${source}）的 manifest 指针集合 [${[...found].join(\", \")}] 与 input_refs ` +\n            `[${[...expectedPointers].join(\", \")}] 不一致`,\n          severity: \"blocking\",\n        })\n      }\n    }\n",
+      "replace": ""
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "\n    for (const input of node.result.inputs) {",
+      "replace": "    for (const input of node.result.inputs) {"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "\n      // manifestPath 基准 = trial 根，规范化后必须恰好解析到 <trial-root>/<上游>/manifest.md\n      const actualAbs = path.resolve(trialDir, input.manifestPath)\n      const expectedAbs = path.resolve(trialDir, input.nodeId, \"manifest.md\")\n      if (actualAbs !== expectedAbs) {\n        violations.push({\n          code: \"input_ref_path_mismatch\",\n          node: node.id,\n          detail: `input_refs 的 manifestPath=${input.manifestPath} 解析为 ${actualAbs}，应指向 ${expectedAbs}`,\n          severity: \"blocking\",\n        })\n      }\n",
+      "replace": ""
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "\n      const upstream = byId.get(input.nodeId)",
+      "replace": "      const upstream = byId.get(input.nodeId)"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "      if (upstream.manifest && (!upstream.manifest.version || input.version !== upstream.manifest.version)) {\n        violations.push({\n          code: \"input_ref_version_mismatch\",\n          node: node.id,\n          detail:\n            `input_refs.version=${input.version ?? \"(缺失)\"} 与上游 ${input.nodeId} manifest.version=` +\n            `${upstream.manifest.version ?? \"(缺失)\"} 不一致`,\n          severity: \"blocking\",\n        })\n      }",
+      "replace": ""
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "\n      // ── C2：决策回指覆盖 ──",
+      "replace": "      // ── C2：决策回指覆盖 ──"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "      // ── C3/C4：交接形态（指针 vs 转写）── 两个证据面分别核验\n      const upstreamContent: string[] = [\n        ...upstream.result.decisions.map((d) => d.text),\n        ...upstream.result.assumptions,\n        ...upstream.result.openQuestions,\n        ...upstream.result.failures,\n      ]\n        .map((t) => t.trim())\n        .filter((t) => t.length >= 8)\n      for (const { source, text } of shapeSources) {\n        if (!text.includes(input.manifestPath)) {",
+      "replace": "      // ── C3/C4：交接形态（指针 vs 转写）──\n      // ⚠ **证据源优先级**：ledger 里的**实际派发 goal**（独立取证）＞ 后端自存的简报副本（自述）。\n      const ledgerGoal = ledgerDispatchGoal.get(node.id)\n      const shapeText = ledgerGoal ?? node.briefReceived\n      const shapeSource = ledgerGoal !== undefined ? \"ledger\" : node.briefReceived !== undefined ? \"self-report\" : null\n      if (shapeSource === null) {\n        violations.push({\n          code: \"brief_missing\",\n          node: node.id,\n          detail: \"无法核验下游收到的简报：既无 ledger 派发记录，也无 brief-received.md 副本\",\n          severity: \"blocking\",\n        })\n      } else {\n        if (!shapeText.includes(input.manifestPath)) {"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "            detail: `下游简报（${source}）里没有上游 ${input.nodeId} 的 manifest 指针：${input.manifestPath}`,",
+      "replace": "            detail: `下游简报（${shapeSource}）里没有上游 ${input.nodeId} 的 manifest 指针：${input.manifestPath}`,"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "        const copied = upstreamContent.filter((t) => text.includes(t))",
+      "replace": "        // 转写检测（**内容级**）：下游简报里出现上游 RESULT 的**内容行正文**\n        // （决策 / 假设 / 开放问题 / 失败与未覆盖）⇒ 确证搬运了上游内容。\n        //\n        // ⚠ **为什么不用「小节标题」做判据**：两个节点通常**共用同一套 RESULT 骨架**\n        //   （九个小节标题逐字相同）⇒ 下游简报里带自己的骨架标题是**合法形态**，\n        //   用标题判定会把合法形态**必然误报**。内容才是上游独有的。\n        const upstreamContent: string[] = [\n          ...upstream.result.decisions.map((d) => d.text),\n          ...upstream.result.assumptions,\n          ...upstream.result.openQuestions,\n          ...upstream.result.failures,\n        ]\n          .map((t) => t.trim())\n          .filter((t) => t.length >= 8)\n        const copied = upstreamContent.filter((t) => shapeText.includes(t))"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "            detail: `下游简报（${source}）里出现上游 ${input.nodeId} 的内容正文（确证搬运）：${copied.length} 条`,",
+      "replace": "            detail: `下游简报（${shapeSource}）里出现上游 ${input.nodeId} 的内容正文（确证搬运）：${copied.length} 条`,"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "        const bytes = Buffer.byteLength(text, \"utf8\")",
+      "replace": "        const bytes = Buffer.byteLength(shapeText, \"utf8\")"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "            detail: `下游简报（${source}）${bytes} 字节 > 上限 ${maxBriefBytes} 字节（交接应是「指针 + 少量裁决」）`,",
+      "replace": "            detail: `下游简报（${shapeSource}）${bytes} 字节 > 上限 ${maxBriefBytes} 字节（交接应是「指针 + 少量裁决」）`,"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "      }\n\n      // ── C5：顺序与可消费性 ──",
+      "replace": "        if (shapeSource === \"self-report\") {\n          violations.push({\n            code: \"handoff_shape_self_reported\",\n            node: node.id,\n            detail: \"交接形态由后端自存的简报副本判定（无 ledger 派发记录可比对）⇒ 自述证据\",\n            severity: \"info\",\n          })\n        }\n      }\n\n      // ── C5：顺序与可消费性 ──"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "      // ── C5：顺序与可消费性 ──\n      if (ledger) {\n        const upRow = nodeLedger.get(input.nodeId)\n        const downRow = nodeLedger.get(node.id)\n        if (upRow) {\n          if (!(upRow.settled === true && upRow.outcome === \"succeeded\")) {\n            violations.push({\n              code: \"upstream_not_consumable\",\n              node: node.id,\n              detail:\n                `上游 ${input.nodeId} 不是可消费终结（settled=${String(upRow.settled)}, ` +\n                `outcome=${String(upRow.outcome)}；须 settled=true ∧ outcome=\"succeeded\"）`,\n              severity: \"blocking\",\n            })\n          }\n          const upDone = upRow.completed_at\n          const downStart = downRow ? (downRow.dispatched_at ?? downRow.recorded_at) : undefined\n          if (upDone && downStart) {\n            const tu = Date.parse(upDone)\n            const td = Date.parse(downStart)\n            if (Number.isFinite(tu) && Number.isFinite(td) && td < tu) {\n              violations.push({\n                code: \"ledger_order_violation\",\n                node: node.id,\n                detail:\n                  `ledger 独立取证：下游派发时刻 ${downStart} 早于上游完成时刻 ${upDone}` +\n                  `（上游未终结就派了下游）`,\n                severity: \"blocking\",\n              })\n            }\n          } else {\n            violations.push({\n              code: \"ledger_order_unavailable\",\n              node: node.id,\n              detail: \"该边的顺序无法用 ledger 独立取证（缺 completed_at 或 dispatched_at）⇒ 退回后端自述时间戳判定\",\n              severity: \"info\",\n            })\n          }",
+      "replace": "      // ── C5：顺序（A 终结早于 B 起跑）──\n      // ⚠ **优先用 ledger 独立取证**（下游派发时刻 vs 上游完成时刻）；\n      //   取不到才退回后端自述时间戳，并标注证据强度。\n      const uDoneLedger = ledgerTerminalAt.get(input.nodeId)\n      const dStartLedger = ledgerDispatchAt.get(node.id)\n      if (uDoneLedger && dStartLedger) {\n        const tu = Date.parse(uDoneLedger)\n        const td = Date.parse(dStartLedger)\n        if (Number.isFinite(tu) && Number.isFinite(td) && td < tu) {\n          violations.push({\n            code: \"ledger_order_violation\",\n            node: node.id,\n            detail:\n              `ledger 独立取证：下游派发时刻 ${dStartLedger} 早于上游完成时刻 ${uDoneLedger}` +\n              `（上游未终结就派了下游）`,\n            severity: \"blocking\",\n          })"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "      }\n    }\n  }\n\n  // ── 依赖图成环检测（由 input_refs 派生的边）──",
+      "replace": "        if (ledger) {\n          violations.push({\n            code: \"ledger_order_unavailable\",\n            node: node.id,\n            detail:\n              \"该边的顺序无法用 ledger 独立取证（缺派发行或缺终态行）⇒ 退回后端自述时间戳判定\",\n            severity: \"info\",\n          })\n        }\n      }\n    }\n  }\n\n  // ── 依赖图成环检测（由 input_refs 派生的边）──"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "  // ── 依赖图成环检测（由 input_refs 派生的边）──\n  {\n    const adj = new Map<string, string[]>()\n    for (const e of edges) {\n      const list = adj.get(e.from) ?? []\n      list.push(e.to)\n      adj.set(e.from, list)\n    }\n    const color = new Map<string, 0 | 1 | 2>()\n    let cycle = false\n    const dfs = (u: string): void => {\n      color.set(u, 1)\n      for (const v of adj.get(u) ?? []) {\n        const c = color.get(v) ?? 0\n        if (c === 1) cycle = true\n        else if (c === 0) dfs(v)\n      }\n      color.set(u, 2)\n    }\n    for (const id of nodes.map((n) => n.id)) if ((color.get(id) ?? 0) === 0) dfs(id)\n    if (cycle) {\n      violations.push({\n        code: \"dep_cycle\",\n        detail: \"由 input_refs 派生的节点依赖图成环\",\n        severity: \"blocking\",\n      })\n    }\n  }\n",
+      "replace": ""
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "\n  // ── 证据强度标注（info）：时间戳为后端自述 ──",
+      "replace": "  // ── 证据强度标注（info）：时间戳为后端自述 ──"
+    },
+    {
+      "path": "tests/delegate-tool.test.ts",
+      "find": "  })\n\n  test(\"行追加 dispatch_id / 双时间戳 / settled（单行、行时机不变）\", async () => {\n    const project = fixtureProject()\n    const { ctx, sessions } = createFakeCtx()\n    const summary = await runDelegate(ctx, {\n      ...BASE,\n      project_dir: project,\n      goal_key: { intent: \"task-a\" },\n    })\n    const rows = readFileSync(ledgerPath(project), \"utf8\").trim().split(\"\\n\").map((l) => JSON.parse(l))\n    expect(rows.length).toBe(1)\n    expect(rows[0].dispatch_id).toBeTruthy()\n    expect(rows[0].dispatched_at).toBeTruthy()\n    expect(rows[0].completed_at).toBeTruthy()\n    expect(rows[0].settled).toBe(true)\n    expect(rows[0].goal_key).toEqual({ repo: \"\", intent: \"task-a\" })\n    // dispatch_id 随简报传给后端\n    const session = sessions.get(summary.session_id)!\n    expect(session.prompts[0]).toContain(`dispatch_id）: ${rows[0].dispatch_id}`)\n  })\n\n  test(\"wait 超时 ⇒ settled=false 且不写 completed_at\", async () => {\n    const project = fixtureProject()\n    const prev = process.env.DELEGATE_WAIT_TIMEOUT_MS\n    process.env.DELEGATE_WAIT_TIMEOUT_MS = \"20\"\n    try {\n      const { ctx } = createFakeCtx({ waitNeverResolves: true })\n      const summary = await runDelegate(ctx, { ...BASE, project_dir: project })\n      const rows = readFileSync(ledgerPath(project), \"utf8\").trim().split(\"\\n\").map((l) => JSON.parse(l))\n      expect(rows.length).toBe(1)\n      expect(summary.wait_timed_out).toBe(true)\n      expect(rows[0].settled).toBe(false)\n      expect(rows[0].completed_at).toBeUndefined()\n    } finally {\n      if (prev === undefined) delete process.env.DELEGATE_WAIT_TIMEOUT_MS\n      else process.env.DELEGATE_WAIT_TIMEOUT_MS = prev\n    }\n  })\n\n  test(\"busy 拒单行 settled=false\", async () => {\n    const project = fixtureProject()\n    const { ctx } = createFakeCtx({ busy: true })\n    const first = await runDelegate(ctx, { ...BASE, project_dir: project })\n    await runDelegate(ctx, { ...BASE, project_dir: project, resume_session: first.session_id })\n    const rows = readFileSync(ledgerPath(project), \"utf8\").trim().split(\"\\n\").map((l) => JSON.parse(l))\n    expect(rows[1].outcome).toBe(\"busy\")\n    expect(rows[1].settled).toBe(false)",
+      "replace": ""
+    },
+    {
+      "path": "tests/delegate-tool.test.ts",
+      "find": "\n  })\n\n  test(\"校验失败不落行\", async () => {",
+      "replace": "  })\n\n  test(\"校验失败不落行\", async () => {"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "  dispatchId?: string",
+      "replace": ""
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "\n  startedAt?: string",
+      "replace": "  startedAt?: string"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "  /** 故意留空 §2（默认无 inputs 时写 `- (none)`） */\n  emptyInput?: boolean",
+      "replace": ""
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "\n}\n\nfunction resultBody(spec: ResultSpec): string {",
+      "replace": "}\n\nfunction resultBody(spec: ResultSpec): string {"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "  if (spec.dispatchId) idLines.push(`- dispatch_id: ${spec.dispatchId}`)",
+      "replace": ""
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "\n  if (spec.startedAt) idLines.push(`- started_at: ${spec.startedAt}`)",
+      "replace": "  if (spec.startedAt) idLines.push(`- started_at: ${spec.startedAt}`)"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "    spec.emptyInput\n      ? []\n      : spec.inputs && spec.inputs.length > 0\n        ? spec.inputs.map((i) => `- ${i.nodeId} :: ${i.manifestPath}${i.version ? ` :: ${i.version}` : \"\"}`)\n        : [\"- (none)\"],",
+      "replace": "    (spec.inputs ?? []).map(\n      (i) => `- ${i.nodeId} :: ${i.manifestPath}${i.version ? ` :: ${i.version}` : \"\"}`,\n    ),"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "    // 默认 run_id / dispatch_id / input version（需要缺值负例时显式传 \"\"）\n    const rawResult: ResultSpec = { ...(spec.result ?? { nodeId: id }) }\n    if (!(\"runId\" in rawResult)) rawResult.runId = \"trial-001\"\n    if (!(\"dispatchId\" in rawResult)) rawResult.dispatchId = `dsp-${id}`\n    if (rawResult.inputs) {\n      rawResult.inputs = rawResult.inputs.map((i) => ({ ...i, version: i.version ?? \"v1\" }))\n    }",
+      "replace": ""
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "\n    if (spec.result !== null) {",
+      "replace": "    if (spec.result !== null) {"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "      writeFileSync(path.join(dir, \"RESULT.md\"), resultBody(rawResult))",
+      "replace": "      writeFileSync(path.join(dir, \"RESULT.md\"), resultBody(spec.result ?? { nodeId: id }))"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "          `- dispatch_id: ${rawResult.dispatchId ?? \"\"}`,",
+      "replace": ""
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "\n          \"- result_path: RESULT.md\",",
+      "replace": "          \"- result_path: RESULT.md\","
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "          `- decision_ids: ${(rawResult.decisions ?? []).map((d) => d.id).join(\", \")}`,",
+      "replace": "          `- decision_ids: ${(spec.result?.decisions ?? []).map((d) => d.id).join(\", \")}`,"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "    const inputs = rawResult.inputs ?? []\n    if (spec.brief === undefined) {\n      if (inputs.length > 0) {\n        writeFileSync(\n          path.join(dir, \"brief-received.md\"),\n          `请消费上游交付物：${inputs.map((i) => i.manifestPath).join(\"、\")}\\n需要回指上游的全部决策 ID。\\n`,\n        )\n      }\n    } else if (spec.brief !== null) {\n      writeFileSync(path.join(dir, \"brief-received.md\"), spec.brief)",
+      "replace": "    if (spec.brief !== null) {\n      writeFileSync(\n        path.join(dir, \"brief-received.md\"),\n        spec.brief ?? `请消费上游交付物：../A/manifest.md\\n需要回指 A 的 D1。\\n`,\n      )"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "        dispatchId: \"dsp-A\",",
+      "replace": ""
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "\n        startedAt: \"2026-12-21T10:00:00Z\",",
+      "replace": "        startedAt: \"2026-12-21T10:00:00Z\","
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "        inputs: [{ nodeId: \"A0\", manifestPath: \"A0/manifest.md\", version: \"v1\" }],",
+      "replace": "        inputs: [{ nodeId: \"A0\", manifestPath: \"../A0/manifest.md\", version: \"v1\" }],"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "    expect(r.dispatchId).toBe(\"dsp-A\")",
+      "replace": ""
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "\n    expect(r.completedAt).toBe(\"2026-12-21T10:30:00Z\")",
+      "replace": "    expect(r.completedAt).toBe(\"2026-12-21T10:30:00Z\")"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "    expect(r.inputs).toEqual([{ nodeId: \"A0\", manifestPath: \"A0/manifest.md\", version: \"v1\" }])",
+      "replace": "    expect(r.inputs).toEqual([{ nodeId: \"A0\", manifestPath: \"../A0/manifest.md\", version: \"v1\" }])"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "          inputs: [{ nodeId: \"A\", manifestPath: \"A/manifest.md\", version: \"v1\" }],",
+      "replace": "          inputs: [{ nodeId: \"A\", manifestPath: \"../A/manifest.md\", version: \"v1\" }],"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "          inputs: [{ nodeId: \"A\", manifestPath: \"A/manifest.md\" }],\n        },\n      },\n    })\n    const r = checkTrial(dir)\n    expect(codesOf(r.violations)).toContain(\"manifest_missing\")",
+      "replace": "          inputs: [{ nodeId: \"A\", manifestPath: \"../A/manifest.md\" }],\n        },\n      },\n    })\n    const r = checkTrial(dir)\n    expect(codesOf(r.violations)).toContain(\"manifest_missing\")"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "          inputs: [{ nodeId: \"A\", manifestPath: \"A/manifest.md\" }],\n          carried: [],",
+      "replace": "          inputs: [{ nodeId: \"A\", manifestPath: \"../A/manifest.md\" }],\n          carried: [],"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "          inputs: [{ nodeId: \"A\", manifestPath: \"A/manifest.md\" }],\n          carried: [{ nodeId: \"A\", decisionId: \"D9\" }],",
+      "replace": "          inputs: [{ nodeId: \"A\", manifestPath: \"../A/manifest.md\" }],\n          carried: [{ nodeId: \"A\", decisionId: \"D9\" }],"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "          inputs: [{ nodeId: \"A\", manifestPath: \"A/manifest.md\" }],\n        },\n        brief: \"上游原文：行数按换行符切分，末尾空行计 1 行\\n\",",
+      "replace": "          inputs: [{ nodeId: \"A\", manifestPath: \"../A/manifest.md\" }],\n        },\n        brief: \"上游原文：行数按换行符切分，末尾空行计 1 行\\n\","
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "          inputs: [{ nodeId: \"A\", manifestPath: \"A/manifest.md\" }],\n        },\n        // 下游简报里带自己的 RESULT 骨架（小节标题与上游同名）⇒ 不得误判",
+      "replace": "          inputs: [{ nodeId: \"A\", manifestPath: \"../A/manifest.md\" }],\n        },\n        // 下游简报里带自己的 RESULT 骨架（小节标题与上游同名）⇒ 不得误判"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "        brief: \"消费 A/manifest.md\\n产出骨架：\\n## 5. 决策\\n- D1 :: <结论>\\n\",",
+      "replace": "        brief: \"消费 ../A/manifest.md\\n产出骨架：\\n## 5. 决策\\n- D1 :: <结论>\\n\","
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "          inputs: [{ nodeId: \"A\", manifestPath: \"A/manifest.md\" }],\n        },\n        brief: \"请参考上游结论。\\n\",",
+      "replace": "          inputs: [{ nodeId: \"A\", manifestPath: \"../A/manifest.md\" }],\n        },\n        brief: \"请参考上游结论。\\n\","
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "          inputs: [{ nodeId: \"A\", manifestPath: \"A/manifest.md\" }],\n        },\n        brief: `A/manifest.md\\n${\"x\".repeat(DEFAULT_MAX_BRIEF_BYTES + 10)}\\n`,",
+      "replace": "          inputs: [{ nodeId: \"A\", manifestPath: \"../A/manifest.md\" }],\n        },\n        brief: `A/manifest.md\\n${\"x\".repeat(DEFAULT_MAX_BRIEF_BYTES + 10)}\\n`,"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "        brief: `A/manifest.md\\n${\"x\".repeat(DEFAULT_MAX_BRIEF_BYTES + 10)}\\n`,",
+      "replace": "        brief: `../A/manifest.md\\n${\"x\".repeat(DEFAULT_MAX_BRIEF_BYTES + 10)}\\n`,"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "          inputs: [{ nodeId: \"GHOST\", manifestPath: \"GHOST/manifest.md\" }],",
+      "replace": "          inputs: [{ nodeId: \"GHOST\", manifestPath: \"../GHOST/manifest.md\" }],"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "          inputs: [{ nodeId: \"A\", manifestPath: \"A/manifest.md\" }],\n        },\n      },\n    })\n    const r = checkTrial(dir)\n    expect(codesOf(r.violations)).toContain(\"order_violation\")",
+      "replace": "          inputs: [{ nodeId: \"A\", manifestPath: \"../A/manifest.md\" }],\n        },\n      },\n    })\n    const r = checkTrial(dir)\n    expect(codesOf(r.violations)).toContain(\"order_violation\")"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "          inputs: [{ nodeId: \"A\", manifestPath: \"A/manifest.md\" }],\n        },\n      },\n    })\n    const r = checkTrial(dir)\n    expect(codesOf(r.violations)).toContain(\"downstream_started_at_missing\")",
+      "replace": "          inputs: [{ nodeId: \"A\", manifestPath: \"../A/manifest.md\" }],\n        },\n      },\n    })\n    const r = checkTrial(dir)\n    expect(codesOf(r.violations)).toContain(\"downstream_started_at_missing\")"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "          goal: \"消费 A/manifest.md\",\n          goal_key: { repo: \"demo\", intent: \"task-b\" },",
+      "replace": "          goal: \"消费 ../A/manifest.md\",\n          goal_key: { repo: \"demo\", intent: \"task-b\" },"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "    expect(idx.dispatch.get(\"ses_b\")?.goal).toBe(\"消费 A/manifest.md\")",
+      "replace": "    expect(idx.dispatch.get(\"ses_b\")?.goal).toBe(\"消费 ../A/manifest.md\")"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "  const srcRow = (dispatchId: string, extra: Record<string, unknown> = {}) => ({\n    recorded_at: \"2026-12-21T10:00:00Z\",\n    dispatched_at: \"2026-12-21T10:00:00Z\",\n    outcome: \"succeeded\",\n    settled: true,\n    completed_at: \"2026-12-21T10:30:00Z\",\n    backend_session_id: `ses_${dispatchId}`,\n    dispatch_id: dispatchId,\n    goal: \"goal\",\n    ...extra,\n  })",
+      "replace": ""
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "\n  test(\"ledger 独立判定：下游派发晚于上游完成 ⇒ 无 order 违例、无 association 违例\", () => {",
+      "replace": "  test(\"ledger 独立判定：下游派发晚于上游完成 ⇒ 无 order 违例\", () => {"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "          inputs: [{ nodeId: \"A\", manifestPath: \"A/manifest.md\" }],\n          carried: [{ nodeId: \"A\", decisionId: \"D1\" }],\n        },\n      },\n    })\n    const r = checkTrial(dir, {\n      ledgerText: ledgerText([\n        srcRow(\"dsp-A\", { goal: \"A goal\" }),\n        srcRow(\"dsp-B\", {\n          dispatched_at: \"2026-12-21T10:35:00Z\",\n          completed_at: \"2026-12-21T10:40:00Z\",",
+      "replace": "          inputs: [{ nodeId: \"A\", manifestPath: \"../A/manifest.md\" }],\n          carried: [{ nodeId: \"A\", decisionId: \"D1\" }],\n        },\n      },\n    })\n    const r = checkTrial(dir, {\n      ledgerText: ledgerText([\n        srcRow(\"dsp-A\", { goal: \"A goal\" }),\n        srcRow(\"dsp-B\", {\n          dispatched_at: \"2026-12-21T10:35:00Z\",\n          completed_at: \"2026-12-21T10:40:00Z\","
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "        srcRow(\"dsp-A\", { goal: \"A goal\" }),\n        srcRow(\"dsp-B\", {\n          dispatched_at: \"2026-12-21T10:35:00Z\",\n          completed_at: \"2026-12-21T10:40:00Z\",\n          goal: \"消费 A/manifest.md；回指 A/D1\",\n        }),",
+      "replace": "        {\n          recorded_at: \"2026-12-21T10:30:00Z\",\n          outcome: \"succeeded\",\n          backend_session_id: \"ses_a\",\n          goal_key: { repo: \"demo\", intent: \"task-a\" },\n        },\n        {\n          recorded_at: \"2026-12-21T10:35:00Z\",\n          event: \"dispatched\",\n          backend_session_id: \"ses_b\",\n          goal: \"消费 ../A/manifest.md；回指 A/D1\",\n          goal_key: { repo: \"demo\", intent: \"task-b\" },\n        },"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "    expect(codesOf(r.violations)).toEqual([])\n    expect(r.violations.some((v) => v.code === \"handoff_shape_self_reported\")).toBe(false)\n    expect(r.violations.some((v) => v.code === \"ledger_order_unavailable\")).toBe(false)",
+      "replace": "    expect(codesOf(r.violations)).not.toContain(\"ledger_order_violation\")\n    expect(codesOf(r.violations)).not.toContain(\"order_violation\")"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "          inputs: [{ nodeId: \"A\", manifestPath: \"A/manifest.md\" }],\n          carried: [{ nodeId: \"A\", decisionId: \"D1\" }],\n        },\n      },\n    })\n    const r = checkTrial(dir, {\n      ledgerText: ledgerText([\n        srcRow(\"dsp-A\", { goal: \"A goal\" }),\n        srcRow(\"dsp-B\", {\n          dispatched_at: \"2026-12-21T10:10:00Z\",",
+      "replace": "          inputs: [{ nodeId: \"A\", manifestPath: \"../A/manifest.md\" }],\n          carried: [{ nodeId: \"A\", decisionId: \"D1\" }],\n        },\n      },\n    })\n    const r = checkTrial(dir, {\n      ledgerText: ledgerText([\n        srcRow(\"dsp-A\", { goal: \"A goal\" }),\n        srcRow(\"dsp-B\", {\n          dispatched_at: \"2026-12-21T10:10:00Z\","
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "        srcRow(\"dsp-A\", { goal: \"A goal\" }),\n        srcRow(\"dsp-B\", {\n          dispatched_at: \"2026-12-21T10:10:00Z\",\n          goal: \"消费 A/manifest.md\",\n        }),",
+      "replace": "        {\n          recorded_at: \"2026-12-21T10:30:00Z\",\n          outcome: \"succeeded\",\n          backend_session_id: \"ses_a\",\n          goal_key: { repo: \"demo\", intent: \"task-a\" },\n        },\n        {\n          recorded_at: \"2026-12-21T10:10:00Z\",\n          event: \"dispatched\",\n          backend_session_id: \"ses_b\",\n          goal: \"消费 ../A/manifest.md\",\n          goal_key: { repo: \"demo\", intent: \"task-b\" },\n        },"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "          inputs: [{ nodeId: \"A\", manifestPath: \"A/manifest.md\" }],\n          carried: [{ nodeId: \"A\", decisionId: \"D1\" }],\n        },\n        // 自述副本干净，但 ledger 记录的派发内容带上游正文",
+      "replace": "          inputs: [{ nodeId: \"A\", manifestPath: \"../A/manifest.md\" }],\n        },\n        // 自述副本干净，但 ledger 记录的派发内容带上游正文"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "        // 自述副本干净，但 ledger 记录的派发内容带上游正文\n        brief: \"干净副本：消费 A/manifest.md\\n需要回指上游的全部决策 ID。\\n\",",
+      "replace": "        // 自述副本干净，但 ledger 记录的派发内容带上游正文 ⇒ 以 ledger 为准\n        brief: \"干净副本：消费 ../A/manifest.md\\n\","
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "        srcRow(\"dsp-A\", { goal: \"A goal\" }),\n        srcRow(\"dsp-B\", {\n          goal: \"上游全文：行数按换行符切分，末尾空行计 1 行；A/manifest.md\",\n        }),",
+      "replace": "        {\n          recorded_at: \"2026-12-21T10:35:00Z\",\n          event: \"dispatched\",\n          backend_session_id: \"ses_b\",\n          goal: \"上游全文：行数按换行符切分，末尾空行计 1 行\\n\",\n          goal_key: { repo: \"demo\", intent: \"task-b\" },\n        },"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "  test(\"完整简报搬运（ledger goal 干净时仍受检）⇒ handoff_content_copied\", () => {\n    const dir = makeTrial({\n      A: {\n        result: {\n          nodeId: \"A\",\n          completedAt: \"2026-12-21T10:30:00Z\",\n          decisions: [{ id: \"D1\", text: \"行数按换行符切分，末尾空行计 1 行\" }],\n        },\n      },\n      B: {\n        result: {\n          nodeId: \"B\",\n          startedAt: \"2026-12-21T10:40:00Z\",\n          inputs: [{ nodeId: \"A\", manifestPath: \"A/manifest.md\" }],\n          carried: [{ nodeId: \"A\", decisionId: \"D1\" }],\n        },\n        brief: \"消费 A/manifest.md\\n任务全文：行数按换行符切分，末尾空行计 1 行\\n\",\n      },\n    })\n    const r = checkTrial(dir, {\n      ledgerText: ledgerText([\n        srcRow(\"dsp-A\", { goal: \"A goal\" }),\n        srcRow(\"dsp-B\", { goal: \"消费 A/manifest.md；回指 A 的全部决策 ID\" }),\n      ]),\n    })\n    const v = r.violations.find((x) => x.code === \"handoff_content_copied\")\n    expect(v).toBeDefined()\n    expect(v!.detail).toContain(\"self-report\")\n  })\n\n  test(\"goal 只含指针、不字面枚举决策 ID ⇒ 不阻断（trial B 形态）\", () => {\n    const dir = makeTrial({\n      A: {\n        result: {\n          nodeId: \"A\",\n          completedAt: \"2026-12-21T10:30:00Z\",\n          decisions: [{ id: \"D1\", text: \"x\" }],\n        },\n      },\n      B: {\n        result: {\n          nodeId: \"B\",\n          startedAt: \"2026-12-21T10:40:00Z\",\n          inputs: [{ nodeId: \"A\", manifestPath: \"A/manifest.md\" }],\n          carried: [{ nodeId: \"A\", decisionId: \"D1\" }],\n        },\n      },\n    })\n    const r = checkTrial(dir, {\n      ledgerText: ledgerText([\n        srcRow(\"dsp-A\", { goal: \"A goal\" }),\n        srcRow(\"dsp-B\", {\n          dispatched_at: \"2026-12-21T10:35:00Z\",\n          goal: \"消费 A/manifest.md（v1）；回指 A 的全部决策 ID\",\n        }),\n      ]),\n    })\n    expect(codesOf(r.violations)).toEqual([])\n  })\n",
+      "replace": ""
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "\n  test(\"无 ledger ⇒ 交接形态由自述副本判定（标 info）\", () => {",
+      "replace": "  test(\"无 ledger ⇒ 交接形态由自述副本判定（标 info）\", () => {"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "          inputs: [{ nodeId: \"A\", manifestPath: \"A/manifest.md\" }],\n        },\n      },\n    })\n    const r = checkTrial(dir)",
+      "replace": "          inputs: [{ nodeId: \"A\", manifestPath: \"../A/manifest.md\" }],\n        },\n      },\n    })\n    const r = checkTrial(dir)"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "\n  test(\"ledger 缺 dispatch_id ⇒ ledger_association_missing；重复 ⇒ ambiguous\", () => {\n    const dir = makeTrial({\n      A: { result: { nodeId: \"A\", completedAt: \"2026-12-21T10:30:00Z\" } },\n    })\n    const missing = checkTrial(dir, {\n      ledgerText: ledgerText([{ recorded_at: \"2026-12-21T10:30:00Z\", outcome: \"succeeded\", backend_session_id: \"ses_x\" }]),\n    })\n    expect(codesOf(missing.violations)).toContain(\"ledger_association_missing\")\n    const duplicate = checkTrial(dir, {\n      ledgerText: ledgerText([srcRow(\"dsp-A\"), srcRow(\"dsp-A\")]),\n    })\n    expect(codesOf(duplicate.violations)).toContain(\"ledger_association_ambiguous\")\n  })\n\n  test(\"上游未 settled / outcome 非 succeeded ⇒ upstream_not_consumable\", () => {\n    const dir = makeTrial({\n      A: { result: { nodeId: \"A\", completedAt: \"2026-12-21T10:30:00Z\" } },\n      B: {\n        result: {\n          nodeId: \"B\",\n          startedAt: \"2026-12-21T10:40:00Z\",\n          inputs: [{ nodeId: \"A\", manifestPath: \"A/manifest.md\" }],\n        },\n      },\n    })\n    const r = checkTrial(dir, {\n      ledgerText: ledgerText([\n        srcRow(\"dsp-A\", { outcome: \"unverified\", completed_at: \"2026-12-21T10:30:00Z\" }),\n        srcRow(\"dsp-B\", { dispatched_at: \"2026-12-21T11:00:00Z\", goal: \"消费 A/manifest.md\" }),\n      ]),\n    })\n    expect(codesOf(r.violations)).toContain(\"upstream_not_consumable\")\n  })\n\n  test(\"有 ledger 也必须有完整 brief-received.md（ledger 不替代它）\", () => {\n    const dir = makeTrial({\n      A: { result: { nodeId: \"A\", completedAt: \"2026-12-21T10:30:00Z\" } },\n      B: {\n        result: {\n          nodeId: \"B\",\n          startedAt: \"2026-12-21T10:40:00Z\",\n          inputs: [{ nodeId: \"A\", manifestPath: \"A/manifest.md\" }],\n        },\n        brief: null,\n      },\n    })\n    const r = checkTrial(dir, {\n      ledgerText: ledgerText([\n        srcRow(\"dsp-A\", { goal: \"A goal\" }),\n        srcRow(\"dsp-B\", { goal: \"消费 A/manifest.md；回指全部决策 ID\" }),\n      ]),\n    })\n    expect(codesOf(r.violations)).toContain(\"brief_missing\")\n  })",
+      "replace": ""
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "\n})\n\ndescribe(\"闭环判据（ADR D1）\", () => {",
+      "replace": "})\n\ndescribe(\"闭环判据（ADR D1）\", () => {"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "describe(\"闭环判据（ADR D1）\", () => {\n  test(\"run_id 缺失/漂移 ⇒ run_id_missing_or_mismatch\", () => {\n    const dir = makeTrial({\n      A: { result: { nodeId: \"A\", completedAt: \"2026-12-21T10:30:00Z\" } },\n      B: { result: { nodeId: \"B\", runId: \"trial-002\", startedAt: \"2026-12-21T10:40:00Z\" } },\n    })\n    expect(codesOf(checkTrial(dir).violations)).toContain(\"run_id_missing_or_mismatch\")\n  })",
+      "replace": ""
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "\n\n  test(\"§2 为空（非 - (none)）⇒ input_ref_malformed\", () => {\n    const dir = makeTrial({ B: { result: { nodeId: \"B\", emptyInput: true } } })\n    expect(codesOf(checkTrial(dir).violations)).toContain(\"input_ref_malformed\")\n  })\n\n  test(\"简报指针集合与 input_refs 不一致 ⇒ input_ref_pointer_mismatch\", () => {\n    const dir = makeTrial({\n      A: { result: { nodeId: \"A\", completedAt: \"2026-12-21T10:30:00Z\" } },\n      B: {\n        result: {\n          nodeId: \"B\",\n          startedAt: \"2026-12-21T10:40:00Z\",\n          inputs: [{ nodeId: \"A\", manifestPath: \"A/manifest.md\" }],\n        },\n        brief: \"消费 A/manifest.md 与 EXTRA/manifest.md\\n\",\n      },\n    })\n    expect(codesOf(checkTrial(dir).violations)).toContain(\"input_ref_pointer_mismatch\")\n  })\n\n  test(\"manifestPath 未解析到上游 manifest ⇒ input_ref_path_mismatch\", () => {\n    const dir = makeTrial({\n      A: { result: { nodeId: \"A\", completedAt: \"2026-12-21T10:30:00Z\" } },\n      B: {\n        result: {\n          nodeId: \"B\",\n          startedAt: \"2026-12-21T10:40:00Z\",\n          inputs: [{ nodeId: \"A\", manifestPath: \"WRONG/manifest.md\" }],\n        },\n      },\n    })\n    expect(codesOf(checkTrial(dir).violations)).toContain(\"input_ref_path_mismatch\")\n  })\n\n  test(\"input_refs.version 与上游 manifest.version 不一致 ⇒ input_ref_version_mismatch\", () => {\n    const dir = makeTrial({\n      A: { result: { nodeId: \"A\", completedAt: \"2026-12-21T10:30:00Z\" } },\n      B: {\n        result: {\n          nodeId: \"B\",\n          startedAt: \"2026-12-21T10:40:00Z\",\n          inputs: [{ nodeId: \"A\", manifestPath: \"A/manifest.md\", version: \"v2\" }],\n        },\n      },\n    })\n    expect(codesOf(checkTrial(dir).violations)).toContain(\"input_ref_version_mismatch\")\n  })\n\n  test(\"依赖图成环 ⇒ dep_cycle\", () => {\n    const dir = makeTrial({\n      A: {\n        result: {\n          nodeId: \"A\",\n          inputs: [{ nodeId: \"B\", manifestPath: \"B/manifest.md\" }],\n        },\n      },\n      B: {\n        result: {\n          nodeId: \"B\",\n          inputs: [{ nodeId: \"A\", manifestPath: \"A/manifest.md\" }],\n        },\n      },\n    })\n    expect(codesOf(checkTrial(dir).violations)).toContain(\"dep_cycle\")\n  })\n\n  test(\"manifest.decision_ids 与 RESULT §5 不一致 ⇒ manifest_decision_ids_mismatch\", () => {\n    const dir = makeTrial({\n      A: {\n        result: { nodeId: \"A\", decisions: [{ id: \"D1\", text: \"x\" }] },\n        manifest: [\"# MANIFEST\", \"- node_id: A\", \"- run_id: trial-001\", \"- version: v1\", \"- decision_ids: D9\", \"\"].join(\n          \"\\n\",\n        ),\n      },\n    })\n    expect(codesOf(checkTrial(dir).violations)).toContain(\"manifest_decision_ids_mismatch\")\n  })\n})\n",
+      "replace": ""
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "    expect(r.violations.some((v) => v.code === \"handoff_shape_self_reported\" && v.severity === \"info\")).toBe(true)\n  })\n})\n\n",
+      "replace": "    expect(r.violations.some((v) => v.code === \"handoff_shape_self_reported\" && v.severity === \"info\")).toBe(true)\n  })\n})\n"
+    }
+  ],
+  "verify": {
+    "commands": [
+      [
+        "bun",
+        "test",
+        "tests/"
+      ]
+    ]
+  }
+}

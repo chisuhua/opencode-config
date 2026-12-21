@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process"
+import { randomUUID } from "node:crypto"
 import {
   attributeChanges,
   gitHeadSha,
@@ -1623,12 +1624,13 @@ export function validateBrief(input: any): {
 export function buildBrief(
   brief: ReturnType<typeof validateBrief>,
   projectRoot: string,
-  opts?: { vcs?: boolean; base?: { raw: string; sha: string } },
+  opts?: { vcs?: boolean; base?: { raw: string; sha: string }; dispatchId?: string },
 ): string {
   const lines: string[] = []
   lines.push("## 委托简报（来自委托方会话）")
   lines.push("")
   lines.push(`- 目标（goal）: ${brief.goal}`)
+  if (opts?.dispatchId) lines.push(`- 执行标识（dispatch_id）: ${opts.dispatchId}`)
   lines.push(`- 工程根: ${projectRoot}`)
   if (brief.plan_ref) lines.push(`- 计划引用（plan_ref）: ${brief.plan_ref}`)
   // 基线行（design D2/B）：印 **<raw> → <sha>**。
@@ -2622,8 +2624,10 @@ export function delegateToolDefinition(ctx: any): any {
           // 只判 `isRunning` 会漏 stale-busy（`busy` 陈旧 < idle）。
           // （`time.updated > time.idle` 也不行：首次运行中的 session 从未 idle 过 ⇒ idle 为 0 会漏判。）
           const busy = stillRunning(before, beforeMessages)
+          const dispatchId = `dsp_${randomUUID().replace(/-/g, "").slice(0, 16)}`
+          const dispatchedAt = new Date().toISOString()
           const ledgerBase = {
-            recorded_at: new Date().toISOString(),
+            recorded_at: dispatchedAt,
             kind,
             front_session_id: frontSessionID ?? null,
             owner_agent: ownerAgent,
@@ -2631,11 +2635,15 @@ export function delegateToolDefinition(ctx: any): any {
             agent: effectiveAgent,
             goal: brief.goal,
             scope: brief.scope,
+            ...(brief.goal_key ? { goal_key: brief.goal_key } : {}),
+            dispatch_id: dispatchId,
+            dispatched_at: dispatchedAt,
           }
           if (busy) {
             appendLedger(stateRoot, {
               ...ledgerBase,
               outcome: "busy",
+              settled: false,
               blocked_reason: null,
               out_of_scope_files: [],
               changed_files: [],
@@ -2658,7 +2666,7 @@ export function delegateToolDefinition(ctx: any): any {
           const promptText = buildBrief(
             { ...brief, role_class: effectiveRoleClass },
             workRoot,
-            { vcs, base: baseline.raw && baseline.sha ? { raw: baseline.raw, sha: baseline.sha } : undefined },
+            { vcs, base: baseline.raw && baseline.sha ? { raw: baseline.raw, sha: baseline.sha } : undefined, dispatchId },
           )
           await ctx.session.prompt({ sessionID, text: promptText })
 
@@ -2738,9 +2746,14 @@ export function delegateToolDefinition(ctx: any): any {
           // 机读化：宿主报成功但无交付证据 → `unverified`（宿主原值保留在 host_outcome）。
           if (noWorkEvidence) outcome = "unverified"
 
+          // settled = 该次 wait 已落定（与 outcome 正交）：超时 / 异常 / 结果未知 ⇒ false
+          const settled = !waitTimedOut && waitError === undefined && outcome != null && outcome !== "unknown"
+
           registerSession(stateRoot, sessionID, frontSessionID, effectiveAgent, kind, {
             ...ledgerBase,
             outcome,
+            settled,
+            ...(settled ? { completed_at: new Date().toISOString() } : {}),
             host_outcome: hostOutcome,
             blocked_reason,
             out_of_scope_files: outOfScope,
