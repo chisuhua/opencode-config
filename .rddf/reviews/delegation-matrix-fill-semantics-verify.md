@@ -2,7 +2,7 @@
 
 > 验收者：verifier（主会话）｜日期：2026-12-16｜轮次：**1 / 3**
 > 判据来源（按 `prompts/build.md` §verifier 产出契约 的优先级）：
-> ① 用户本次未额外给验收条件 ⇒ ② `openspec/changes/delegation-matrix-fill-semantics/proposal.md` 的 `## 验收标准` 段（AC1–AC6，**唯一真源**）
+> ① 用户本次未额外给验收条件 ⇒ ② `openspec/changes/archive/2026-12-21-delegation-matrix-fill-semantics/proposal.md` 的 `## 验收标准` 段（AC1–AC6，**唯一真源**）
 > ③ 变更自身声明（commit `4e2968f`）④ 无 ADR Verification（本 change 不改 ADR）。
 > 判定结论：**pass**（第 1 轮）
 

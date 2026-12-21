@@ -1,6 +1,6 @@
 # delegation-matrix-fill-semantics — 治理面审查记录（oracle → critic）
 
-> **对象**：`openspec/changes/delegation-matrix-fill-semantics/`（`docs/MULTI-AGENT-DESIGN.md` §3.1 双轴矩阵 + 自声明 + ASCII 图；`tests/config-guards.test.ts` 新守卫；proposal / improvement）
+> **对象**：`openspec/changes/archive/2026-12-21-delegation-matrix-fill-semantics/`（`docs/MULTI-AGENT-DESIGN.md` §3.1 双轴矩阵 + 自声明 + ASCII 图；`tests/config-guards.test.ts` 新守卫；proposal / improvement）
 > **档位**：oracle `审查域: 治理面`（词表 = `治理面判定:`）→ critic `review_profile: plan, build`
 > **预算**：oracle 1 轮（BLOCK）+ 1 次复审（只验闭合）；critic 1 轮（APPROVE_WITH_CONDITIONS，0 BLOCKER ⇒ 无需复审）
 > **结论**：oracle 首轮 `BLOCK`（F1–F4）→ 修订 → 复审 `PASS-WITH-NOTES`（F1–F4 全闭）→ critic `APPROVE_WITH_CONDITIONS`（`mergeable: yes` · `scope_exceeded: true` · 0 BLOCKER）

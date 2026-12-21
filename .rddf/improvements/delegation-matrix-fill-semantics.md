@@ -1,5 +1,5 @@
 ---
-状态: 已立项
+状态: "✅ **已完成并归档**（2026-12-21 归档）"
 优先级: P2
 ---
 # improvement: delegation-matrix-fill-semantics
@@ -8,7 +8,7 @@
 > 来源：治理面 P1 审查（`oracle` focus-1 + `critic` SF-2 / 清单外发现，均标 `scope_exceeded`）——
 > 记录见 `rdd-workflow` 仓 `.rddf/reviews/governance-p1-docs-2026-11-23.md` §三 SF-2 / §六-4
 > 与 `.rddf/reviews/docs-alignment-debt-audit-2026-11-23.md` §3.6。
-> 关联 change：`openspec/changes/delegation-matrix-fill-semantics/`（2026-12-16 立项）。
+> 关联 change：**已归档**（2026-12-21） —— `openspec/changes/archive/2026-12-21-delegation-matrix-fill-semantics/`（2026-12-16 立项；oracle → critic 双审通过，见 `.rddf/reviews/delegation-matrix-fill-semantics-review.md`；验收报告 `.rddf/reviews/delegation-matrix-fill-semantics-verify.md`）。
 > planner 审查：**metis 1 轮**（2026-11-23，与其余 3 份同批）。已按其建议修订：
 > 机检**落点写死 `tests/config-guards.test.ts`**（落 `scripts/` 会逃出 `bun test` 闭环）·
 > **位置解析也闭集化**（表头闭集字面 + 每行标签 ∈ 闭集 + 格值正则），不只闭集格值 ·
