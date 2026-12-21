@@ -10,6 +10,16 @@
 
 ---
 
+> **v2.117 模型配置同步（build → MiniMax-M3.1-Flash、oracle → k3.1-pro）+ 已核验清单刷新（2026-12-21）**：
+> **起因**：工作区侧的配置改动（`opencode.jsonc` 是指向 `opencode.jsonc.opencode-go` 的**符号链接** ⇒ 该文件即配置真源）把顶层 `model` 与 `agent.build.model` 从 `alibaba-token-plan-cn/qwen3.8-flash` 切到 **`minimax-cn/MiniMax-M3.1-Flash`**、`agent.oracle.model` 从 `kimi-code/kimi-for-coding` 切到 **`kimi-code/k3.1-pro`**。⇒ 仓内「当前引用集」变了，而 `tests/fixtures/model-catalog.verified.json`（已核验清单）是**引用集的派生副本** ⇒ `bun test tests/` 自当日起红 **5 例**（`tests/model-catalog.test.ts` §3/§3b + `tests/config-guards.test.ts` 的「agent 模型清单：配置（真源）与两份文档一致」）。
+> **诊断**：① `bun scripts/model-catalog-check.ts --mode verified` 报 `未被核验 1 条：agent.oracle：kimi-code/k3.1-pro` + `引用集已变（当前摘要 5fd48b05 ≠ 清单摘要 86e24db9）`；② `--mode live` 实查 **111 条引用全部在 live catalog 里、0 死 id**（⇒ 属清单过期，不是 id 下架）；③ 移走本批新增文件复跑，**同样 5 例红**（⇒ 基线既有，与新增改动无关）。
+> **改动**：① `bun scripts/model-catalog-check.ts --refresh` 重生成已核验清单（16 条：移除 `alibaba-token-plan-cn/qwen3.8-flash`、加入 `kimi-code/k3.1-pro`；`refs_digest` `86e24db9 → 5fd48b05`；`live_catalog_count` `370 → 372`；`captured_at` → 2026-12-21）；② `docs/MULTI-AGENT-DESIGN.md` §2.1 与 `docs/SUBAGENT-ORCHESTRATION.md` §1 的 **`build` / `oracle` 模型格**同步为配置真源值；③ `docs/model-fallback-usage.md` §2 的**两处链头示例**同步为 `minimax-cn/MiniMax-M3.1-Flash` —— 第一处（「默认模型（链头）改哪」的 jsonc 示例行）按该文档 :46 自述的「示例是当前配置的实际值」对齐；第二处（「后备模型（候选）改哪」的链头行）按**「链头 = build 默认模型」的不变量**对齐（该块 :71 标的是候选链**示例**，其候选池本身**不是**当前态投影 ⇒ 见「不改的面」①）；**带日期的历史现场教训记录不动**。
+> **取舍**：**只改 Model 列**，不动 Context / Temperature / 角色描述 / 措辞 —— Context 列经 **models.dev 实查**确认未变（`kimi-code/k3.1-pro` = 1,048,576、`minimax-cn/MiniMax-M3.1-Flash` = 1,000,000）；已核验清单**只由 `--refresh` 生成、手改即漂移**（引用集一变就必须 refresh；**文档编辑不进引用集 ⇒ 本批不二次 `--refresh`**）；**不回退**配置改动（用户裁决「选 A：认可这次配置改动」⇒ 连同派生面一并落地）。
+> **不改的面**：① `model-fallback.json` 的候选**不是主模型投影** —— oracle 链保留 `kimi-code/kimi-for-coding` 是合法后备；build 链里的 MiniMax 候选与链头重复由组链逻辑去重；② `lib/model-fallback-core.ts` 的内置后备链不随 agent 主模型替换；③ `plan-models.json` 属 plan 侧另一条判据；④ 旧 ADR / 旧 CHANGELOG 条目 / `.rddf/reviews/**` / 带日期的探针记录**一律不回改**。
+> **验证**：`bun test tests/` **全量绿** = **1994 pass / 1 skip / 0 fail**（1995 用例 / 62 文件）；目标两文件 `tests/config-guards.test.ts` + `tests/model-catalog.test.ts` = **227 pass / 0 fail**；`bash scripts/check-upstream-anchors.sh` = **31/31 OK**。
+> **已知缺口（认账）**：两张 agent×模型表受守卫钉住（口径 = **每篇首表全量**、同篇后续同形表允许子集），但**其余文档里的「当前值示例」不受该表守卫覆盖** ⇒ 换模型时须人工同步（如本批的 `docs/model-fallback-usage.md` 两处即由此发现）；**不在本批新增第二套守卫定义**（口径见 `docs/MULTI-AGENT-DESIGN.md` §2.1 后的说明）。
+> **审稿**：oracle 1 轮（治理面，`治理面判定: BLOCK` —— 3 条 MUST：① 补 `docs/model-fallback-usage.md` 两处当前态投影；② 补全量验证后再宣称收口；③ CHANGELOG 收过程噪声并补齐实际审稿事实；**已全部当轮处置**：① 已修两处并补登本条目；② 已跑全量 + 目标两文件（见「验证」行）；③ 已删「同批另附」批次日志并把本行改为实际轮次与结论）→ critic 1 轮（**`APPROVE_WITH_CONDITIONS` / 0 BLOCKER / `mergeable: yes` / `scope_exceeded: false`**；SHOULD_FIX 1 条 = 本行是**先行断言**（把未发生的轮次写成既成）⇒ **已回填本行的实际结论**；NIT 1 条 = 「改动」行对两处 usage doc 同步的**归因措辞混用** ⇒ **已按「第一处按 :46 自述、第二处按链头不变量」改写**）。
+
 > **v2.116 手动接力命令 `/handoff-save` → `/handoff-resume`（2026-12-20）**：
 > **起因**：用户提出「按免费模型 handoff 的做法，给两个手动命令 —— 一个把当前会话存成离线 handoff（执行时不必切免费模型，因为当前模型还能干活），另一个在新开的会话里接着 handoff 的会话」。
 > **口径**：落点是 `ADR-model-fallback-handoff-tier` 选项表 **J**（「交接只由用户手动 `/handoff` 触发」——当时判「不单独采用，保留为兜底入口」）的落地；**语义产出与自动收尾解绑**：材料由仍可用的付费模型产出，而非交给最弱的 free 档。

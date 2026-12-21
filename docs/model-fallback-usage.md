@@ -38,7 +38,7 @@ build agent ──请求模型 X──▶ X 挂了（401 / 403 / 5xx / 429 …�
 ```jsonc
 {
   "agent": {
-    "build": { "model": "alibaba-token-plan-cn/qwen3.8-flash" }   // ← build 的默认模型 = 降级链的链头（v2.97 起）
+    "build": { "model": "minimax-cn/MiniMax-M3.1-Flash" }   // ← build 的默认模型 = 降级链的链头（v2.97 起）
   }
 }
 ```
@@ -71,7 +71,7 @@ build agent ──请求模型 X──▶ X 挂了（401 / 403 / 5xx / 429 …�
 顺序即优先级，**从链首往后**逐个试。上例里 build 的链是（**示例值**；你当前的实际链以 `model-fallback.json` 为准）：
 
 ```
-alibaba-token-plan-cn/qwen3.8-flash（链头 = build 的默认模型）
+minimax-cn/MiniMax-M3.1-Flash（链头 = build 的默认模型）
   → opencode/deepseek-v4.1-flash-free   ← free 段（免费档；硬不可用时**先落这里**）
   → opencode/mimo-v2.6-flash-free       ← free 段
   → opencode/deepseek-v4.1-flash
