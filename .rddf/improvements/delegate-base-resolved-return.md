@@ -1,9 +1,14 @@
 ---
-状态: 待审查
+状态: 已实施（2026-11-16 由「丙」形态覆盖，落地 b27eda9）
 优先级: P2
 ---
 # delegate-base-resolved-return — 把「实际用的基线 sha」放进返回值契约
 
+> ⚠ **本文已关闭（2026-12-16 复核）**：用户 2026-11-16 拍板**选丙**（基线身份由派发方持有，`base` 接受 40 位 sha ⇒ 零契约变更），
+> 已落地 `b27eda9`（`prompts/plan.md` / `prompts/front.md` 的「基线身份由派发方持有」段 + 两个工具的 `base` description）。
+> ⇒ 下方 §A–§E 与 Acceptance 是**「甲」形态原案**（加 `base_resolved` 返回字段），**未采用、不作实施依据**；最终决策记录见 §F。
+> 状态由「待审查」更正为「已实施」。
+>
 > 5 段草稿（Why / What Changes / Acceptance / Capabilities / Impact）。
 > ⚠ **本文件由 builder 代 planner 起草**（用户直接指定）⇒ **待 planner 审查**（metis 1 轮）后方可立项。
 > 来源：`delegate-base-channel` 的审稿残留 ⑪（`.rddf/reviews/session-handoff-20261114.md`）
@@ -160,7 +165,7 @@
 > - [x] 丙形态写进 `prompts/plan.md` / `prompts/front.md` / 两个工具的 `base` description（v2.33）
 > - [x] **不**加 `base_resolved` 返回字段（甲）—— 结论已定，本项**关闭**
 > - [x] **不**落盘 `pair.json`（乙）—— 结论已定，本项**关闭**
-> - [ ] 归入 `docs/CHANGELOG.md` 的 v2.33 段（已在）并**关闭本 improvement**（登记为「已由丙形态覆盖」）
+> - [x] 归入 `docs/CHANGELOG.md` 的 v2.33 段（已在）并**关闭本 improvement**（登记为「已由丙形态覆盖」）—— 2026-12-16 复核关闭（状态 → 已实施）
 
 <details>
 <summary>备选形状（保留作决策记录 —— 结论：均不采用）</summary>

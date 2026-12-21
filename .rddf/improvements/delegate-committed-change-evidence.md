@@ -1,5 +1,5 @@
 ---
-状态: "已闭合（2026-12-13：机制已落地；AC1 **已验**（2026-12-11 真实链路 9/9）；AC7②③ / AC12 / AC13 / AC17–21 仍开放 ⇒ 留在池内可见）"
+状态: "已闭合（2026-12-16 复核：机制已落地；AC1 已验（2026-12-11 真实链路 9/9）；AC12 / AC13 / AC20 已验（2026-12-13）；仍开放：AC4（部分）/ AC7②③（部分）/ AC17（部分）/ AC18 / AC19 / AC21 ⇒ 留在池内可见）"
 优先级: P1
 ---
 
@@ -9,6 +9,10 @@
 > **不取** `已实施`（terminal ⇒ 移出池 ⇒ AC1 未验从此无人追）。依据：机制确实已落地（8 个 commit、registry 条目
 > `active`、回滚清单演练 PASS、CHANGELOG v2.108），但 **AC1（真实会话端到端）未验** ⇒ 用 partial 表达「大部分闭合、
 > 残项仍需人盯」是**唯一不遮蔽残项**的写法（仓内已有同形教训：终态标记会连带遮蔽它自己的残留）。
+> **2026-12-16 复核**：AC1 已于 2026-12-11 验毕（9/9），AC12 / AC13 / AC20 已于 2026-12-13 验毕（对应测试
+> `tests/delegate-commit-gate-ledger.test.ts` / `tests/delegate-commit-attribution.test.ts` 全绿）；本件仍保持
+> `已闭合（partial）` 只因**其余 AC 仍开放**（AC4 部分 / AC7②③ / AC17–19 / AC21），不再是「AC1 未验」。
+> 顶行状态已同步为实际开放集（原行漏记 AC4 且把已验的 AC12 / AC13 / AC20 误列为开放）。
 > ⚠ **反向也不行**：写 `待实施` / `未立项` 会与落地事实、registry `active`、演练 PASS 全部矛盾，且 `待实施` 落 unknown 兜底。
 >
 > **决策依据**：`docs/adr/ADR-delegate-committed-change-evidence.md`（**Status: Accepted**，2026-12-11）。
@@ -19,8 +23,8 @@
 > 1. **本条不建 `openspec/changes/`**：机制已实施 ⇒ 无需 proposal/design/tasks 三件套；本条只承载 AC 状态与残项。
 > 2. **禁止按 rdd-builder P0 重新实施**：把本条当「待实施的 5 段草稿」喂进 P0 会**重复实现**已落地的机制
 >    （今日 `.rddf/state/.planner-handoff.json` 不存在 ⇒ P0 前置不满足、不会误启；但**不得**为此创建 handoff）。
-> 3. **残项承接载体**：~~AC1（真实链路复跑）~~ **已于 2026-12-11 验毕（9/9）**；余下残项（AC7②③ / AC12 / AC13 /
->    AC17–21）与 e2e 13 条失败**各自外置**（见文末「已知未闭合」），不留在本条里当「隐式待办」。
+> 3. **残项承接载体**：~~AC1（真实链路复跑）~~ **已于 2026-12-11 验毕（9/9）**；~~AC12 / AC13 / AC20~~ **已于 2026-12-13 验毕**；
+>    余下残项（AC4 / AC7②③ / AC17–19 / AC21）与 e2e 13 条失败**各自外置**（见文末「已知未闭合」），不留在本条里当「隐式待办」。
 
 ## metis 审查结论（planner 固定审查者 · 1 轮 · 2026-12-11）
 
@@ -179,7 +183,7 @@ change 验收时勾（ADR 的 Verification 章是**前瞻判据**、不在本件
 
 | # | 未闭合项 | 承接载体 |
 |---|---|---|
-| 1 | **AC1 真实链路未验**（「delegate 摘要里出现已提交产物」） | ✅ **已闭合（2026-12-11 真实链路复验 9/9 PASS）** ⇒ 证据 `.rddf/reviews/delegate-committed-change-evidence-ac1-verify.md` §4（复跑规程见 AC1 行）。⚠ 本件仍保持 `已闭合（partial）` ⇒ **因为其余 AC 仍开放**（AC7②③ / AC12 / AC13 / AC17–21），不是因 AC1 |
+| 1 | **AC1 真实链路未验**（「delegate 摘要里出现已提交产物」） | ✅ **已闭合（2026-12-11 真实链路复验 9/9 PASS）** ⇒ 证据 `.rddf/reviews/delegate-committed-change-evidence-ac1-verify.md` §4（复跑规程见 AC1 行）。⚠ 本件仍保持 `已闭合（partial）` ⇒ **因为其余 AC 仍开放**（AC4 部分 / AC7②③ / AC17–19 / AC21），不是因 AC1 |
 | 2 | **e2e 仓 13 条运行时失败**（逐用例归因：过期断言 / fixture 只清 pair-role 不清 ledger / 解析器只匹配 `sessionID=` / `cs_prompt` 未传 verifier 必需的 `base` / CS-7 转述纪律） | **另开对齐批**（`rdd-workflow-e2e` 仓）；已登记于 CHANGELOG v2.109 与 ADR 审稿报告「收口记录」 |
 | 3 | **ADR 元数据回填** —— **✅ 已闭合（2026-12-11，`6c51356`）**：`docs/adr/ADR-delegate-committed-change-evidence.md` 的「关联 change」行已删去「该 improvement 草稿目前不存在」的假陈述（改为「**improvement 草稿已落盘**（`0b0f56a`，只新增该文件、不含机制代码）」），「AC 映射」行已改为「本篇 Verification 共 **16 条** → 本件 AC1–16」，并**显式登记 V7 的映射缺口**（AC7 原缺「普通 worktree 内提交与删除文件同样可见」⇒ 本批已把 AC7 扩成三个子形态）。⚠ **遗留（历史判定原文不改写）**：回填过程中 oracle 判 REJECT 3 条（commit 归类 / V7 映射缺口 / 「经 metis 审查」缺载体），已逐条修正；**「经 metis 审查」现由本文件 `## metis 审查结论` 节承接**（ADR 侧已删该断言，不再无凭据断言）。见审稿报告第六轮 |
 | 4 | **AC18 / AC19 / AC21 的消费面落点**（U 的处置动作、H2 残余可见性、观测目录生命周期） | 消费面文档改动 ⇒ 须走 oracle→critic（治理面）；登记于此，不静默留 |

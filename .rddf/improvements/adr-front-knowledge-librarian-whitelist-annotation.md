@@ -55,5 +55,5 @@
 | `docs/adr/ADR-front-knowledge-capability.md` | 元数据增补记录 1 行 + D2/D3 各 1 句措辞 |
 | `docs/CHANGELOG.md` | 1 条条目 |
 | 行为 | **无运行时变化**（纯文档） |
-| 审查 | ADR 行 ⇒ 按 `prompts/build.md` §审查配对 的 **ADR 行**规则（描述性措辞修订 ⇒ **只 oracle**）；若同时改守卫断言 ⇒ 升级为 **oracle → critic** |
+| 审查 | 按 `prompts/build.md` §审查配对/判例：本项**新增元数据表行（增补记录 4）+ 改 D2/D3 两处措辞** ⇒ **不满足**「只改同一条 bullet、不改表格行」的描述性措辞豁免 ⇒ **oracle → critic**（若同时改守卫断言同样 oracle → critic）；不得按「只 oracle」走（2026-12-16 复核更正） |
 | 归属 | **architect**（`docs/adr/**` 不属治理面，实施者不代改） |
