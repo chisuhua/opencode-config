@@ -258,10 +258,14 @@ describe("checkTrial", () => {
     expect(codesOf(r.violations)).toContain("carry_unknown_decision")
   })
 
-  test("简报搬运上游正文 ⇒ handoff_bulk_copy", () => {
+  test("简报搬运上游**内容正文** ⇒ handoff_content_copied（内容级确证）", () => {
     const dir = makeTrial({
       A: {
-        result: { nodeId: "A", completedAt: "2026-12-21T10:30:00Z" },
+        result: {
+          nodeId: "A",
+          completedAt: "2026-12-21T10:30:00Z",
+          decisions: [{ id: "D1", text: "行数按换行符切分，末尾空行计 1 行" }],
+        },
       },
       B: {
         result: {
@@ -269,11 +273,34 @@ describe("checkTrial", () => {
           startedAt: "2026-12-21T10:40:00Z",
           inputs: [{ nodeId: "A", manifestPath: "../A/manifest.md" }],
         },
-        brief: "上游内容如下：\n## 5. 决策\n- D1 :: x\n",
+        brief: "上游原文：行数按换行符切分，末尾空行计 1 行\n",
       },
     })
     const r = checkTrial(dir)
-    expect(codesOf(r.violations)).toContain("handoff_bulk_copy")
+    expect(codesOf(r.violations)).toContain("handoff_content_copied")
+  })
+
+  test("下游简报含**自己的** RESULT 骨架标题（与上游同名）⇒ 不判搬运（合法形态）", () => {
+    const dir = makeTrial({
+      A: {
+        result: {
+          nodeId: "A",
+          completedAt: "2026-12-21T10:30:00Z",
+          decisions: [{ id: "D1", text: "行数按换行符切分，末尾空行计 1 行" }],
+        },
+      },
+      B: {
+        result: {
+          nodeId: "B",
+          startedAt: "2026-12-21T10:40:00Z",
+          inputs: [{ nodeId: "A", manifestPath: "../A/manifest.md" }],
+        },
+        // 下游简报里带自己的 RESULT 骨架（小节标题与上游同名）⇒ 不得误判
+        brief: "消费 ../A/manifest.md\n产出骨架：\n## 5. 决策\n- D1 :: <结论>\n",
+      },
+    })
+    const r = checkTrial(dir)
+    expect(codesOf(r.violations)).not.toContain("handoff_content_copied")
   })
 
   test("简报缺 manifest 指针 ⇒ handoff_pointer_missing", () => {
@@ -485,10 +512,15 @@ describe("checkTrial + ledger（独立取证）", () => {
     expect(codesOf(r.violations)).toContain("ledger_order_violation")
   })
 
-  test("ledger 的实际派发 goal 里搬运正文 ⇒ handoff_bulk_copy（以 ledger 为准）", () => {
+  test("ledger 的实际派发 goal 里搬运上游内容 ⇒ handoff_content_copied（以 ledger 为准）", () => {
     const dir = makeTrial({
       A: {
-        result: { nodeId: "A", goalKey: "task-a", completedAt: "2026-12-21T10:30:00Z" },
+        result: {
+          nodeId: "A",
+          goalKey: "task-a",
+          completedAt: "2026-12-21T10:30:00Z",
+          decisions: [{ id: "D1", text: "行数按换行符切分，末尾空行计 1 行" }],
+        },
       },
       B: {
         result: {
@@ -497,7 +529,7 @@ describe("checkTrial + ledger（独立取证）", () => {
           startedAt: "2026-12-21T10:40:00Z",
           inputs: [{ nodeId: "A", manifestPath: "../A/manifest.md" }],
         },
-        // 自述副本干净，但 ledger 记录的派发内容带正文 ⇒ 以 ledger 为准
+        // 自述副本干净，但 ledger 记录的派发内容带上游正文 ⇒ 以 ledger 为准
         brief: "干净副本：消费 ../A/manifest.md\n",
       },
     })
@@ -507,12 +539,12 @@ describe("checkTrial + ledger（独立取证）", () => {
           recorded_at: "2026-12-21T10:35:00Z",
           event: "dispatched",
           backend_session_id: "ses_b",
-          goal: "上游全文：\n## 5. 决策\n- D1 :: x\n",
+          goal: "上游全文：行数按换行符切分，末尾空行计 1 行\n",
           goal_key: { repo: "demo", intent: "task-b" },
         },
       ]),
     })
-    const v = r.violations.find((x) => x.code === "handoff_bulk_copy")
+    const v = r.violations.find((x) => x.code === "handoff_content_copied")
     expect(v).toBeDefined()
     expect(v!.detail).toContain("ledger")
   })

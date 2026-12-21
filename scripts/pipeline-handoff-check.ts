@@ -543,16 +543,26 @@ export function checkTrial(trialDir: string, opts: CheckOptions = {}): {
             severity: "blocking",
           })
         }
-        // 转写检测：简报里出现上游 RESULT 的**完整小节标题行**（含编号）⇒ 说明搬运了正文
-        // ⚠ 必须用完整标题行匹配：用裸词（如「决策」）会把「必须回指上游决策：A/D1」这类
-        //   **合法的指针式说明**误判成搬运正文。
-        const upstreamHeadings = upstream.result.sectionHeadings
-        const leaked = upstreamHeadings.filter((h) => shapeText.includes(h))
-        if (leaked.length > 0) {
+        // 转写检测（**内容级**）：下游简报里出现上游 RESULT 的**内容行正文**
+        // （决策 / 假设 / 开放问题 / 失败与未覆盖）⇒ 确证搬运了上游内容。
+        //
+        // ⚠ **为什么不用「小节标题」做判据**：两个节点通常**共用同一套 RESULT 骨架**
+        //   （九个小节标题逐字相同）⇒ 下游简报里带自己的骨架标题是**合法形态**，
+        //   用标题判定会把合法形态**必然误报**。内容才是上游独有的。
+        const upstreamContent: string[] = [
+          ...upstream.result.decisions.map((d) => d.text),
+          ...upstream.result.assumptions,
+          ...upstream.result.openQuestions,
+          ...upstream.result.failures,
+        ]
+          .map((t) => t.trim())
+          .filter((t) => t.length >= 8)
+        const copied = upstreamContent.filter((t) => shapeText.includes(t))
+        if (copied.length > 0) {
           violations.push({
-            code: "handoff_bulk_copy",
+            code: "handoff_content_copied",
             node: node.id,
-            detail: `下游简报（${shapeSource}）里出现上游 RESULT 的小节标题（疑似转写正文）：${leaked.join("、")}`,
+            detail: `下游简报（${shapeSource}）里出现上游 ${input.nodeId} 的内容正文（确证搬运）：${copied.length} 条`,
             severity: "blocking",
           })
         }

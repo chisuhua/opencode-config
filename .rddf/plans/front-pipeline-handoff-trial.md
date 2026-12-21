@@ -140,7 +140,10 @@
 ```
 
 **形态判据**：简报里**只允许**指针 + 决策 ID + 用户裁决（R1…Rn）+ B 自己的验收判据；
-**禁止**出现上游 RESULT 的正文（checker `handoff_bulk_copy` / `handoff_brief_too_large`）。
+**禁止**出现上游 RESULT 的**内容正文**（checker `handoff_content_copied` / `handoff_brief_too_large`）。
+
+> ⚠ **不要用「小节标题」当判据**：两个节点**共用同一套 RESULT 骨架** ⇒ 下游简报里带自己的骨架标题是**合法形态**，
+> 用标题判定会**必然误报**。checker 因此改为**内容级**检测（上游的决策 / 假设 / 开放问题 / 失败与未覆盖的正文逐字出现在下游简报里）。
 
 ---
 
@@ -205,7 +208,7 @@ bun scripts/pipeline-handoff-check.ts <trial-dir> [--json] [--max-brief-bytes N]
 | `decision_not_carried` | 下游未回指上游的某个决策 ID | **编号覆盖**（转写遗漏） |
 | `carry_unknown_decision` | 下游回指了上游没有的决策 ID | ID 编造 / 上游已改 |
 | `handoff_pointer_missing` | 下游简报里没有上游 manifest 指针 | 交接形态 |
-| `handoff_bulk_copy` | 下游简报里出现上游 RESULT 的完整小节标题行 | **正文转写** |
+| `handoff_content_copied` | 下游简报里出现上游 RESULT 的**内容正文**（决策 / 假设 / 开放问题 / 失败与未覆盖） | **正文搬运**（内容级确证） |
 | `handoff_brief_too_large` | 简报字节 > 4000（可调） | 编排层成本 |
 | `ledger_order_violation` | **ledger 独立取证**：下游派发时刻早于上游完成时刻 | **等齐屏障**（首选证据） |
 | `order_violation` | （无 ledger 时）下游 `started_at` 早于上游 `completed_at`（**自述**） | 等齐屏障（自述版） |
@@ -231,7 +234,7 @@ bun scripts/pipeline-handoff-check.ts <trial-dir> [--json] [--max-brief-bytes N]
 |---|---|---|---|
 | K1 固定小节齐 | 机判 | `result_sections_missing` 不出现 | |
 | K2 决策回指全覆盖 | 机判 | `decision_not_carried` / `carry_unknown_decision` 不出现 | |
-| K3 交接是指针不是转写 | 机判 | `handoff_pointer_missing` / `handoff_bulk_copy` / `handoff_brief_too_large` 不出现 | |
+| K3 交接是指针不是转写 | 机判 | `handoff_pointer_missing` / `handoff_content_copied` / `handoff_brief_too_large` 不出现 | |
 | K4 顺序正确 | 机判（ledger 优先）+ 自述兜底 | `ledger_order_violation` / `order_violation` 不出现 | |
 | K5 单槽不冲突 | 人工（`sessions`） | 同一 `work_root` 无两个活跃后端 | |
 | K6 front 未读全文 | 人工（动作清单） | front 只读 manifest | |
