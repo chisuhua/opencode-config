@@ -256,6 +256,18 @@
       ],
       "pending_backlog": ".rddf/rollback/pending/build-concurrency-budget.md",
       "notes": "构建作业预算 + `build-gate` 工具层限流（ADR-build-concurrency-budget，Accepted 2026-12-19）。机制**零状态文件** ⇒ 回滚无运行时清理。清单未写 ⇒ 挂债指针：delete ×5（上列 watch）+ edits ×3（prompts/build.md 的「构建并发纪律」节含机读投影块、§verifier 产出契约的第五类 bullet、本仓 config-guards 的「构建并发预算」describe 块 + 新增文件闸门清单行）；**可保留项** = `lib/commit-gate.ts` 的 `splitCommandSegments` 提取与三个导出（零行为变更，257 条 commit-gate 用例回归全绿）。⚠ 本条为实施期补记：ADR D10 落点清单未列 registry 登记，由 M1（沉默 = 违规）机判抓出。"
+    },
+    {
+      "mechanism": "front-engineering-pipeline-handoff",
+      "adr_primary": "docs/adr/ADR-front-engineering-pipeline-handoff.md",
+      "state": "unmanifested",
+      "watch": [
+        "scripts/pipeline-handoff-check.ts",
+        "tests/pipeline-handoff-check.test.ts",
+        "docs/adr/ADR-front-engineering-pipeline-handoff.md"
+      ],
+      "pending_backlog": ".rddf/rollback/pending/front-engineering-pipeline-handoff.md",
+      "notes": "front 工程管线交接契约（ADR-front-engineering-pipeline-handoff，Proposed 2026-12-22）。检查器 `scripts/pipeline-handoff-check.ts` 与单测已在场（第 1 步试验落地）⇒ 机制在跑、回滚清单待写 ⇒ 挂债指针。待实现的增量（另案 change 立项）：sync delegate ledger 单行追加 goal_key/dispatch_id/dispatched_at/completed_at/settled；checker 补 dispatch_id 关联与 D1 闭环判据；回滚清单届时需覆盖这些 edits 与本条 watch。"
     }
   ]
 }
