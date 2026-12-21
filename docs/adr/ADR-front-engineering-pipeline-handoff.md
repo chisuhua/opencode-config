@@ -4,7 +4,7 @@
 
 | 字段 | 值 |
 |---|---|
-| Status | **Proposed**（2026-12-22 起草并完成双审；审稿记录见审稿报告；待用户签批转 Accepted） |
+| Status | **Accepted**（2026-12-22 起草并完成双审，同日用户签批；审稿记录见审稿报告） |
 | Date | 2026-12-22 |
 | Author | architect |
 | Parent | `ADR-front-multi-backend`（沿用其 D2.2 dispatched 行 / D3 goal_key / D4 工具面 / D6 单槽；**不重开**本篇结论）；**概念对齐** `ADR-plan-multi-session-collaboration`（node / deps / RESULT.md / fork-join 判据思想，见 D4）与 `ADR-plan-synthesis-offload`（指针交接、父不吸收子全文）；试验依据 `.rddf/plans/front-pipeline-handoff-trial.md`、`.rddf/reviews/front-pipeline-handoff-trial.md`（第 1 步 PASS，附 F1–F4） |

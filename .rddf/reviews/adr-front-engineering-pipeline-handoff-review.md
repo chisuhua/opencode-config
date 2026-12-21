@@ -69,6 +69,6 @@ NITS（已顺带收敛）：
 
 ## 6. 收口状态
 
-- 双审完成，无未闭合 BLOCKER；Status 由 Draft 转 **Proposed**（待用户签批转 Accepted）。
+- 双审完成，无未闭合 BLOCKER；Status 由 Draft 转 **Proposed**，2026-12-22 **用户签批 → Accepted**。
 - 关联 change：`backlog: front-engineering-pipeline-handoff` 占位（未立项；立项后回填 change 路径与 AC 编号）。
 - 本次仅产 ADR 草稿 + 审稿记录，未改实现代码/既有 ADR 正文。
