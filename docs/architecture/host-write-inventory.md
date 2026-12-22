@@ -61,7 +61,7 @@ Git 可见集合**的文件，都会被算成「后端的产出」⇒ 既抬高 
 | **W8** | `plugins/model-fallback.ts` → `lib/handoff.ts` | 交接**墓碑**（旧会话写面关闭真源） | `<stateRoot>/.rddf/state/handoff-tombstone/<旧 sid>.json` | 同 W7 | **否**（`.gitignore` 已登记 `.rddf/state/handoff-tombstone/`） | 主 build 会话（交接成立时写：自动收尾交接 / 手动 `/handoff-resume` 接管） | 否 | 否 | 低—中 | ⚠ **登记（未闭合）**：按 `ADR-host-control-state-evidence-isolation` 判 **W 级**（与 W3 同类）；登记风险 ≠ 闭合 |
 | **W9** | `plugins/model-fallback.ts` → `lib/handoff.ts` | **free 收尾态**标记（治理面冻结读点） | `<stateRoot>/.rddf/state/free-phase/<旧 sid>.json` | 同 W7 | **否**（`.gitignore` 已登记 `.rddf/state/free-phase/`） | 主 build 会话（进入 free 收尾档且预检全过；手动 pending 让位时释放） | 否 | 否 | 低—中 | ⚠ **登记（未闭合）**：按 `ADR-host-control-state-evidence-isolation` 判 **W 级**（与 W3 同类）；登记风险 ≠ 闭合 |
 | **W10** | `plugins/model-fallback.ts` → `lib/handoff.ts` | **交接幂等 marker**（盘级锁 + attempts / 频率窗口） | `<stateRoot>/.rddf/state/handoff-marker/<旧 sid>.json` | 同 W7 | **否**（`.gitignore` 已登记 `.rddf/state/handoff-marker/`） | 主 build 会话（交接尝试） | 否 | 否 | 低—中 | ⚠ **登记（未闭合）**：按 `ADR-host-control-state-evidence-isolation` 判 **W 级**（与 W3 同类）；登记风险 ≠ 闭合 |
-| **W11** | `plugins/model-fallback.ts` | 全局 **free 队列顺序**（降级轮转状态，持久化） | `~/.local/share/opencode/model-fallback-free-queue.json`（**常量**；`MODEL_FALLBACK_QUEUE` 可覆盖，测试隔离用） | 默认**否**；覆盖指进 `workRoot` 时**是** | 默认**否**；覆盖指进 `workRoot` 时**是** | 任意会话（硬不可用且失败模型在队列中） | 是 | 是 | 低（默认仓外）；中（覆盖进 `workRoot`） | ⚠ **登记（未闭合）**：与 W5 同类默认落仓外；`MODEL_FALLBACK_QUEUE` 覆盖为测试隔离缝，未加 W4/W6 式「落在 workRoot 内则忽略」守卫 ⇒ 仅登记风险，不宣称已闭合 |
+| **W11** | `plugins/model-fallback.ts` | 全局 **free 队列顺序**（降级轮转状态，持久化；锁目录 `${queuePath}.lock` + 原子写临时文件 `${queuePath}.tmp-<pid>-<ts>`） | `~/.local/share/opencode/model-fallback-free-queue.json`（**常量**；`MODEL_FALLBACK_QUEUE` 可覆盖，测试隔离用） | 默认**否**；覆盖指进 `workRoot` 时**是** | 默认**否**；覆盖指进 `workRoot` 时**是** | 任意会话（硬不可用且失败模型在队列中；启动时规范化回写） | 是 | 是 | 低（默认仓外）；中（覆盖进 `workRoot`） | ⚠ **登记（未闭合）**：与 W5 同类默认落仓外；`MODEL_FALLBACK_QUEUE` 覆盖为测试隔离缝，未加 W4/W6 式「落在 workRoot 内则忽略」守卫 ⇒ 仅登记风险，不宣称已闭合 |
 
 ### 2.1 边界外（按「调用链不可达」排除，不是「人工触发」）
 
@@ -76,7 +76,7 @@ Git 可见集合**的文件，都会被算成「后端的产出」⇒ 既抬高 
 |---|---|
 | **已消除** | W1（唯一真实发生过污染的实例）⇒ 门禁留痕不再进入交付证据面（真实链路复验 9/9 ＋ **V26 相关用例 19 例** = 夹具级 14 例 ＋ delegate 级 5 例；另有 baseline 6 例属 V20–V25 回归面、不计入） |
 | **默认不可见** | W5（常量落点，仓外） |
-| **默认不可见但可被配置/环境变量指进可见集合** | W4（配置 `config.log`）、W6（env）⇒ **两条均已加机判守卫（2026-12-12，`8341a7c`）**：落在仓内 ⇒ 改写 / 忽略到**仓外**落点 |
+| **默认不可见但可被配置/环境变量指进可见集合** | W4（配置 `config.log`）、W6（env）、W11（`MODEL_FALLBACK_QUEUE` env）⇒ **W4/W6 已加机判守卫（2026-12-12，`8341a7c`）**：落在仓内 ⇒ 改写 / 忽略到**仓外**落点；**W11 未加守卫**（仅登记，见待办 #6） |
 | **落在 `stateRoot`（`stateRoot = workRoot` 时即仓内）、且当前不在后端证据窗内** | W2（后端不触发门控；口径需限定）⇒ ⚠ linked worktree / submodule 下 `stateRoot ≠ workRoot` ⇒ 这些文件**不在该后端的 `workRoot` 内**，不进其 `git status` |
 | **落在 `stateRoot`、且窗口内写入是现实** | **W3**（同步主链靠时序、busy 分支不算 A、同步拒绝在快照前、**异步活跃期已在写**）⇒ 最需要被「实现另案」消费的一行。⚠ 同样受布局约束：`stateRoot ≠ workRoot` 时这些文件不在该后端 `workRoot` 内 ⇒ 不污染该后端的证据面 |
 
@@ -96,6 +96,7 @@ Git 可见集合**的文件，都会被算成「后端的产出」⇒ 既抬高 
 | 3 | ~~**W6 的约束成文**~~ | builder | ✅ **已闭合**（`8341a7c`）：覆盖目录落在该仓 `workRoot` 内 ⇒ 忽略覆盖、写默认仓外；仓外 ⇒ 照用（测试隔离缝仍有效）。⚠ 落地形态是「忽略覆盖」而非「拒」（观测是旁路证据，不得影响调用方） |
 | 4 | **W2 的口径限定 + `role-claims.json` 守卫** —— `role-claims.json` **已补进本表**（口径补登记完成）；落点决策**已定**（同待办 1 的 ADR）⇒ 守卫随该实现另案落地；⚠ 「主会话在**别的**后端证据窗内写同一 `workRoot`」属该 ADR 的 **③ 类开放残余**（须逐项显式接受） | builder（实现另案） | 该 ADR 的 D5 矩阵第 6 行 + V4 的反向布局用例 |
 | 5 | 本表**随机制变更同步**（新增宿主写入点 ⇒ 同批登记） | architect | 触发条件 = `plugins/` 新增写盘点，或已有写入点的落点 / 可覆盖性变化 |
+| 6 | **W11 的机判守卫** —— `MODEL_FALLBACK_QUEUE` 覆盖落在该仓 `workRoot` 内 ⇒ 忽略覆盖 / 改用默认仓外落点（与 W4/W6 同款）；目前仅登记风险（2026-12-22 全局 free 队列批） | builder | 与 `8341a7c` 的 W4/W6 守卫同款机判（覆盖落 workRoot 内 ⇒ 忽略 / 改写仓外）；判别力负例（临时去掉守卫 ⇒ 该例变红） |
 
 ## 5. 第 1 轮 oracle（REJECT）的 8 条意见 → 逐条处置
 

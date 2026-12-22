@@ -88,6 +88,7 @@ import {
   parseConfig,
   pickPaidCandidate,
   planRetry,
+  queueNeedsNormalization,
   resetState,
   rotateFreeModel,
   sameFreeQueue,
@@ -168,8 +169,32 @@ export default Plugin.define({
     if (initialRead.error) log(`queue: 读取失败（${queuePath}）: ${initialRead.error} ⇒ 回退配置种子`)
     let lastQueueError = initialRead.error ?? ""
     let freeQueue = mergeFreeQueue(free, initialRead.raw)
+    // 写盘失败 ⇒ 队列在内存里保持轮转后的顺序（dirty），不被旧磁盘内容覆盖；
+    // 下次成功写盘时落盘并清除 dirty（写盘失败期间跨进程共享不可用，见 ADR D1）。
+    let queueDirty = false
     const queueSig = () => freeQueue.map(modelKey).join("|")
+    /** 队列文件已存在但与「按当前 seed 规范化后的队列」不一致 ⇒ 写回规范化结果（锁内重读后复检）。 */
+    const normalizeQueueOnDisk = (): void => {
+      if (!queueNeedsNormalization(free, readQueue().raw)) return
+      try {
+        mkdirSync(path.dirname(queuePath), { recursive: true })
+        withLock(`${queuePath}.lock`, () => {
+          const raw = readQueue().raw
+          if (!queueNeedsNormalization(free, raw)) return
+          writeJsonAtomic(queuePath, { schema: QUEUE_SCHEMA, queue: mergeFreeQueue(free, raw) }, { cleanupOnError: true })
+        })
+      } catch (cause) {
+        log(`queue: 规范化写盘失败（${queuePath}）: ${String(cause)}`)
+      }
+    }
+    normalizeQueueOnDisk()
     const refreshQueue = (): void => {
+      if (queueDirty) {
+        // 上一次写盘失败 ⇒ 保留内存顺序（仅按 seed 增删规范化），不让旧磁盘内容回滚轮转
+        const merged = mergeFreeQueue(free, freeQueue)
+        if (!sameFreeQueue(freeQueue, merged)) freeQueue = merged
+        return
+      }
       const { raw, error } = readQueue()
       if (error && error !== lastQueueError) {
         log(`queue: 读取失败（${queuePath}）: ${error} ⇒ 回退配置种子`)
@@ -185,25 +210,25 @@ export default Plugin.define({
       } catch (cause) {
         // 持久化失败不阻断本轮降级：仍把内存队列轮转一次（并在日志留痕）
         log(`queue: 创建目录失败（${dir}）: ${String(cause)}`)
+        queueDirty = true
         freeQueue = rotateFreeModel(freeQueue, model)
         return
       }
       try {
         withLock(`${queuePath}.lock`, () => {
-          const disk = mergeFreeQueue(free, readQueue().raw)
-          if (!isQueueMember(disk, model)) {
-            freeQueue = disk
-            return
-          }
-          const next = rotateFreeModel(disk, model)
-          if (!sameFreeQueue(disk, next)) {
+          // dirty ⇒ 以内存顺序为基准（否则旧磁盘会吃掉之前的轮转）；正常 ⇒ 锁内重读磁盘
+          const base = queueDirty ? mergeFreeQueue(free, freeQueue) : mergeFreeQueue(free, readQueue().raw)
+          const next = isQueueMember(base, model) ? rotateFreeModel(base, model) : base
+          if (queueDirty || !sameFreeQueue(base, next)) {
             writeJsonAtomic(queuePath, { schema: QUEUE_SCHEMA, queue: next }, { cleanupOnError: true })
           }
           freeQueue = next
+          queueDirty = false
         })
       } catch (cause) {
         // 持久化失败不阻断本轮降级：仍把内存队列轮转一次（并在日志留痕）
         log(`queue: 写盘失败（${queuePath}）: ${String(cause)}`)
+        queueDirty = true
         freeQueue = rotateFreeModel(freeQueue, model)
       }
     }
@@ -790,10 +815,14 @@ export default Plugin.define({
       // 链头 = 失败时正在用的模型；用户中途 /model 切过就重新构链
       let built = chains.get(event.sessionID)
       const sig = queueSig()
-      const modelInChain = !!built && indexOfModel(built.chain, model) !== -1
+      const chainIndex = built ? indexOfModel(built.chain, model) : -1
+      const modelInChain = chainIndex !== -1
       if (!built || !modelInChain || chainQueueSig.get(event.sessionID) !== sig) {
+        // ⚠ 仅「全局队列重排」触发的重建：当前模型仍在旧链上时保留其段归属
+        //   （此前已在 free 段 ⇒ 不能因链首默认 paid 而把 429/5xx 误导向付费段）
+        const headTier = built && modelInChain && built.tiers[chainIndex] === "free" ? "free" : "paid"
         // ⚠ 段模型（ADR D1）：链 = [当前模型] + free 段（队长顺序） + 付费段，段标记随链返回
-        built = buildChainWithTiers(model, freeQueue, paidCandidates)
+        built = buildChainWithTiers(model, freeQueue, paidCandidates, headTier)
         chains.set(event.sessionID, built)
         chainQueueSig.set(event.sessionID, sig)
         if (!modelInChain) {

@@ -176,6 +176,7 @@ export function buildChainWithTiers(
   head: ModelRef | undefined,
   free: readonly ModelRef[],
   paid: readonly ModelRef[],
+  headTier: ChainTier = "paid",
 ): BuiltChain {
   const paidKeys = new Set(paid.map(modelKey))
   // free 段里与付费段重复的成员被丢弃（付费段归属优先）
@@ -194,12 +195,18 @@ export function buildChainWithTiers(
     tiers.push(tier)
   }
 
-  // ⚠ **链首（主模型）恒为 paid**（2026-12-15 verifier 验收 finding）：链首是「当前模型」，
+  // ⚠ **链首（主模型）默认恒为 paid**（2026-12-15 verifier 验收 finding）：链首是「当前模型」，
   //   不属于任何段。此前按 freeKeys 判定 ⇒ 主模型本身是免费模型的 agent（explore / librarian /
   //   title / context-builder）**开局即被判「在 free 档内」** ⇒ 瞬时错误永不回落付费段 ⇒
   //   回归（改动前会降级到付费候选）。
   //   ⇒ 「在 free 档内」的唯一判据 = **当前模型在链上的位置属于 free 段**（见 switchPlan）。
-  if (head) push(head, "paid")
+  //
+  // `headTier: "free"` 的唯一用途：**该会话此前已在 free 段内、仅因全局 free 队列重排而重建链**
+  //   （`plugins/model-fallback.ts` retry 钩子按旧链的 `tiers` 传入）。此时链首仍是 free 段成员
+  //   ⇒ 瞬时错误 / 429 继续在 free 段内换候选，不误落付费段。首次建链 / 用户 `/model` 切过
+  //   仍用默认 `"paid"`（同上 verifier 不变式）。
+  if (head) push(head, headTier)
+  if (head && headTier === "free") freeKeys.add(modelKey(head))
   for (const model of freeOnly) push(model, "free")
   for (const model of paid) push(model, "paid")
   return { chain, tiers, freeKeys }
@@ -318,7 +325,9 @@ export function parseConfig(raw: unknown): FallbackConfig {
  *  - `mergeFreeQueue(seed, persisted)`：配置种子 + 磁盘持久化队列 ⇒ 有效队列
  *    （持久化顺序优先；只保留仍在种子里的成员；种子新增成员按种子顺序追加到队尾）；
  *  - `rotateFreeModel(queue, model)`：把失败模型移到队尾（非成员 / 单元素 ⇒ 不变）；
- *  - `sameFreeQueue(a, b)`：顺序是否一致（链缓存是否需重建的判据）。
+ *  - `sameFreeQueue(a, b)`：顺序是否一致（链缓存是否需重建的判据）；
+ *  - `queueDocList(raw)` / `queueNeedsNormalization(seed, persisted)`：持久化文档形态解析 /
+ *    「磁盘队列需按当前 seed 规范化回写」判据（防配置删成员后磁盘残留令重加复活历史位置）。
  */
 export function isQueueMember(queue: readonly ModelRef[], model: ModelRef): boolean {
   const key = modelKey(model)
@@ -333,14 +342,35 @@ export function sameFreeQueue(a: readonly ModelRef[], b: readonly ModelRef[]): b
   return true
 }
 
+/** 持久化文档里的队列原始列表（数组形态 或 `{ schema, queue }`；非法形态 ⇒ null）。 */
+export function queueDocList(raw: unknown): unknown[] | null {
+  if (Array.isArray(raw)) return raw
+  if (raw && typeof raw === "object" && Array.isArray((raw as { queue?: unknown }).queue)) {
+    return (raw as { queue: unknown[] }).queue
+  }
+  return null
+}
+
+/**
+ * 持久化文档是否与「按当前 seed 规范化后的队列」不一致（需要回写）：
+ * 含已从 seed 移除的成员 / 非法项 / 重复项 / 顺序差异 ⇒ true；无文档（null）⇒ false。
+ *
+ * 用途：配置删除成员后若只在内存过滤、不回写磁盘，磁盘里的旧成员会一直留着 ⇒
+ * 之后重新加回 seed 时会复活到历史位置，而不是按「新增成员追加队尾」语义入队。
+ */
+export function queueNeedsNormalization(seed: readonly ModelRef[], persisted: unknown): boolean {
+  const list = queueDocList(persisted)
+  if (list === null) return false
+  const merged = mergeFreeQueue(seed, persisted)
+  if (list.length !== merged.length) return true
+  const coerced = list.map((item) => coerceModel(item)).filter((m): m is ModelRef => m !== null)
+  return !sameFreeQueue(merged, coerced)
+}
+
 export function mergeFreeQueue(seed: readonly ModelRef[], persisted: unknown): ModelRef[] {
   const seedModels = dedupeModels(seed.map((m) => coerceModel(m)).filter((m): m is ModelRef => m !== null))
   const seedByKey = new Map(seedModels.map((m) => [modelKey(m), m]))
-  const rawList: unknown[] = Array.isArray(persisted)
-    ? persisted
-    : persisted && typeof persisted === "object" && Array.isArray((persisted as { queue?: unknown }).queue)
-      ? ((persisted as { queue: unknown[] }).queue)
-      : []
+  const rawList: unknown[] = queueDocList(persisted) ?? []
   const out: ModelRef[] = []
   const seen = new Set<string>()
   for (const item of rawList) {

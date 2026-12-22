@@ -50,7 +50,7 @@ interface Hooks {
  * 假 ctx：只实现插件用到的三个面（`session.hook` / `session.switchModel` / `session.synthetic`）。
  * `switchModel` 记录调用序列，供断言「切到了哪个候选」。
  */
-function makeCtx() {
+function makeCtx(opts: { failSwitchFor?: Set<string> } = {}) {
   const hooks: Hooks = {}
   const switches: Array<{ sessionID: string; model: { providerID: string; id: string } }> = []
   const ctx = {
@@ -60,6 +60,8 @@ function makeCtx() {
       },
       switchModel: async (input: any) => {
         switches.push({ sessionID: input.sessionID, model: input.model })
+        const key = `${input.model.providerID}/${input.model.id}`
+        if (opts.failSwitchFor?.has(key)) throw new Error("switch rejected (fixture)")
       },
       synthetic: async () => {},
     },
@@ -70,6 +72,7 @@ function makeCtx() {
 interface FixtureOpts {
   free?: Array<{ providerID: string; id: string }>
   chains?: Record<string, Array<{ providerID: string; id: string }>>
+  policy?: { cooldownMs?: number }
 }
 
 /** 写一份 fixture 配置：free 全局队列 + 付费段（agent = build）；队列文件路径同样隔离到临时目录。 */
@@ -83,20 +86,20 @@ function writeFixtureConfig(opts: FixtureOpts = {}): { config: string; queue: st
     JSON.stringify({
       chains: opts.chains ?? { build: [{ providerID: "paid-provider", id: "paid-model" }] },
       free: opts.free ?? [{ providerID: "free-provider", id: "free-model" }],
-      policy: { maxSameModelRetries: 2, maxRateLimitWaits: 0, cooldownMs: 1000 },
+      policy: { maxSameModelRetries: 2, maxRateLimitWaits: 0, cooldownMs: opts.policy?.cooldownMs ?? 1000 },
       notify: "log",
     }),
   )
   return { config, queue }
 }
 
-async function setupWithFixture(opts: FixtureOpts = {}) {
-  const { config, queue } = writeFixtureConfig(opts)
+/** 用指定 config / queue 路径执行 setup（供多阶段 / 故障注入用例复用）。 */
+async function setupAt(config: string, queue: string, opts: { failSwitchFor?: Set<string> } = {}) {
   const prevCfg = process.env.MODEL_FALLBACK_CONFIG
   const prevQueue = process.env.MODEL_FALLBACK_QUEUE
   process.env.MODEL_FALLBACK_CONFIG = config
   process.env.MODEL_FALLBACK_QUEUE = queue
-  const { ctx, hooks, switches } = makeCtx()
+  const { ctx, hooks, switches } = makeCtx(opts)
   // ⚠ **动态导入**：宿主内建模块 `@opencode/plugin` 本地装不上 ⇒ 用 mock.module 替身
   //   （静态 import 会在 mock 生效前就解析失败 ⇒ 报 "Cannot find module"）
   const mod = await import(PLUGIN_PATH)
@@ -108,6 +111,12 @@ async function setupWithFixture(opts: FixtureOpts = {}) {
     if (prevQueue === undefined) delete process.env.MODEL_FALLBACK_QUEUE
     else process.env.MODEL_FALLBACK_QUEUE = prevQueue
   }
+  return { hooks, switches }
+}
+
+async function setupWithFixture(opts: FixtureOpts = {}, ctxOpts: { failSwitchFor?: Set<string> } = {}) {
+  const { config, queue } = writeFixtureConfig(opts)
+  const { hooks, switches } = await setupAt(config, queue, ctxOpts)
   return { hooks, switches, queue }
 }
 
@@ -276,6 +285,145 @@ describe("model-fallback 插件接线层 — 全局 free 队列轮转与持久�
     // build（另一个会话 / 另一个 agent）读同一全局队列 ⇒ 从新头部 f2 开始
     await hooks.retry!(fail("ses_shared_build_0002", "build", { providerID: `${prefix}-cur`, id: "cur" }))
     expect(switches.map((s) => s.model.id)).toEqual(["f1", "f2", "f2"])
+  })
+
+  test("跨会话队列重排后，已在 free 档的会话遇 429 仍在 free 段换候选（不因重建链误落付费段）", async () => {
+    const prefix = "tierkeep"
+    const { hooks, switches } = await setupWithFixture({
+      free: [
+        { providerID: prefix, id: "f1" },
+        { providerID: prefix, id: "f2" },
+        { providerID: prefix, id: "f3" },
+      ],
+      chains: { build: [{ providerID: `${prefix}-paid`, id: "p1" }] },
+    })
+    const ev = (sessionID: string, model: { providerID: string; id: string }, error: any) => ({
+      sessionID,
+      agent: "build",
+      model,
+      error,
+    })
+    const s1 = "ses_tierkeep_s1_0001"
+    const s2 = "ses_tierkeep_s2_0002"
+    // S1 硬不可用 ⇒ 落 free 头部 f1
+    await hooks.retry!(ev(s1, { providerID: `${prefix}-cur`, id: "cur" }, { type: "error", message: "forbidden", status: 403 }))
+    expect(switches.map((s) => s.model.id)).toEqual(["f1"])
+    // S2 在 f1 上硬不可用 ⇒ 全局队列轮转 [f2, f3, f1]
+    await hooks.retry!(ev(s2, { providerID: prefix, id: "f1" }, { type: "error", message: "forbidden", status: 403 }))
+    expect(switches.map((s) => s.model.id)).toEqual(["f1", "f2"])
+    // S1 仍在 f1 上遇 429 ⇒ 队列签名变化触发重建链，但段归属须保持 free ⇒ 选 f2，不是付费 p1
+    await hooks.retry!(ev(s1, { providerID: prefix, id: "f1" }, { type: "error", message: "rate limit exceeded", status: 429 }))
+    expect(switches.at(-1)!.model.id, "重建链后 429 不得把 free 档会话导向付费段").toBe("f2")
+  })
+
+  test("轮转后 switchModel 失败：会话仍在原 free 模型上，下一次 429 仍按 free 段处理", async () => {
+    const prefix = "swfail"
+    const { hooks, switches } = await setupWithFixture(
+      {
+        free: [
+          { providerID: prefix, id: "f1" },
+          { providerID: prefix, id: "f2" },
+          { providerID: prefix, id: "f3" },
+        ],
+        chains: { build: [{ providerID: `${prefix}-paid`, id: "p1" }] },
+      },
+      { failSwitchFor: new Set([`${prefix}/f2`]) },
+    )
+    const sid = "ses_swfail_s1_0001"
+    const ev = (model: { providerID: string; id: string }, error: any) => ({
+      sessionID: sid,
+      agent: "build",
+      model,
+      error,
+    })
+    await hooks.retry!(ev({ providerID: `${prefix}-cur`, id: "cur" }, { type: "error", message: "forbidden", status: 403 }))
+    expect(switches.map((s) => s.model.id)).toEqual(["f1"])
+    // f1 硬不可用 ⇒ 轮转到队尾；目标 f2 的 switchModel 抛错 ⇒ 会话仍停在 f1
+    await hooks.retry!(ev({ providerID: prefix, id: "f1" }, { type: "error", message: "forbidden", status: 403 }))
+    expect(switches.at(-1)!.model.id).toBe("f2")
+    // 仍在 f1 上遇 429：重建链后的 f1 仍属 free 段 ⇒ 目标仍是 free 候选 f2（不是付费 p1）
+    await hooks.retry!(ev({ providerID: prefix, id: "f1" }, { type: "error", message: "rate limit exceeded", status: 429 }))
+    expect(switches.at(-1)!.model.id).toBe("f2")
+  })
+
+  test("配置移除成员后 setup 回写规范化队列：重加成员按新增追加队尾（不复活历史位置）", async () => {
+    const prefix = "normq"
+    const { config, queue } = writeFixtureConfig({
+      free: [
+        { providerID: prefix, id: "f1" },
+        { providerID: prefix, id: "f2" },
+      ],
+      chains: { build: [{ providerID: `${prefix}-paid`, id: "p1" }] },
+    })
+    writeFileSync(
+      queue,
+      JSON.stringify({
+        schema: "model-fallback-free-queue-v1",
+        queue: [
+          { providerID: prefix, id: "f2" },
+          { providerID: prefix, id: "f3" },
+          { providerID: prefix, id: "f1" },
+        ],
+      }),
+    )
+    // 种子 [f1, f2]（已移除 f3）⇒ setup 应把磁盘队列规范化为 [f2, f1]（丢弃 f3）
+    await setupAt(config, queue)
+    expect(JSON.parse(readFileSync(queue, "utf8")).queue.map((m: any) => m.id)).toEqual(["f2", "f1"])
+    // 重新把 f3 加回配置种子 ⇒ f3 按新增追加队尾（不是回到历史位置 f2 之后、f1 之前）
+    writeFileSync(
+      config,
+      JSON.stringify({
+        chains: { build: [{ providerID: `${prefix}-paid`, id: "p1" }] },
+        free: [
+          { providerID: prefix, id: "f1" },
+          { providerID: prefix, id: "f2" },
+          { providerID: prefix, id: "f3" },
+        ],
+        policy: { maxSameModelRetries: 2, maxRateLimitWaits: 0, cooldownMs: 1000 },
+        notify: "log",
+      }),
+    )
+    const { hooks, switches } = await setupAt(config, queue)
+    const ev = (model: { providerID: string; id: string }, error: any) => ({
+      sessionID: "ses_normq000000000001",
+      agent: "build",
+      model,
+      error,
+    })
+    // f2 头部 → f2 硬失败轮转 ⇒ 下一头部应是 f1（若 f3 复活历史位置则会选 f3）
+    await hooks.retry!(ev({ providerID: `${prefix}-cur`, id: "cur" }, { type: "error", message: "forbidden", status: 403 }))
+    await hooks.retry!(ev({ providerID: prefix, id: "f2" }, { type: "error", message: "forbidden", status: 403 }))
+    expect(switches.map((s) => s.model.id)).toEqual(["f2", "f1"])
+  })
+
+  test("队列写盘失败：内存队列保持轮转顺序（dirty），下一次重试不被旧磁盘/种子回滚", async () => {
+    const prefix = "dirtyq"
+    const { config, queue } = writeFixtureConfig({
+      free: [
+        { providerID: prefix, id: "f1" },
+        { providerID: prefix, id: "f2" },
+        { providerID: prefix, id: "f3" },
+      ],
+      chains: { build: [{ providerID: `${prefix}-paid`, id: "p1" }] },
+      policy: { cooldownMs: 0 },
+    })
+    mkdirSync(queue, { recursive: true }) // 队列路径是目录 ⇒ 写盘/读盘失败 ⇒ 触发内存降级
+    const { hooks, switches } = await setupAt(config, queue)
+    const sid = "ses_dirtyq000000000001"
+    const ev = (model: { providerID: string; id: string }, error: any) => ({
+      sessionID: sid,
+      agent: "build",
+      model,
+      error,
+    })
+    await hooks.retry!(ev({ providerID: `${prefix}-cur`, id: "cur" }, { type: "error", message: "forbidden", status: 403 }))
+    expect(switches.map((s) => s.model.id)).toEqual(["f1"])
+    // f1 硬不可用 ⇒ 写盘失败，内存轮转 [f2, f3, f1] ⇒ 选 f2
+    await hooks.retry!(ev({ providerID: prefix, id: "f1" }, { type: "error", message: "forbidden", status: 403 }))
+    expect(switches.map((s) => s.model.id)).toEqual(["f1", "f2"])
+    // f2 遇 429：若内存队列被旧种子回滚，重建链会选 f1；保持 dirty 内存顺序则继续按 [f2,f3,f1] 选 f3
+    await hooks.retry!(ev({ providerID: prefix, id: "f2" }, { type: "error", message: "rate limit exceeded", status: 429 }))
+    expect(switches.map((s) => s.model.id)).toEqual(["f1", "f2", "f3"])
   })
 
   test("重启后从磁盘队列恢复顺序：新 setup 读取持久化队列（头部 f2）", async () => {

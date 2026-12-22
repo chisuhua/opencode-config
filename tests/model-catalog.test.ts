@@ -196,6 +196,50 @@ describe("§1 解析：模型引用形态", () => {
     expect(refs[0]!.variant).toBe("high")
   })
 
+  test("collectChainRefs：free 全局数组逐项收集，source = free.<index>", () => {
+    const refs = collectChainRefs({ build: [{ providerID: "p", id: "m" }] }, [
+      { providerID: "p1", id: "f1" },
+      { providerID: "p2", id: "f2", variant: "high" },
+    ])
+    const free = refs.filter((r) => r.source.startsWith("free."))
+    expect(free.map((r) => `${r.providerID}/${r.id}`)).toEqual(["p1/f1", "p2/f2"])
+    expect(free.map((r) => r.source)).toEqual(["free.0", "free.1"])
+    expect(free[1]!.variant).toBe("high")
+  })
+
+  test("collectChainRefs：旧 { agent: [...] } free 形态仍按 agent 收集（source = free.<agent>）", () => {
+    const refs = collectChainRefs({}, {
+      build: [{ providerID: "p", id: "f1" }],
+      explore: [{ providerID: "p2", id: "f2" }],
+    })
+    expect(refs.map((r) => `${r.source}:${r.providerID}/${r.id}`)).toEqual([
+      "free.build:p/f1",
+      "free.explore:p2/f2",
+    ])
+  })
+
+  test("collectChainRefs：数组形态与旧对象形态在有效 ID 集相同时 refsDigest 等价", () => {
+    const arr = collectChainRefs({}, [
+      { providerID: "p1", id: "f1" },
+      { providerID: "p2", id: "f2" },
+    ])
+    const obj = collectChainRefs({}, {
+      build: [{ providerID: "p1", id: "f1" }],
+      explore: [{ providerID: "p2", id: "f2" }],
+    })
+    expect(refsDigest(arr)).toBe(refsDigest(obj))
+  })
+
+  test("collectChainRefs：free 数组里的非法项被过滤（与 parseConfig 一致，不产半截引用）", () => {
+    const refs = collectChainRefs({}, [
+      { id: "m" },
+      { providerID: "p" },
+      { providerID: "", id: "m2" },
+      { providerID: "p", id: "m3" },
+    ])
+    expect(refs.map((r) => `${r.providerID}/${r.id}`)).toEqual(["p/m3"])
+  })
+
   test("collectBuiltinChainRefs：内置链的 `variant` 字段要收", () => {
     const refs = collectBuiltinChainRefs('export const DEFAULT_FALLBACKS = { build: [{ providerID: "p", id: "m", variant: "v" }] }')
     expect(refs[0]!.variant).toBe("v")

@@ -24,6 +24,7 @@ import {
   parseConfig,
   pickPaidCandidate,
   planRetry,
+  queueNeedsNormalization,
   resetState,
   rotateFreeModel,
   sameFreeQueue,
@@ -476,6 +477,17 @@ describe("全局 free 队列：合并 / 轮转 / 成员判定", () => {
     expect(sameFreeQueue(seed, [mk("b"), mk("a"), mk("c")])).toBe(false)
     expect(sameFreeQueue(seed, [mk("a"), mk("b")])).toBe(false)
   })
+
+  test("queueNeedsNormalization：无文档 / 已规范化 ⇒ false；含移除成员 / 重复 / 非法项 / 顺序差异 ⇒ true", () => {
+    const doc = (queue: unknown[]) => ({ schema: "model-fallback-free-queue-v1", queue })
+    expect(queueNeedsNormalization(seed, undefined)).toBe(false)
+    expect(queueNeedsNormalization(seed, doc([mk("c"), mk("a"), mk("b")]))).toBe(false)
+    // 含已从 seed 移除的成员 ⇒ 磁盘需回写（否则重加 seed 时复活历史位置）
+    expect(queueNeedsNormalization(seed, doc([mk("c"), mk("gone"), mk("a")]))).toBe(true)
+    // 重复项 / 非法项 ⇒ 规范化后长度不同
+    expect(queueNeedsNormalization(seed, doc([mk("c"), mk("c"), mk("a"), mk("b")]))).toBe(true)
+    expect(queueNeedsNormalization(seed, doc([mk("c"), { id: "bad" }, mk("a"), mk("b")]))).toBe(true)
+  })
 })
 
 describe("mergedCandidates — 两段候选合并（ADR D1 / D13）", () => {
@@ -728,6 +740,18 @@ describe("buildChainWithTiers — 段标记与付费归属优先去重（ADR D1�
     // ⚠ 「在 free 档内」的判据是**链上位置**（tiers[index]），不是「当前模型是免费模型」
     expect(built.chain.map((m) => m.id)).toEqual(["only-free", "f2", "m1"])
     expect(built.tiers).toEqual(["paid", "free", "paid"])
+  })
+
+  test("headTier=free：仅队列重排触发的重建保持当前模型在 free 段内", () => {
+    const built = buildChainWithTiers(
+      { providerID: "opencode", id: "f1" },
+      [{ providerID: "opencode", id: "f2" }, { providerID: "opencode", id: "f1" }],
+      [{ providerID: "paid0", id: "m1" }],
+      "free",
+    )
+    expect(built.chain.map((m) => m.id)).toEqual(["f1", "f2", "m1"])
+    expect(built.tiers).toEqual(["free", "free", "paid"])
+    expect(built.freeKeys.has("opencode/f1")).toBe(true)
   })
 
   test("free 段缺省时：全部是 paid（行为与今天一致）", () => {

@@ -9,10 +9,10 @@
 | Author | architect（主会话） |
 | Parent | `ADR-role-aware-permissions`（分角色写集门控 + D5 八项免宣称）、`ADR-role-session-identity`（身份解析与 session 分区）、`ADR-front-multi-backend`（同一 worktree 单写入者）、`ADR-host-control-state-evidence-isolation`（控制面写入与证据窗隔离）。⚠ **术语消歧**：本篇的「handoff」= **降级会话交接**（同一工作树的会话接力）；与 `ADR-backend-handoff-role-class` 的「handoff」= **能力类交接**（派发后端交回主会话）**同名不同构** |
 | 关联 change | **两刀**：`model-fallback-free-tier`（**已归档** 2026-12-15 ⇒ `openspec/changes/archive/2026-12-15-model-fallback-free-tier/`）+ `model-fallback-handoff-tier`（**已归档** 2026-12-15 ⇒ `openspec/changes/archive/2026-12-15-model-fallback-handoff-tier/`）；**手动交接入口**（D15）：`model-fallback-manual-handoff`（**已归档** 2026-12-20 ⇒ `openspec/changes/archive/2026-12-20-model-fallback-manual-handoff/`） |
-| AC 映射 | **V1**（链与档位）↔ `model-fallback-free-tier` 的 **AC2–AC10 + AC16**（规格 §2.1 A1–A14）；**V2–V6**（交接对象 / 事务与租约 / 收尾期冻结 / 失败路径 / 交接上限）↔ `model-fallback-handoff-tier` 的 **AC1–AC16**（规格 §2.2–§2.4）；**V7**（落地登记）↔ 两刀的登记项（free-tier 的 AC1 / AC15 + handoff-tier 的 AC18）；**V8**（回归）↔ 两刀共用；**V9–V12**（探针）↔ `model-fallback-handoff-tier` 的**探针门**章节。逐条口径以各 change 的 proposal 为准 |
+| AC 映射 | **V1**（链与档位）↔ `model-fallback-free-tier` 的 **AC2–AC10 + AC16**（规格 §2.1 A1–A14）；**V2–V6**（交接对象 / 事务与租约 / 收尾期冻结 / 失败路径 / 交接上限）↔ `model-fallback-handoff-tier` 的 **AC1–AC16**（规格 §2.2–§2.4）；**V7**（落地登记）↔ 两刀的登记项（free-tier 的 AC1 / AC15 + handoff-tier 的 AC18）；**V8**（回归）↔ 两刀共用；**V9–V12**（探针）↔ `model-fallback-handoff-tier` 的**探针门**章节；**V13–V17** ↔ `model-fallback-manual-handoff`；**V18**（全局 free 队列 2026-12-22 修订）↔ 用户确认的四项设计选择（本修订批，无独立 openspec change）。逐条口径以各 change 的 proposal 为准 |
 | 工作规格 | `.rddf/reviews/model-fallback-handoff-spec.md`（落地登记清单 + 判据全表 + 载荷表 + 落点字段） |
-| 审稿报告 | `.rddf/reviews/model-fallback-handoff-arch-review.md`（审查链、各轮 finding 与闭合证据、遗留清扫）；2026-12-16 治理/收口批：`.rddf/reviews/model-fallback-handoff-tier-governance-review.md`；2026-12-20 D15 手动交接入口批：`.rddf/reviews/model-fallback-manual-handoff-review.md` |
-| 修订 | **2026-12-20**：补录 **D15 手动交接入口**（`/handoff-save` → `/handoff-resume`）+ D12 ② 新增终态（手动 pending ⇒ 自动路径让位并释放收尾态）+ V13–V17；关联 change `openspec/changes/archive/2026-12-20-model-fallback-manual-handoff/`（2026-12-20 归档）。**无决策反转**（选项表 J 的落地）。**2026-12-20 签批**：用户口令「执行第 2 步」⇒ Status `Proposed → Accepted`（本行与 Status 行为签批记录，无决策内容变更）。**2026-12-22**：D1/D13 修订 —— `free` 从按 agent 对象改为**全局数组 + 全局持久化队列**（跨会话共享，硬不可用轮转至队尾；旧对象形态兼容合并去重 + 告警） |
+| 审稿报告 | `.rddf/reviews/model-fallback-handoff-arch-review.md`（审查链、各轮 finding 与闭合证据、遗留清扫）；2026-12-16 治理/收口批：`.rddf/reviews/model-fallback-handoff-tier-governance-review.md`；2026-12-20 D15 手动交接入口批：`.rddf/reviews/model-fallback-manual-handoff-review.md`；2026-12-22 全局 free 队列修订批：`.rddf/reviews/model-fallback-handoff-tier-2026-12-22-review.md` |
+| 修订 | **2026-12-20**：补录 **D15 手动交接入口**（`/handoff-save` → `/handoff-resume`）+ D12 ② 新增终态（手动 pending ⇒ 自动路径让位并释放收尾态）+ V13–V17；关联 change `openspec/changes/archive/2026-12-20-model-fallback-manual-handoff/`（2026-12-20 归档）。**无决策反转**（选项表 J 的落地）。**2026-12-20 签批**：用户口令「执行第 2 步」⇒ Status `Proposed → Accepted`（本行与 Status 行为签批记录，无决策内容变更）。**2026-12-22**：D1/D13 修订 —— `free` 从按 agent 对象改为**全局数组 + 全局持久化队列**（跨会话共享，硬不可用轮转至队尾；旧对象形态兼容合并去重 + 告警）；选项表 Q、V18。**签批依据**：用户 2026-12-22 会话内确认四项设计选择（全局 free 数组 / 持久化全局队列 / 仅硬不可用轮转 / 旧形态兼容）；本批**取代** D1「按 agent 对象」形态（**形状取代**，不反转「两段模型 + 按错误类选段」决策） |
 
 ## 背景与问题
 
@@ -62,7 +62,7 @@
 
 有效链 = `[当前模型] + free 队列（所有 agent 共享）+ chains[agent]`，由 `buildChain` 组装。**段归属由组链时的来源决定，不新增配置字段**（配置里写 `tier` 会让「free 与 paid 混排时谁先」变成隐式规则）。
 
-**全局队列轮转与持久化（2026-12-22 修订）**：`free` 由按 agent 的对象改为**全局数组**（旧 `{ "<agent>": [...] }` 形态兼容：按首次出现顺序合并去重并记录告警）；所有 agent 共享**同一个**队列。某个 free 模型**硬不可用**（`model-unavailable`：额度耗尽 / 401·403·404 / 模型不存在）时，该模型移到队尾，下一个成为头部并在重建后的链上被选中；队列顺序持久化到 `~/.local/share/opencode/model-fallback-free-queue.json`（`MODEL_FALLBACK_QUEUE` 可覆盖，测试隔离用），所有会话共享并跨 server 重启保留。`model-fallback.json` 的 `free` 顺序作为初始种子（新增成员按种子顺序追加队尾；从配置移除的成员丢弃）。**429 限流与 5xx 瞬时错误不调整队列**（维持原地退避 / 原链顺序推进）。
+**全局队列轮转与持久化（2026-12-22 修订）**：`free` 由按 agent 的对象改为**全局数组**（旧 `{ "<agent>": [...] }` 形态兼容：按首次出现顺序合并去重并记录告警）；所有 agent 共享**同一个**队列。某个 free 模型**硬不可用**（`model-unavailable`：额度耗尽 / 401·403·404 / 模型不存在）时，该模型移到队尾，下一个成为头部并在重建后的链上被选中（前提：未被冷却、且未被付费段去重）；队列顺序持久化到 `~/.local/share/opencode/model-fallback-free-queue.json`（`MODEL_FALLBACK_QUEUE` 可覆盖，测试隔离用），所有会话共享并跨 server 重启保留。`model-fallback.json` 的 `free` 顺序作为初始种子（新增成员按种子顺序追加队尾；从配置移除的成员丢弃并回写规范化队列文件，否则重加成员会复活历史位置）。**429 限流与 5xx 瞬时错误不调整队列**（维持原地退避 / 原链顺序推进）。队列重排触发的链重建**保留「当前模型已在 free 段」的段归属**（否则当前 free 模型的瞬时错误会被误导向付费段）；首次建链 / 用户 `/model` 切过仍按链首 `paid` 处理。写盘失败 ⇒ 本进程内存保持轮转后的顺序，直至下一次**轮转**写盘成功（无独立的重试写盘路径；该降级期间跨进程共享不可用；重启回磁盘旧顺序）。规范化回写失败只记日志，同样在下一次轮转写盘收敛；人工恢复口径 = 删除队列文件或手改 JSON 回到配置种子顺序。
 
 **去重以付费段归属为准**：同一模型同时出现在两段时，**丢弃 free 段的副本**（否则 `buildChain` 保留首个 ⇒ 该模型在付费段扫描里不可达 ⇒ 付费段静默缩水）。`free` 段缺失 / 为空 ⇒ 有效链与今天**逐字一致**。
 
@@ -180,7 +180,7 @@ free 段的尝试**独立计数**（不占 `state.switches >= chain.length * 2` 
 
 ### D13 适用范围与已知 fail-closed 缺口
 
-- **free 段对所有 agent 生效**（用户已定）：任何 agent 的当前模型硬不可用时先落**全局 free 队列头部**；`free` 未配 ⇒ 无 free 段，行为与今天一致。⚠ 插件当前在 `candidates[agent]` 为空时**整段 early return**（`plugins/model-fallback.ts:129`）⇒ 「某 agent 是否配置了候选」必须改成 **`chains ∪ free` 任一非空**，否则 free 段被静默丢弃。队列轮转与持久化见 D1 的 2026-12-22 修订。
+- **free 段对所有 agent 生效**（用户已定）：任何 agent 的当前模型硬不可用时先落**全局 free 队列头部**；`free` 未配 ⇒ 无 free 段，行为与今天一致。⚠ 「某 agent 是否配置了候选」已按 **`free ∪ chains` 任一非空**判定（`plugins/model-fallback.ts` retry 钩子）⇒ 只配 free 段的 agent 不会被整段跳过；否则 free 段被静默丢弃。队列轮转与持久化见 D1 的 2026-12-22 修订。
 - **交接只给主会话 `build`**（用户已定）：判定复用既有信号（`pair.json` 登记 + `role.json` 分区 `role_class` + `parentID`，与 `plugins/role-gate.ts:124` 同源）⇒ 被派发后端与子代理不产生交接，但照常享受 free 段降级。
 - **plan 侧会话不交接**（已知边界）。
 - **`pair.json` 不可读 ⇒ fail-closed（不交接）**：`isRegisteredBackend` 读失败返回 false（`plugins/role-gate.ts:34-42`）⇒ 一个 `pair.json` 丢失的后端会被误当主会话而发起交接。
@@ -204,7 +204,7 @@ free 段的尝试**独立计数**（不占 `state.switches >= chain.length * 2` 
 - **写入口 / 门控**：分区写入复用 `writeSessionRolePartitionLocked`（读-改-写 + 原子写 + `.role.lock` 内；D7）；工具权限 = **`ask`**（`opencode.jsonc` 的 build permission）；材料文件路径白名单 = `<stateRoot>/.rddf/state/handoff/` 内 `.json`/`.md`（拒符号链接）。
 - **取舍**：手动路径**不读** `handoff.enabled`（显式调用即用户授权，独立逃生口）；**不受** `handoff_depth ≤ 2` 约束（深度照实记录，「一个旧会话只交接一次」由墓碑保证）；`origin` 缺失的存量材料按 `auto`（不被手动接管）；`resumeHandoff` 预检-提交窗口以锁内 `requireManualPending` 复检收口（材料被 `--discard` ⇒ 不提交）。
 - **可重入**：同一目标会话重复接管 ⇒ `already-resumed`；提交成功而终态未写完 ⇒ 重跑补齐（判据 = 租约指向本会话 ∧（材料已回填本会话 ‖ 分区 `handoff_from` 记着该旧会话），防误墓碑无关旧会话）。
-- **落地登记**：`docs/model-fallback-usage.md` §4/§7、`docs/architecture/host-write-inventory.md` W7–W10、回滚清单 `.rddf/rollback/model-fallback.json` 重锚（`delete[]` 增两个 command 文件）；改动清单实质变化 ⇒ `model-fallback` / `model-fallback-handoff-tier` 条目退 `proving`，隔离副本演练 PASS 后回填 `last_drill` 并转回 `active`。
+- **落地登记**：`docs/model-fallback-usage.md` §4/§7、`docs/architecture/host-write-inventory.md` W7–W10、回滚清单 `.rddf/rollback/model-fallback.json` 重锚（`delete[]` 增两个 command 文件）；改动清单实质变化 ⇒ `model-fallback` / `model-fallback-handoff-tier` 条目退 `proving`，隔离副本演练 PASS 后回填 `last_drill` 并转回 `active`。**2026-12-22**：`commands/handoff-save.md` / `commands/handoff-resume.md` 删除 frontmatter `agent: build`（命令不再强制切 build agent 的配置模型，保持当前会话模型）；非 build 会话由 `handoff_save` / `handoff_resume` 工具自身拒绝（仅 build 主会话保存 / 接管；`semantic_only` 只读路径照常）⇒ 权限边界不靠 frontmatter 维持。
 
 ## 选项对比表
 
@@ -226,6 +226,7 @@ free 段的尝试**独立计数**（不占 `state.switches >= chain.length * 2` 
 | N. 用 `.role.lock` 做交接锁 | 否 | 同步 + 10 s + 非重入 + 与 `acquireLease` 同锁 ⇒ 交接期间全仓写拒 |
 | O. 「释放旧租约 → 新会话自行重占」 | 否 | case ④ 不校验原持有者 ⇒ 旧会话抢回 `gen+1` ⇒ 新会话首次写失败 |
 | P. 不做交接，只做 free 段降级 | 否 | 放弃用户诉求的核心：上下文压缩 + 回到健康付费模型 |
+| Q. free 队列按 agent 分开 / 仅进程内不持久化 / 队列落 `stateRoot` | 否（2026-12-22） | 与用户已定「所有 agent 统一全局 free 列表与全局唯一队列」冲突；仅内存不持久化 ⇒ 跨 server 重启丢失优先级、无法跨会话共享；落 `stateRoot` 是仓/工作树级而非全局单点，与「所有会话共享」不同构。**采纳**：全局数组 + 仓外持久化队列（见 D1 的 2026-12-22 修订） |
 
 ## 后果 / 代价
 
@@ -255,6 +256,9 @@ free 段的尝试**独立计数**（不占 `state.switches >= chain.length * 2` 
 - **冻结期内的治理任务无法推进**（用户裁决⑤ 的直接代价，不是缺陷）⇒ 冻结期有**上界**（`handoff.freezeTimeoutMs`）且在「交接确定不会发生」的所有路径上**立即释放**（D12 的四种终态）⇒ 不会永久冻结、不会留下无人接手的治理任务。
 - **分类器修正的误触发面**：`quota exceeded` 常见于**按分钟速率配额**（可退避重试的瞬时限流）⇒ 移入硬失败类会**跳过退避重试**并直接切免费模型 + 派发新会话（有副作用的动作）。备选「只用明确订阅词（`insufficient quota` / `subscription quota`）触发 free 段」**本次不采纳** —— 理由：文案形态不可靠（三种写法只命中一种，事实 3），而漏判的代价（继续在付费模型上撞墙）高于误判的代价；⇒ 取舍：**宁可误触发进 free 段，不可漏触发**。误触发时的兜底 = free 段是免费档 + 交接有四道闸门。
 - **交接「成立」判据的可观测性未实测**：D9 把交接成立定义为「新会话出现第一条 assistant 消息（或 `outcome` 成功）」，但插件侧**如何观测**到该消息未钉（`ctx.session.get`？消息事件？）⇒ 若不可观测 ⇒ 每次交接都在 120 s 后补偿 ⇒ 功能整体静默失败。同类缺口：`session.prompt` 钩子抛错是否真能挡住入站 prompt（D10 停工第①条）。⚠ `ADR-front-multi-backend` D11.3 已记录「进程内 execution 表 ⇒ 跨 server 实例不可靠」的同类前车之鉴 ⇒ 这两条与 `experimental.idle` 一并登记为**探针缺口**（V9–V11），不可观测者必须改判据或改写宣称面。
+- **全局队列的「同频」副作用（2026-12-22 修订的代价）**：一个 free 模型硬不可用会重排所有会话的优先级 ⇒ 多会话可能同刻落到同一新头部（herd）；这是「全局唯一队列」（用户已定）的直接代价，不做按 agent 隔离。
+- **队列持久化的写面与降级**：写盘走 `${queuePath}.lock` 锁目录 + `.tmp-<pid>-<ts>` 原子写临时文件，再 rename；写盘失败 ⇒ 本进程内存保持轮转顺序（dirty），直至下一次轮转写盘成功收敛 —— 该期间跨进程共享失效，重启会回到磁盘旧顺序。该写面按 W 级只登记未闭合（`host-write-inventory` W11）。
+- **分类器误判的全局持久爆炸半径（2026-12-22 修订）**：`quota exceeded` 若实为按分钟速率配额而被判 `model-unavailable` ⇒ 该 free 模型被**移到全局队尾并持久化** ⇒ 所有 agent / 所有会话 / 跨重启都优先别的模型（不再只是本会话跳过退避）；**无自动回迁机制**（种子顺序只决定新增成员的入队位置；已存在成员的优先级只能靠删队列文件 / 手改 JSON 恢复）；若该模型同时是某些 agent 的默认模型（如 `deepseek-v4.1-flash-free`），会连带降级这些 agent 的默认模型。人工恢复路径 = 删除 `~/.local/share/opencode/model-fallback-free-queue.json`（回到配置种子顺序）。
 
 **已知边界（如实登记，本次不修）**
 
@@ -272,6 +276,7 @@ free 段的尝试**独立计数**（不占 `state.switches >= chain.length * 2` 
 **回滚口径**
 
 - 删掉 `free` 段 ⇒ 有效链与今天一致（D1 缺省即开关），无需数据迁移。
+- **队列文件残留（2026-12-22 修订）**：机制退役 / 回滚后 `~/.local/share/opencode/model-fallback-free-queue.json`（及 `.lock` 目录、`.tmp-*` 临时文件）会留在盘上；若之后重新启用而配置种子未变，旧文件顺序会被读回（头部不一定是配置首项）⇒ 退役时手工删除该文件（或其不被任何代码引用即无副作用；删掉 `free` 段本身已足以让队列失效，因为无 free 段即无队列消费方）。恢复人工口径：删除队列文件即回到配置种子顺序。
 - 关闭交接（配置项 `handoff.enabled`，**缺省 false**）⇒ D12 的**交接可行性预检**第 ① 项不过 ⇒ **不冻结**（治理面照常可写、治理任务留在本会话做）、**不派发新会话**；free 段降级**仍生效**（收尾在免费模型上做完）⇒ 承诺的是「**无跨会话残留 + 不冻结**」，**不是零变化**（free 段仍会换模型 ⇒ 链与额度面有变化）；墓碑 / 角色分区 / 租约均无跨会话残留。
 - 关闭 free 段 + 关闭交接 ⇒ 回到今天的行为面；⚠ **分类器改动必须与 free 段同批撤销**（`quota exceeded` 从 `RATE_LIMIT_PATTERN` 移入 `SUBSCRIPTION_PATTERN` 是**独立于 free 段**的行为变更：不撤销则 `quota exceeded` 从「限流 ⇒ 退避重试」变成「硬失败 ⇒ 立即换链」）⇒ 「行为等价」只在**两者同批撤销**时成立。
 
@@ -304,3 +309,7 @@ free 段的尝试**独立计数**（不占 `state.switches >= chain.length * 2` 
 - [ ] V15 **手动优先**（§2.7 M4）：pending manual ⇒ 自动路径让位（`stage=manual-pending`，不冻结 / 不注入 / 释放已有收尾态）；自动侧锁内互斥（复检 + marker + 骨架写）+ `backfillToSession` / `commitHandoffOwnership` 锁内复检（含 `create` 期间 TTL 过期覆盖与 `--discard` 竞态 ⇒ 拒提交）
 - [ ] V16 **权限与 fail-closed**（§2.7 M5）：`handoff_save` / `handoff_resume` = `ask`；`pair.json` / `role.json` / claims 损坏或 `work_root` 不符 ⇒ 拒；目标会话须全新且非派发后端；材料路径白名单仅 handoff 目录内 `.json`/`.md` 且拒符号链接；`semantic_only` / `.md` 零写
 - [ ] V17 **落地登记**（§2.7 M6）：usage doc / host-write-inventory / CHANGELOG 同步；回滚清单重锚 + 两条目退 `proving` → 演练 → 回填 `last_drill` + `active`
+
+**全局 free 队列（2026-12-22 修订；D1 / D13）**
+
+- [ ] V18 **全局 free 队列**：`free` 为全局数组（旧 `{agent:[...]}` 形态兼容合并去重 + 告警）；硬不可用（`model-unavailable`）且失败模型在队列 ⇒ 移到队尾 + 持久化到 `~/.local/share/opencode/model-fallback-free-queue.json`（`MODEL_FALLBACK_QUEUE` 可覆盖），新头部入选（未被冷却且未被付费段去重）；429 / 5xx 不调整队列；跨会话共享 + 重启恢复；配置移除成员回写规范化（重加追加队尾）；写盘失败内存 dirty 保序（下一次轮转写盘收敛）；队列重排重建保留「当前模型已在 free 段」的段归属（不破坏 V1 链首 paid 不变式）

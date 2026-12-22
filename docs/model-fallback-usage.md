@@ -190,7 +190,7 @@ opencode service restart
   - **硬不可用**（额度耗尽 / `401`·`403`·`404` / `model not found` / 变体不可用）⇒ **先落 free 段**（免费档）；free 段用完 ⇒ 落付费段。
   - **瞬时错误**（5xx / 网络）与**普通限流**（429）⇒ **跳过 free 段**（原地退避 / 等待后落付费段）⇒ 不误切到弱模型。
   - **已经在 free 档内**（当前模型就是免费模型）⇒ 瞬时错误**优先在 free 段内**换候选，**不回落付费段**；free 段用完 ⇒ 直接放弃（把原始错误报给你）。
-- **硬不可用时队列轮转**（全局 free 队列）：失败的模型在 free 队列里 ⇒ 移到队尾并写入 `~/.local/share/opencode/model-fallback-free-queue.json`（所有会话共享）⇒ 新队列头部成为下一次 free 候选；若失败的是付费模型（不在队列）⇒ 不轮转，仍落 free 队列头部。429 限流与 5xx 瞬时错误**不**轮转。
+- **硬不可用时队列轮转**（全局 free 队列）：失败的模型在 free 队列里 ⇒ 移到队尾并写入 `~/.local/share/opencode/model-fallback-free-queue.json`（所有会话共享）⇒ 新队列头部成为下一次 free 候选（未被冷却且未被付费段去重时）；若失败的是付费模型（不在队列）⇒ 不轮转，仍落 free 队列头部。429 限流与 5xx 瞬时错误**不**轮转。
 - 按候选顺序往后跳，**跳过冷却中的模型**（失败的模型冷却 5 分钟，冷却是**进程级**的：provider 挂了就是挂了，所有会话都跳它）。
 - 走到链尾还能**绕回链首**（如果链首的冷却已过、它已恢复）—— 绕回发生在**段内**。
 - 一轮用户输入内的换链次数有上限（链长 × 2），超了直接放弃；**free 段的切换单独计数**，不吃付费链的这个上限。
@@ -226,9 +226,9 @@ opencode service restart
 
 - **全局一段**：不再按 agent 配置；所有 agent 使用同一个全局队列（顺序即队列顺序，头部最先尝试）。旧形态 `{ "<agent>": [ ... ] }` 仍兼容 —— 会按各 agent 首次出现顺序**合并去重**并记录告警日志，建议尽快改为全局数组。
 - **段序**：有效链 = `[当前模型] + free 段（全局队列）+ 付费段（chains）` ⇒ **硬不可用时先落 free 段**。
-- **队列轮转（硬不可用）**：失败的 free 模型**移到队尾**，下一个成为头部并在重建后的链上被选中；再失败则继续轮转。队列顺序持久化到 `~/.local/share/opencode/model-fallback-free-queue.json`（`MODEL_FALLBACK_QUEUE` 可覆盖路径，测试隔离用），**所有会话共享并跨 server 重启保留**；配置文件里的 `free` 顺序仅作为初始种子（新增模型追加到队尾，从配置删除的模型会从队列移除）。
+- **队列轮转（硬不可用）**：失败的 free 模型**移到队尾**，下一个成为头部并在重建后的链上被选中（前提：未被冷却、且未被付费段去重）；再失败则继续轮转。队列顺序持久化到 `~/.local/share/opencode/model-fallback-free-queue.json`（`MODEL_FALLBACK_QUEUE` 可覆盖路径，测试隔离用），**所有会话共享并跨 server 重启保留**；配置文件里的 `free` 顺序仅作为初始种子（新增模型追加到队尾，从配置删除的模型会从队列移除并回写队列文件）。写盘失败时本进程内存保持轮转顺序（至下一次轮转写盘成功收敛；该期间跨进程共享不可用；规范化回写失败同样在下次轮转写盘收敛）。人工恢复队列顺序 = 删除 `~/.local/share/opencode/model-fallback-free-queue.json` 或手改该 JSON（回到配置种子顺序）。队列重排不影响已在 free 档内的会话的段归属（瞬时错误 / 429 仍在 free 段内换候选）。
 - **不轮转的情形**：429 限流（`rate-limited`）与 5xx 瞬时错误**不调整队列**，维持原地退避 / 按原链顺序推进。
-- **无内置默认**：缺省即空 ⇒ 没有 free 档 ⇒ 行为与今天一致（`oracle` / `metis` 当前即如此）。
+- **无内置默认**：缺省即空 ⇒ 没有 free 档 ⇒ 行为与今天一致（对所有 agent 生效；本仓当前配置了 6 个全局 free 模型）。
 - **同一个模型不能与 `chains` 重复**：去重**以付费段归属优先** ⇒ 重复项的 `free` 副本被丢弃 ⇒ `free` 段被吃空 ⇒ **配了但没反应**（单测仍全绿）。
 - **不判定「是不是真的免费」**（无价格元数据）⇒ 「免费」由你在配置里声明；仍需实测可用（免费档被下架更频繁）。
 - **catalog 存活守卫覆盖本段**（`scripts/model-catalog-check.ts`）⇒ free 段的死 id 会在核验里报出来（否则解析期硬失败，降级接不住）。
@@ -288,6 +288,7 @@ opencode service restart
 - **只预览**：`--dry-run`（同参数拼写 `dry_run: true`）；**只读语义 / 跨机粘贴**：`--semantic-only`（或直接给 `.md` 路径）⇒ 零写、不接管身份。`path` 只接受 `<stateRoot>/.rddf/state/handoff/` 目录内的 `.json` / `.md`（不接受任意路径；目录内的符号链接也被拒）；跨机粘贴请直接把 `.md` 文本贴进对话，或先把 `.md` 放进本项目的 handoff 目录再传路径。
 - **撤销**：`/handoff-save --discard`（`handoff_save` 传 `discard: true`）⇒ 删本会话 pending 的手动材料 JSON + `.md`；不动租约 / 墓碑。
 - **权限**：`handoff_save` / `handoff_resume` 在 build 的 permission 里是 **`ask`**（调用需用户确认 —— 它们会写状态文件 / 改指租约 / 写墓碑）；非 build agent 没配该键（默认放行），但运行时被工具自身拒（仅 build 主会话可保存 / 接管；非 build 只能走 `semantic_only` 只读）。
+- **命令不绑定 agent**：`commands/handoff-save.md` / `commands/handoff-resume.md` 的 frontmatter 已移除 `agent: build`（2026-12-22）⇒ 执行 slash command 时**沿用当前会话模型**，不切回 build 配置的模型；非 build 会话执行会被工具自身拒绝（同上），不会自动切到 build。
 - **限制**：接管**只支持 build 主会话**；手动路径**不受** `handoff_depth ≤ 2` 约束（深度照实记录；「一个旧会话只交接一次」由墓碑保证）；接管**不切模型**（要换模型你自己 `/model`）；材料与接管会话须在**同一 `workRoot`**（否则报 `work-root`）。
 - **与 `handoff.enabled` 的关系**：手动入口**不读** `handoff.enabled`（它是独立于自动交接的手动逃生口）；`handoff.enabled=false` 只关自动冻结/派发。
 - ⚠ **门控面同自动路径**：接管后旧会话只在 `edit` / `write` 面被拦（`shell` / `patch` / Code Mode 仍可绕开；与写门八项免宣称同口径）；`git commit` 经 commit-gate 的墓碑读点被拒。
