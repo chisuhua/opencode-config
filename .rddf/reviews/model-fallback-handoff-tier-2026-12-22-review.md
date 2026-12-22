@@ -61,7 +61,7 @@ NITS（已看，不改，记录）：`queueDocList` 不校验 `schema`（未知 
 
 - `bun test tests/model-fallback-core.test.ts tests/model-fallback-plugin.test.ts tests/model-catalog.test.ts tests/model-config-schema.test.ts tests/model-fallback-chains.test.ts tests/rollback-manifests.test.ts tests/rollback-registry.test.ts tests/config-guards.test.ts`：**435 pass / 0 fail**。
 - 本批提交时经 commit-gate 跑 `bun test tests/` 与 `bash scripts/check-upstream-anchors.sh`（见 commit 日志）。
-- 回滚机制：`model-fallback` 清单 edits #28（W7–W11 find 锚点）随 W11 文本同步；registry 两条目按 V8 转 `proving`、撤 `last_drill`；提交后跑 `bun scripts/rollback-drill.ts .rddf/rollback/model-fallback.json`（隔离副本）→ PASS 后回填 `last_drill` 并转回 `active`。
+- 回滚机制：`model-fallback` 清单 edits #28（W7–W11 find 锚点）随 W11 文本同步，并新增一条 `tests/model-catalog.test.ts` 新增 collector 用例块的回滚锚点（`2007293`；首次 drill 因用例残留失败 ⇒ 补锚后重跑）；registry 两条目按 V8 转 `proving`、撤 `last_drill`；**隔离副本 drill PASS**（基线 `200729320c22974e91768d484f3a62c2a888d048`）⇒ 已回填 `last_drill` 并转回 `active`。
 - oracle / critic 均只读未跑测试（按各自纪律）；critic 列出的实跑建议见下（未在本批自动化的部分记 backlog / 人工验收项）。
 
 ## 5. 后续 / 验证建议（未在本批自动化）
