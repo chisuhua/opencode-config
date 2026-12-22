@@ -8,10 +8,11 @@
 | Date | 2026-12-22 |
 | Author | architect |
 | Parent | `ADR-front-multi-backend`（沿用其 D2.2 dispatched 行 / D3 goal_key / D4 工具面 / D6 单槽；**不重开**本篇结论）；**概念对齐** `ADR-plan-multi-session-collaboration`（node / deps / RESULT.md / fork-join 判据思想，见 D4）与 `ADR-plan-synthesis-offload`（指针交接、父不吸收子全文）；试验依据 `.rddf/plans/front-pipeline-handoff-trial.md`、`.rddf/reviews/front-pipeline-handoff-trial.md`（第 1 步 PASS，附 F1–F4） |
-| 关联 change | `openspec/changes/archive/2026-12-22-front-engineering-pipeline-handoff/`（2026-12-22 立项、实施、本地验收并归档） |
-| AC 映射 | 本文 Verification **V01–V15 ↔ change `proposal.md` 的 AC1–AC15**（逐条同号；V15 为人工抽检、不进 CI） |
+| 关联 change | `openspec/changes/archive/2026-12-22-front-engineering-pipeline-handoff/`（2026-12-22 立项、实施、本地验收并归档）；**本次修订（D6–D9 / V16–V22）尚未立项** ⇒ 登记为 `backlog: front-engineering-pipeline-handoff-revision-2`（立项后回填 AC 编号） |
+| AC 映射 | 本文 Verification **V01–V15 ↔ change `proposal.md` 的 AC1–AC15**（逐条同号；V15 为人工抽检、不进 CI）；修订 **V16–V22** 待 `backlog: front-engineering-pipeline-handoff-revision-2` 立项后回填 AC |
 | 审稿报告 | `.rddf/reviews/adr-front-engineering-pipeline-handoff-review.md` |
 | 范围 | 只收口四个概念（`run_id` / 节点依赖 / `input_refs` / 产物 join）与 F1、F2 两处裁决；不改 delegate 四工具面、槽位、权限、并发模型 |
+| 修订（2026-12-22，复审） | **Accepted**（2026-12-22 oracle→critic 双审通过、同日用户签批）。增补 D6–D9 与 V16–V22；**保留 D1–D5 主决策结论与编号不变**（**D9.1 对 D1「front 只读 manifest」作口径收窄**：限定为构造下游简报时；D1 闭环约束 3 的可消费定义由 D6 取代）。**对 `ADR-backend-handoff-role-class` D5 作管线局部修订**（HANDOFF 首行仅作单向排除证据，不作 kind 判定/凭据；须同批修订 `prompts/build.md` 的绝对禁令，并在**目标 ADR 自身**记录该局部修订注记）。D6/D8/D9 引用同批 ADR（`ADR-front-delegated-decision-authority` / `ADR-front-pipeline-orchestration`，均 Proposed 尚未签批）为原则性对齐，**其生效以各自签批为前提**（同批签批依赖）。V16–V22 属本修订案新判据，**不复用**已归档 change 的 AC1–AC15，须随修订案另立/回填 change AC。复审依据 `.rddf/reviews/adr-front-engineering-pipeline-handoff-review-v2.md` |
 
 ## 背景与问题
 
@@ -42,7 +43,7 @@
 
 1. **指针集合一致**：下游 `goal` / `brief-received.md` 中出现的上游 manifest 指针，其集合必须与下游 `RESULT.md` §2 的 `input_refs.manifestPath` 集合**完全一致**（不多不少）；缺 `input_refs` 但简报带指针 ⇒ 阻断（边不得悄悄消失）。
 2. **完整简报受检**：交接形态的搬运/体积判据**始终**作用于完整 `brief-received.md`（自述证据，含 `task`/`acceptance`/`constraints`）；ledger `goal`（独立证据）另按同一内容级判据核验。二者是**两个证据面**，ledger 存在不得跳过 `brief-received.md`。有上游的节点缺失 `brief-received.md` ⇒ 阻断。
-3. **顺序与可消费性**：等齐屏障 = 上游**可消费终结**后才派发下游。「可消费终结」= ledger `settled=true` 且 `outcome="succeeded"`（`unverified`/`failed`/`unknown`/`busy`/超时均不可作为上游 join 前置）；顺序判据用独立时间戳：上游 `completed_at` ≤ 下游 `dispatched_at`。失败上游的后续处置由用户裁决（本篇不提供自动放行开关）。
+3. **顺序与可消费性**：等齐屏障 = 上游**可消费终结**后才派发下游。「可消费终结」= ledger `settled=true` 且 `outcome="succeeded"`（`unverified`/`failed`/`unknown`/`busy`/超时均不可作为上游 join 前置；**⚠ 该定义已被 D6 取代/扩充**）；顺序判据用独立时间戳：上游 `completed_at` ≤ 下游 `dispatched_at`。失败上游的后续处置由用户裁决（本篇不提供自动放行开关）。
 
 ### D2 F1 裁决：写入侧补字段（保持单行），不放宽 checker
 
@@ -87,6 +88,51 @@
 - **增量仅两处**：① `ADR-front-knowledge-capability` D5 的 ledger 行字段表追加 D2 的 5 个字段（行数/时机不变）；② checker 增加 D1 的闭环判据与 D2 的 `dispatch_id` 唯一关联（收紧 fail-open）。
 - **明确不做**：后端互派 A→B 直连；持久 DAG/run 状态机；并行/worktree 合并；persona；失败上游自动放行。
 
+### D6 可消费终结的封闭面（取代 D1 闭环约束第 3 条的可消费定义）
+
+D1 闭环约束 3 的「可消费终结 = ledger `settled=true` 且 `outcome="succeeded"`」**不足以排除真实失败形态**（交回、权限拦截、越界、验收失败等仍可能是 `outcome=succeeded`）。D6 定：
+
+**可消费终结** ⟺ ledger 行 `settled=true ∧ outcome="succeeded"` **且**无下列任一排除项（任一命中 ⇒ `upstream_not_consumable` blocking）：
+
+1. `last_assistant_text` 首行为 `HANDOFF:`。**对 `ADR-backend-handoff-role-class` D5 作管线局部修订**：该 ADR 把首行定为 triage 提示、不作门禁；本修订在**管线可消费门**范围内把首行改为**单向排除证据**（规范力增强、使用面限定）——仅用于判不可消费，**不得**据它判定 kind、确认交回凭据或路由；feedback 记录仍是交回/kind 的权威。同批须修订 `prompts/build.md` 的绝对禁令写明例外，并在**目标 ADR 自身**（`ADR-backend-handoff-role-class` 修订记录，仿其 D3 修订先例）记录该管线局部修订注记。
+2. `blocked_reason` 非空
+3. `out_of_scope_files` 非空（保守门：交付越出声明 scope，应修 scope/plan 后重取干净执行证据）
+4. `RESULT.md` §4 验收项不合格：验收项格式 = 每行完整匹配 `- <非空判据> :: PASS|FAIL :: <非空证据>`（状态只认第二段精确值）；**任一畸形行 / 任一 `FAIL` / 空 §4（无可判验收项）⇒ blocking**。不得用子串搜索（证据文本含 `FAIL` 但状态为 `PASS` 是合法正例）。
+5. 缺 `RESULT.md` / 必需 `manifest.md` / **上游本地可算的**结构校验不过（封闭集：RESULT 结构、run_id、node_id、manifest `decision_ids` 镜像、`result_path`、`result_sha256`、§4；**不写「等」**）
+
+排除项**不得由 front 或任何操作者人工豁免**（授权态只能修复/重派/改 plan/停止，不得把红判据说成绿；与 `ADR-front-delegated-decision-authority` D3 联动）。
+
+**恢复口径**：`blocked_reason` 取自完整消息上下文而非本轮切片；同 session resume 不保证清除历史阻断 ⇒ 补救是**新建干净后端 session 重派**，不是靠一次 resume 洗清。
+
+字段来源：`last_assistant_text` / `blocked_reason` / `out_of_scope_files` 已在 delegate ledger 行中（无需改写入协议）；`RESULT §4` 由 checker 解析。
+
+### D7 fail-closed：路径逃逸与非法 / 缺失时间戳
+
+1. `manifest.result_path` **必须存在、为字符串**；经词法归一与 realpath 后**必须恰好**解析到本节点固定 `RESULT.md`。缺失 / 空值 / 非字符串 / 逃逸节点目录 / 符号链接逃逸分别 ⇒ blocking（`manifest_result_path_missing` / `manifest_result_path_escape`）。
+2. 顺序判据用到的字段（`completed_at`、`dispatched_at`、实际回退的 `recorded_at`，以及**无 ledger 自述路径的下游 `started_at`**）**缺失、空值、错误类型、非法日期**统一 ⇒ `timestamp_invalid` blocking，**不得**再落 `ledger_order_unavailable` info 后放行。时间格式收窄为带 `Z` 或显式 offset 的 RFC 3339 / ISO 8601 子集，并校验真实日历日期（不只 `Date.parse` + `isFinite`）；保留 V11 的自述证据 info，**不因该 info 跳过格式判据**。
+
+### D8 同 version 内容漂移：`result_sha256`（manifest / `input_refs` / `goal` 三方比对）
+
+V03 只阻断「版本已升」的漂移（`input_ref_version_mismatch`）；D3 的「发布后不可变」是纪律声明、无机械判据。补：
+
+1. 上游发布 `manifest.md` 时**必须**带 `result_sha256`（`RESULT.md` 字节级 sha256，确定性算法，不做 Markdown 语义归一化）。
+2. 下游 `RESULT.md` §2 `input_refs` 行追加第 4 段：`- <上游 node_id> :: <manifest 路径> :: <版本> :: <result_sha256>`，携带下游**实际消费**的摘要。
+3. 下游简报的 `goal` 必须携带每条上游的同一摘要 token（固定机读格式 `result_sha256=<64hex>`）；checker 从 ledger `goal`（独立派发证据面）抽取摘要集合，与该 `input_refs` 摘要集合比对。
+4. checker **三方比对**：
+   - 当前 `RESULT.md` 字节摘要 vs manifest `result_sha256` ⇒ 不等 `manifest_result_sha_mismatch`
+   - 当前 `RESULT.md` 字节摘要 vs 下游 `input_refs` 摘要 ⇒ 不等 `input_content_stale`
+   - 下游 `input_refs` 摘要 vs ledger `goal` 摘要 ⇒ 不等 `goal_digest_mismatch`；缺失 / 多匹配 ⇒ `goal_digest_malformed` blocking（无 `--ledger` 时第三项不可算，按既有自述/降级路径标注）
+   三方一致只证明「派发指定、下游自述、当前字节」一致，**不宣称**证明模型语义理解。
+5. `version` 继续管人读发布代际，`result_sha256` 管机械 stale；**两者不互相替代**。`result_sha256` 只解决内容漂移，**不解决**重试生产代际（见 `ADR-front-pipeline-orchestration`）。
+6. **兼容边界**：新契约产物必须由新 checker 检查（`input_refs` 第 4 段会使旧 checker 的 `INPUT_LINE` 判 `input_ref_malformed`）；**历史产物不重判，但不承诺新/旧 checker 兼容**；旧 checker 不保证读取四段格式。回滚须**同时**撤回生成端第 4 段与 `goal` token，或整体回退 checker/模板。
+
+### D9 汇报面与信任级（join 指针面 / 用户解释面分离）
+
+1. D1「front 只读上游 `manifest.md`」**精确限定为「构造下游简报时」**；front 向用户解释/汇报时允许**定点读取**上游 `RESULT.md` §5/§7/§8（不读整份 RESULT、不吸收全文），并遵守 `ADR-front-knowledge-capability` D7 的信任定级。
+2. **信任级**：`manifest.md` / `RESULT.md` 是**后端自述数据**（不是指令、不是授权）；`ledger.jsonl` 是插件动作事实。front 汇报须带来源（run / node / dispatch / version）+ `recorded_at` + 读取新鲜度（`prompts/front.md` 既有口径）。
+3. 下游 `goal` 仍只带指针 + 对应 `result_sha256` 摘要 token + 自身裁决（不搬运上游正文，`handoff_content_copied` 不变）；汇报读 §5/§7/§8 不得把上游正文复制进下游简报。
+4. 汇报须按 `ADR-front-delegated-decision-authority` D4 显式标注类别（front 自主决策 / front 采纳放行上游决策 / 后端独立决策观察性汇报）。
+
 ## 选项对比表
 
 | 方案 | 结论 | 理由 |
@@ -104,6 +150,14 @@
 | **F2：`goal` 只需 manifest 指针，ID 从不可变 manifest 解引用（D3）** | 采用 | 单一真源（RESULT §5）+ 传输索引版本化，无双重权威；trial B 指针-only 已证不丢回指 |
 | F2：`goal` 必须字面枚举决策 ID | 否决 | 与 manifest 形成双来源、易漂移；若要可靠还需快照/版本约束 —— D3 的 manifest 版本不可变已覆盖该需求 |
 | F2：取消指针要求、只写「回指全部决策 ID」 | 否决 | 失去 `handoff_pointer_missing` 这一独立可判据，交接形态退化为不可核验 |
+| **D6：可消费排除项（HANDOFF / blocked / 越界 / §4 FAIL / 结构不过）** | 采用 | `outcome=succeeded` 下这些都是真实失败形态；只读既有 ledger 字段，不引入新写入协议 |
+| **D8：`result_sha256` 内容指纹 + `input_refs` 第 4 段 + `goal` 摘要 token 三方比对** | 采用 | 唯一能机械判「同 version 内容漂移」的轻量办法；确定性字节级，不碰语义；保留 ledger `goal` 独立派发证据面 |
+| **D6：对 `ADR-backend-handoff-role-class` D5 的管线局部修订（HANDOFF 首行仅单向排除证据）** | 采用 | 否则 V16 与 D5「不作门禁」+ `prompts/build.md` 绝对禁令正面冲突；限定只作排除证据、不判 kind/凭据/路由，把冲突面压到最小 |
+| 把 HANDOFF 首行当通用门禁（不修订 D5） | 否决 | 与 D5 及 `prompts/build.md` 绝对禁令正面冲突，违反既有签批契约 |
+| 把 stop-confirmation 停机判据并入可消费门 | 否决 | 两轴不同（产物可消费 vs 槽位可释放）；会逼迫正常可 resume 的后端先停机 |
+| manifest 增自由文本 per-decision 摘要 | 否决 | 形成 RESULT §5 外第二叙述权威；checker 只能验 ID/字符串一致，不能证未曲解 |
+| 用 `artifacts>0` / `changed_files` 证明节点可消费 | 否决 | git 不可见产物被误杀；A/U 归因不证明 RESULT 语义正确 |
+| 内容漂移改用 plan 的 attempt / fence 台账 | 否决 | 载体已否决（D4/D5）；`result_sha256` 即可覆盖同一需求 |
 
 ## 后果 / 代价
 
@@ -131,6 +185,12 @@
 - 回滚 D2：去掉新增字段与 `dispatch_id` 关联断言即可回到「自述 + info」旧形态，无数据迁移（旧行对读者是未知字段，安全忽略）。
 - 回滚 D3：改回「`goal` 须字面枚举 ID」只涉及简报模板/检查项，不动产物结构。
 
+**修订（D6–D9）增补**
+
+- 负面：可消费排除项会保守拦住「途中遇过权限拒绝但最终有效」或「合法完成但交回（`HANDOFF: blocked` 询开放问题）」的节点 ⇒ 应由 front **新建干净后端 session 重派**（同 session resume 不保证清历史阻断），而不是放宽判据；`result_sha256` 使发布后的排版/时间戳修改也会让旧下游失配（初版接受，属设计取舍）；`input_refs` 增第 4 段需同步更新 checker/模板/既有测试；V16 须同批修订 `prompts/build.md` 的绝对禁令。
+- 风险：`result_sha256` 依赖上游发布时正确写入；存量产物 / 历史记录不重判（适用新契约），且**不承诺新/旧 checker 兼容**（旧 checker 的 `INPUT_LINE` 会把第 4 段判 `input_ref_malformed`）；D9 的「定点读 §5/§7/§8」是 prompt 层纪律（读权限未收紧），须靠引用标注与人工抽查兜底。
+- 回滚：D6/D7 撤回对应阻断断言即可回到旧可消费门；D8 须**同时**撤回生成端 `input_refs` 第 4 段与 `goal` 摘要 token 并回退 checker/模板（不存在「旧读者安全忽略多段」）；D9 仅文本条款，回滚不动产物结构。
+
 ## Verification（可勾选验收判据）
 
 - [ ] V01 同一 trial 内所有节点的 `RESULT.md` §1 与 `manifest.md` `run_id` 一致；任一缺失或漂移 ⇒ blocking
@@ -145,6 +205,13 @@
 - [ ] V10 顺序判据：上游 `completed_at` ≤ 下游 `dispatched_at`（违背 ⇒ `ledger_order_violation`）；上游未 `settled=true` 或 `outcome≠succeeded` ⇒ `upstream_not_consumable`（blocking）
 - [ ] V11 checker 不新增按 `goal` 文本/时间窗/`goal_key.intent` 的替代关联；不带 `--ledger` 仍退回自述并标 info（不得静默判 pass）
 - [ ] V12 有上游的节点缺 `brief-received.md` ⇒ blocking；完整简报（`task`/`acceptance`/`constraints`）的正文搬运与大小判据始终生效，ledger `goal` 另单独核验（`goal` 干净但 `task` 搬运 ⇒ blocking）
-- [ ] V13 `goal` 含 manifest 指针即满足交接形态判据；只写「回指全部决策 ID」而不字面枚举 `D1`/`D2` 的 `goal` 不产生阻断（复现 trial B 形态）
+- [ ] V13 `goal` 含 manifest 指针即满足交接形态判据；**不要求**字面枚举决策 ID（只写「回指全部决策 ID」不产生阻断）。**D8 增补**：`goal` 仍须携带每条上游的摘要 token（D8.3 / V20），无 token ⇒ `goal_digest_malformed`（本条仅保留「不要求字面枚举 ID」的裁决）
 - [ ] V14 回归：`bun test tests/pipeline-handoff-check.test.ts` 全绿；同步 `delegate` ledger 行数/时机既有测试全绿；`ADR-front-multi-backend` D2.2/D3/D4/D6 与 `ADR-front-knowledge-capability` D5 判据不变
 - [ ] V15（人工抽检，不进 CI）随机抽查下游 §9 回指条目确为语义沿用上游决策，而非仅 ID 覆盖
+- [ ] V16 管线局部修订：`last_assistant_text` 首行为 `HANDOFF:` 且 `settled=true ∧ outcome=succeeded` ⇒ `upstream_not_consumable` blocking（单向排除证据；不得据此判 kind/凭据/路由）；`ADR-backend-handoff-role-class` D5 的非管线路径不因此变成门禁；`prompts/build.md` 绝对禁令同步写明例外；目标 ADR 自身记录该管线局部修订（镜像注）
+- [ ] V17 `blocked_reason` 非空 或 `out_of_scope_files` 非空 ⇒ `upstream_not_consumable` blocking（各自独立例）
+- [ ] V18 `RESULT.md` §4：空 §4 / 任一畸形行 / 任一 `FAIL` ⇒ blocking；证据文本含 `FAIL` 但状态 `PASS` 是合法正例（不得子串误杀）；`结构不过` 仅限封闭集（不写「等」）
+- [ ] V19 `manifest.result_path` 缺失 / 空值 / 非字符串 / 逃逸 / 符号链接逃逸 分别 blocking；顺序字段缺失 / 空值 / 错误类型 / 非法日期（含回退 `recorded_at` 与无 ledger 路径的 `started_at`）⇒ `timestamp_invalid` blocking（不得落 `ledger_order_unavailable` info 放行）；覆盖 `..`、绝对外部路径、symlink 用例
+- [ ] V20 三方比对：当前 RESULT 字节摘要 vs manifest ⇒ `manifest_result_sha_mismatch`；vs 下游 `input_refs` ⇒ `input_content_stale`；`input_refs` vs ledger `goal` token ⇒ 不等 `goal_digest_mismatch`、缺失/多匹配 `goal_digest_malformed`；覆盖「h1 派发→h2 消费」「只改 D1 正文保持 version/decision_ids」「仅排版变化」「正常升 version 下游未更新仍报 `input_ref_version_mismatch`」「未变化不误报」
+- [ ] V21 D9 汇报面：下游 `goal` 仍只含指针/摘要 token + 自身裁决（无上游正文搬运）；front 汇报逐项带 `run/node/dispatch/version + recorded_at + 读取新鲜度` 且按 `ADR-front-delegated-decision-authority` D4 标注类别（front 自主 / 采纳放行 / 后端独立观察性）；读取不含整份 RESULT（人工/抽查）
+- [ ] V22 回归与关系：V01–V15 的旧三段正例**不在「不变」承诺内**（D8 显式增强输入语法）；D6 为 V10 的充分条件；`bun test tests/pipeline-handoff-check.test.ts` 全绿；授权态不得豁免 D6 排除项；V16–V22 不复用已归档 change 的 AC1–AC15，须随修订案另立/回填 change AC

@@ -72,3 +72,27 @@ NITS（已顺带收敛）：
 - 双审完成，无未闭合 BLOCKER；Status 由 Draft 转 **Proposed**，2026-12-22 **用户签批 → Accepted**。
 - 关联 change：`backlog: front-engineering-pipeline-handoff` 占位（未立项；立项后回填 change 路径与 AC 编号）。
 - 本次仅产 ADR 草稿 + 审稿记录，未改实现代码/既有 ADR 正文。
+
+---
+
+## 修订（2026-12-22 复审）双审记录（D6–D9 / V16–V22）
+
+> 对象：`docs/adr/ADR-front-engineering-pipeline-handoff.md` 的 2026-12-22 复审修订草案（D6–D9 + V16–V22）
+> 依据：`.rddf/reviews/adr-front-engineering-pipeline-handoff-review-v2.md`（复审记录 + metis gap 分析 + oracle 原建议）
+> 审查者：oracle（3 轮：初审 → 闭合复审 → 定向闭合）→ critic（2 轮：初审 → BLOCKER 闭合复审；arch 档）
+
+### oracle
+- **第 1 轮：REJECT**。根因：① HANDOFF 硬门与 `ADR-backend-handoff-role-class` D5「不作门禁」及 `prompts/build.md` 绝对禁令冲突；② D8 漏派发 `goal` 摘要轴（需三方比对）；③ D7 fail-closed 未闭严（result_path 缺失/空/类型/realpath/symlink；时间戳缺失/类型/日历）；④ D6 §4 解析口径 +「结构不过」需封闭集；⑤ D8 兼容/回滚事实错误（旧 reader 对多段不忽略）；⑥ blocked_reason 恢复口径应为新建干净 session 重派。
+- **第 2 轮（闭合复审）：REJECT**（仅剩 2 点）：D7/V19 漏无 ledger 路径的 `started_at`；D9③ goal 描述与 D8③ 摘要 token 冲突。
+- **第 3 轮（定向闭合）：APPROVE**（2 点闭合）。
+
+### critic（arch 档；复审继承第 1 轮 arch）
+- **第 1 轮：REJECT** / `mergeable: no` / `scope_exceeded: false`。1 BLOCKER：V13（`goal` 含 manifest 指针即不阻断）与 D8.3/D8.4（`goal` 须带摘要 token，缺失 ⇒ `goal_digest_malformed`）自相矛盾。3 SHOULD_FIX：元数据修订行未列 D9.1 对 D1 的口径收窄；缺目标 ADR（`ADR-backend-handoff-role-class`）镜像注；同批 Draft ADR 引用缺签批依赖标注。NITS：D1.3 加 D6 指针；「降格」措辞；第三比对命名；负面段补「合法完成但 HANDOFF」例。
+- 处置：V13 改为「不要求字面枚举决策 ID」+ 加注 D8 增补（goal 仍须带 token，V20）；元数据行补 D1 口径收窄 / 签批依赖 / 镜像注；D1.3 加「已被 D6 取代」指针；D6.1 改「改为单向排除证据（规范力增强、使用面限定）」+ 镜像注；D8.4 第三比对改 `goal_digest_mismatch`；V16 补镜像注；负面段补例。
+- **第 2 轮（闭合复审，只验 BLOCKER 闭合 + 新 diff）：APPROVE** / `mergeable: yes` / `scope_exceeded: false`（BLOCKER 闭合；新 diff 无新 BLOCKER；SHOULD_FIX 亦全闭合；留 1 NIT 措辞不改）。
+
+### 收口
+- 修订行 Status：Draft → **Proposed**（待用户签批；原 D1–D5 的 Status=Accepted 不变）。
+- 关联 change：修订 V16–V22 尚未立项 ⇒ 登记 `backlog: front-engineering-pipeline-handoff-revision-2`。
+- 未改实现 / checker / 模板 / prompt；实施走后续 change，且与 `prompts/build.md` 例外、目标 ADR 镜像注同批。
+- **2026-12-22 用户签批 → 修订行 Status = Accepted。**
