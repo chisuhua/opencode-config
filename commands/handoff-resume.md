@@ -1,6 +1,5 @@
 ---
 description: 在新会话里接手手动保存的 handoff 材料（继承旧会话角色与租约；或 --semantic-only 只读语义）
-agent: build
 ---
 
 在新开的会话里接手 `<stateRoot>/.rddf/state/handoff/<旧 sid>.json`（由 `/handoff-save` 保存）：默认模式 = **接管**（写本会话的角色分区 + 租约改指本会话 + 给旧会话写墓碑 + 释放旧会话收尾态）；`--semantic-only` / `.md` 路径 = **只读语义、零写**。

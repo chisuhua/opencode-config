@@ -1,6 +1,5 @@
 ---
 description: 手动把当前会话的 handoff 材料保存为离线文件（不切模型、不建会话、不动租约）
-agent: build
 ---
 
 把当前会话的交接材料保存到 `<stateRoot>/.rddf/state/handoff/<旧 sid>.json`（+ 同名 `.md` 人读简报），供在新会话里用 `/handoff-resume` 接手。
