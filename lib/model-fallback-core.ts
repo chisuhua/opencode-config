@@ -532,6 +532,21 @@ const CONTEXT_LIMIT_PATTERN =
  */
 const SUBSCRIPTION_PATTERN =
   /(subscription (quota|not (configured|active|enabled)|expired)|quota exceeded|insufficient[ _-]?(quota|balance|credit)|not configured subscription|订阅额度|未配置订阅|额度不足|(?:token plan|套餐|账户|账号)[^。；;\n]{0,16}用量上限)/i
+/**
+ * 通用「用量 / 配额耗尽」文案（2026-12-22 真实日志补全）：
+ *   - `Free usage limit reached. This workspace has OpenCode Go: ...`（`provider.quota/429`）
+ *   - `Free usage limit reached. Connect a provider or subscribe to ...`（`provider.free-limit/429`）
+ *   - `You've reached your weekly (7-day) usage limit...` / `5-hour usage limit`（`provider.quota/429`）
+ * ⚠ **不得**匹配普通速率限流文案（`rate limit` / `too many requests`）—— 那是可退避的瞬时类。
+ */
+const USAGE_LIMIT_PATTERN =
+  /(usage[ _-]?limit[ _-]?(?:reached|exceeded)|(?:reached|exceeded)[^.\n]{0,40}usage[ _-]?limit|free[ _-]?limit[ _-]?(?:reached|exceeded))/i
+/**
+ * 宿主内部错误类型本身就是额度耗尽信号：`provider.quota` / `provider.free-limit`
+ * ⇒ 即使 message 为空也归 `model-unavailable`（真实日志里这两类均为额度/配额耗尽）。
+ * ⚠ 不含 `provider.rate-limit`（那是速率限流类）。
+ */
+const QUOTA_ERROR_TYPE_PATTERN = /^(?:provider\.)?(?:quota|free[ _-]?limit)$/i
 /** 明确的模型级信号：只在文案直接点名"模型"时才命中，泛化的 forbidden/unauthorized 不算。 */
 const MODEL_UNAVAILABLE_PATTERN =
   /(model[ _-]?(not[ _-]?(found|available|supported|enabled|exist)|does not exist|unavailable)|no such model|unknown[ _-]?model|invalid[ _-]?model|unsupported[ _-]?model|model_not_found|model[ _-]?disabled)/i
@@ -572,6 +587,8 @@ export function classifyError(error: RetryError): ErrorClass {
 
   if (CONTENT_POLICY_PATTERN.test(text)) return "client-error"
   if (CONTEXT_LIMIT_PATTERN.test(text)) return "client-error"
+  if (QUOTA_ERROR_TYPE_PATTERN.test(error.type ?? "")) return "model-unavailable"
+  if (USAGE_LIMIT_PATTERN.test(text)) return "model-unavailable"
   if (SUBSCRIPTION_PATTERN.test(text)) return "model-unavailable"
   if (MODEL_UNAVAILABLE_PATTERN.test(text)) return "model-unavailable"
   if (VARIANT_UNAVAILABLE_PATTERN.test(text)) return "model-unavailable"

@@ -160,6 +160,47 @@ describe("classifyError", () => {
     expect(classifyError(err({ status: 429, message: "rate limit exceeded" }))).toBe("rate-limited")
     expect(classifyError(err({ message: "too many requests" }))).toBe("rate-limited")
   })
+
+  test("真实日志：免费额度耗尽（usage limit）文案归 model-unavailable", () => {
+    const cases = [
+      {
+        type: "provider.free-limit",
+        status: 429,
+        message:
+          "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.",
+      },
+      {
+        type: "provider.quota",
+        status: 429,
+        message:
+          "Free usage limit reached. This workspace has OpenCode Go: switch to an OpenCode Go model to keep going (in OpenCode, /connect).",
+      },
+      {
+        type: "provider.quota",
+        status: 429,
+        message:
+          "You've reached your weekly (7-day) usage limit. Your quota will reset when the current 7-day window ends. To continue now, /connect.",
+      },
+      {
+        type: "provider.quota",
+        status: 429,
+        message: "You've reached your 5-hour usage limit. Your quota will reset in 2h.",
+      },
+    ]
+    for (const c of cases) expect(classifyError(err(c))).toBe("model-unavailable")
+    // 错误类型本身就是额度耗尽信号（即使 message 为空）
+    expect(classifyError(err({ type: "provider.free-limit", status: 429 }))).toBe("model-unavailable")
+    expect(classifyError(err({ type: "provider.quota", status: 429 }))).toBe("model-unavailable")
+    // 对照：普通速率限流 / 上游暂时不可用仍为 rate-limited（不误伤）
+    expect(
+      classifyError(err({ type: "provider.rate-limit", status: 429, message: "rate limit exceeded" })),
+    ).toBe("rate-limited")
+    expect(
+      classifyError(
+        err({ status: 429, message: "Upstream model provider is temporarily unavailable. Please try again in a moment." }),
+      ),
+    ).toBe("rate-limited")
+  })
 })
 
 describe("planRetry — 不降级路径", () => {

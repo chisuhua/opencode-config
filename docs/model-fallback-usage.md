@@ -196,7 +196,7 @@ opencode service restart
 - 一轮用户输入内的换链次数有上限（链长 × 2），超了直接放弃；**free 段的切换单独计数**，不吃付费链的这个上限。
 - **降级是会话级粘滞的**：切到哪个模型，本会话后续轮次继续用它，直到你 `/model` 改回或重开会话。
 
-> ⚠ **额度耗尽的文案要认得准**：三种常见写法（`insufficient_quota` / `quota exceeded` / `insufficient credits`）都算硬失败（⇒ 会进 free 段）；而 `rate limit exceeded` 是**速率限流**（⇒ 等一等，不进 free 段）。文案写别的变体（如 `quota exhausted`）可能落到限流类 ⇒ 留在付费模型上继续撞墙。
+> ⚠ **额度耗尽的文案要认得准**：常见写法（`insufficient_quota` / `quota exceeded` / `insufficient credits` / `Free usage limit reached`（`provider.free-limit` / `provider.quota`）/ `weekly (7-day) usage limit` / `5-hour usage limit` / 中文 `Token Plan 用量上限`）都算硬失败（⇒ 会进 free 段 / 触发全局 free 队列轮转）；而 `rate limit exceeded` / `too many requests` 是**速率限流**（⇒ 等一等，不进 free 段）。文案写别的变体（如 `quota exhausted`）可能落到限流类 ⇒ 留在付费模型上继续撞墙。
 
 ### 放弃时是什么样
 
@@ -302,12 +302,14 @@ opencode service restart
 
 ```
 2026-11-08T08:41:33.522Z loaded; config=/home/ubuntu/.config/opencode/model-fallback.json; agents=build,explore,...; notify=log
-2026-11-08T08:41:47.599Z build: openstarry/deepseek-v4.1-flash -> commandcode/deepseek/deepseek-v4.1-flash; provider.auth/403: 订阅额度不足...
+2026-12-22T00:10:30.858Z build: opencode/deepseek-v4.1-flash-free -> commandcode/stealth/glyph-cluster:free [free]; session=ses_xxx; class=model-unavailable; provider.quota/429: Free usage limit reached...
+2026-12-22T00:10:30.858Z free queue rotated: opencode/deepseek-v4.1-flash-free -> tail; before=opencode/deepseek-v4.1-flash-free; head=commandcode/stealth/glyph-cluster:free; session=ses_xxx; agent=build; class=model-unavailable; provider.quota/429: Free usage limit reached...
 ```
 
 - `loaded; …` —— **启动记录**，每个 server 启动时写一次。它证明插件已加载、读的是哪个配置文件。
-- `build: <原模型> -> <新模型>; <错误类型>/<状态码>: <消息>` —— 一次换链。
-- `build: give up (<原因>); …` —— 链耗尽，放弃重试。
+- `build: <原模型> -> <新模型> [free|paid]; session=<sid>; class=<错误类>; <错误类型>/<状态码>: <消息>` —— 一次换链（`session=` / `class=` 为 2026-12-22 新增字段）。
+- `build: give up (<原因>); session=<sid>; class=<错误类>; …` —— 链耗尽，放弃重试。
+- `free queue rotated: <模型> -> tail; before=<旧头>; head=<新头>; session=<sid>; agent=<agent>; class=<错误类>; …` —— 全局 free 队列轮转（写盘成功后记录）。
 
 **原地重试 / 原地等待不写日志**（只有换链与放弃才写）。所以"日志里什么都没有"有几种可能，按下面顺序排查。
 

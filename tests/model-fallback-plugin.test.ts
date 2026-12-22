@@ -25,7 +25,7 @@
  */
 import { afterAll, describe, expect, mock, test } from "bun:test"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { homedir, tmpdir } from "node:os"
 import path from "node:path"
 import { readHandoffMaterial, writeFreePhaseMarker } from "../lib/handoff.ts"
 import { acquireLease, checkLeaseForWrite } from "../lib/role-lease.ts"
@@ -260,6 +260,81 @@ describe("model-fallback 插件接线层 — 全局 free 队列轮转与持久�
     await hooks.retry!(ev({ providerID: prefix, id: "f2" }, { type: "error", message: "rate limit exceeded", status: 429 }))
     expect(switches.map((s) => s.model.id)).toEqual(["f1", "f2", "f3"])
     expect(existsSync(queue), "429 限流不得调整队列或写盘").toBe(false)
+  })
+
+  test("真实配额文案 Free usage limit reached 归硬不可用：free 档内轮转队列并切到下一 free（不 give-up），日志带 session/class", async () => {
+    const prefix = "quota429"
+    const { hooks, switches, queue } = await setupWithFixture({
+      free: [
+        { providerID: prefix, id: "f1" },
+        { providerID: prefix, id: "f2" },
+        { providerID: prefix, id: "f3" },
+      ],
+      chains: { build: [{ providerID: `${prefix}-paid`, id: "p1" }] },
+    })
+    const sid = "ses_quota429_0001"
+    const ev = (model: { providerID: string; id: string }, error: any) => ({
+      sessionID: sid,
+      agent: "build",
+      model,
+      error,
+    })
+    await hooks.retry!(ev({ providerID: `${prefix}-cur`, id: "cur" }, { type: "error", message: "forbidden", status: 403 }))
+    expect(switches.map((s) => s.model.id)).toEqual(["f1"])
+    // 真实日志文案（provider.quota/429）：修复前被判 rate-limited ⇒ free 段耗尽后 give-up（25 例），不轮转
+    await hooks.retry!(
+      ev(
+        { providerID: prefix, id: "f1" },
+        {
+          type: "provider.quota",
+          status: 429,
+          message:
+            "Free usage limit reached. This workspace has OpenCode Go: switch to an OpenCode Go model to keep going (in OpenCode, /connect).",
+        },
+      ),
+    )
+    expect(switches.map((s) => s.model.id)).toEqual(["f1", "f2"])
+    expect(JSON.parse(readFileSync(queue, "utf8")).queue.map((m: any) => m.id)).toEqual(["f2", "f3", "f1"])
+
+    // P1-1 日志字段：换链 / 轮转行带 session= 与 class=
+    const logFile = path.join(homedir(), ".local", "share", "opencode", "model-fallback.log")
+    const logLines = readFileSync(logFile, "utf8").split("\n")
+    expect(
+      logLines.find((l) =>
+        l.includes(`build: ${prefix}/f1 -> ${prefix}/f2 [free]; session=${sid}; class=model-unavailable`),
+      ),
+    ).toBeTruthy()
+    expect(
+      logLines.find((l) =>
+        l.includes(
+          `free queue rotated: ${prefix}/f1 -> tail; before=${prefix}/f1; head=${prefix}/f2; session=${sid}; agent=build; class=model-unavailable`,
+        ),
+      ),
+    ).toBeTruthy()
+  })
+
+  test("主模型是队列成员的 agent 遇 Free usage limit reached：落 free 候选而非付费段（真实日志 45 例）", async () => {
+    const prefix = "quota429main"
+    const { hooks, switches } = await setupWithFixture({
+      free: [
+        { providerID: prefix, id: "f1" },
+        { providerID: prefix, id: "f2" },
+      ],
+      chains: { explore: [{ providerID: `${prefix}-paid`, id: "p1" }] },
+    })
+    // explore 的默认主模型是队列成员 f1：修复前被判 rate-limited + 链首 paid ⇒ 误跳付费 p1
+    await hooks.retry!({
+      sessionID: "ses_quota429main_0001",
+      agent: "explore",
+      model: { providerID: prefix, id: "f1" },
+      error: {
+        type: "provider.free-limit",
+        status: 429,
+        message:
+          "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.",
+      },
+    })
+    expect(switches.map((s) => s.model.id)).toEqual(["f2"])
   })
 
   test("跨 agent 共享同一全局队列：explore 轮转后 build 也从新头部开始", async () => {

@@ -803,13 +803,18 @@ export default Plugin.define({
       }
       if (!model.providerID || !model.id) return
       const error: RetryError = event.error ?? { type: "unknown", message: "" }
+      const cls = classifyError(error)
 
       // 全局 free 队列轮转：仅硬不可用（额度耗尽 / 401·403·404 / 模型不存在）且失败模型是队列成员
-      if (classifyError(error) === "model-unavailable" && isQueueMember(freeQueue, model)) {
+      if (cls === "model-unavailable" && isQueueMember(freeQueue, model)) {
         const before = freeQueue[0] ? formatModel(freeQueue[0]) : "-"
         rotateQueueOnDisk(model)
         const after = freeQueue[0] ? formatModel(freeQueue[0]) : "-"
-        if (before !== after) log(`free queue rotated: ${formatModel(model)} -> tail; head=${after}; ${describeError(error)}`)
+        if (before !== after) {
+          log(
+            `free queue rotated: ${formatModel(model)} -> tail; before=${before}; head=${after}; session=${event.sessionID}; agent=${agent}; class=${cls}; ${describeError(error)}`,
+          )
+        }
       }
 
       // 链头 = 失败时正在用的模型；用户中途 /model 切过就重新构链
@@ -852,7 +857,7 @@ export default Plugin.define({
 
       if (plan.action.kind === "give-up") {
         states.set(event.sessionID, plan.state)
-        log(`${agent}: give up (${plan.action.reason}); ${describeError(error)}`)
+        log(`${agent}: give up (${plan.action.reason}); session=${event.sessionID}; class=${cls}; ${describeError(error)}`)
         event.decision = { retry: false }
         return
       }
@@ -868,14 +873,18 @@ export default Plugin.define({
         await ctx.session.switchModel({ sessionID: event.sessionID, model: to })
       } catch (cause) {
         // 切换失败：保留旧 state，原地退避重试，不中断会话
-        log(`${agent}: switch ${formatModel(from)} -> ${formatModel(to)} failed: ${String(cause)}`)
+        log(
+          `${agent}: switch ${formatModel(from)} -> ${formatModel(to)} failed; session=${event.sessionID}; class=${cls}; ${String(cause)}`,
+        )
         event.decision = { retry: true, delay: policy.baseDelayMs }
         return
       }
 
       states.set(event.sessionID, plan.state)
       const tier = built.tiers[chain.indexOf(to)] === "free" ? "free" : "paid"
-      log(`${agent}: ${formatModel(from)} -> ${formatModel(to)} [${tier}]; ${describeError(error)}`)
+      log(
+        `${agent}: ${formatModel(from)} -> ${formatModel(to)} [${tier}]; session=${event.sessionID}; class=${cls}; ${describeError(error)}`,
+      )
       if (tier === "free") {
         await onEnteredFreeTier(event.sessionID, agent, to)
       } else {
