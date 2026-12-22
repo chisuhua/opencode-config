@@ -8,7 +8,7 @@
 | Date | 2026-12-22 |
 | Author | architect |
 | Parent | `ADR-front-multi-backend`（沿用其 D2.2 dispatched 行 / D3 goal_key / D4 工具面 / D6 单槽；**不重开**本篇结论）；**概念对齐** `ADR-plan-multi-session-collaboration`（node / deps / RESULT.md / fork-join 判据思想，见 D4）与 `ADR-plan-synthesis-offload`（指针交接、父不吸收子全文）；试验依据 `.rddf/plans/front-pipeline-handoff-trial.md`、`.rddf/reviews/front-pipeline-handoff-trial.md`（第 1 步 PASS，附 F1–F4） |
-| 关联 change | `openspec/changes/front-engineering-pipeline-handoff/`（2026-12-22 立项并实施） |
+| 关联 change | `openspec/changes/archive/2026-12-22-front-engineering-pipeline-handoff/`（2026-12-22 立项、实施、本地验收并归档） |
 | AC 映射 | 本文 Verification **V01–V15 ↔ change `proposal.md` 的 AC1–AC15**（逐条同号；V15 为人工抽检、不进 CI） |
 | 审稿报告 | `.rddf/reviews/adr-front-engineering-pipeline-handoff-review.md` |
 | 范围 | 只收口四个概念（`run_id` / 节点依赖 / `input_refs` / 产物 join）与 F1、F2 两处裁决；不改 delegate 四工具面、槽位、权限、并发模型 |
