@@ -12,7 +12,7 @@
 | AC 映射 | **V1**（链与档位）↔ `model-fallback-free-tier` 的 **AC2–AC10 + AC16**（规格 §2.1 A1–A14）；**V2–V6**（交接对象 / 事务与租约 / 收尾期冻结 / 失败路径 / 交接上限）↔ `model-fallback-handoff-tier` 的 **AC1–AC16**（规格 §2.2–§2.4）；**V7**（落地登记）↔ 两刀的登记项（free-tier 的 AC1 / AC15 + handoff-tier 的 AC18）；**V8**（回归）↔ 两刀共用；**V9–V12**（探针）↔ `model-fallback-handoff-tier` 的**探针门**章节。逐条口径以各 change 的 proposal 为准 |
 | 工作规格 | `.rddf/reviews/model-fallback-handoff-spec.md`（落地登记清单 + 判据全表 + 载荷表 + 落点字段） |
 | 审稿报告 | `.rddf/reviews/model-fallback-handoff-arch-review.md`（审查链、各轮 finding 与闭合证据、遗留清扫）；2026-12-16 治理/收口批：`.rddf/reviews/model-fallback-handoff-tier-governance-review.md`；2026-12-20 D15 手动交接入口批：`.rddf/reviews/model-fallback-manual-handoff-review.md` |
-| 修订 | **2026-12-20**：补录 **D15 手动交接入口**（`/handoff-save` → `/handoff-resume`）+ D12 ② 新增终态（手动 pending ⇒ 自动路径让位并释放收尾态）+ V13–V17；关联 change `openspec/changes/archive/2026-12-20-model-fallback-manual-handoff/`（2026-12-20 归档）。**无决策反转**（选项表 J 的落地）。**2026-12-20 签批**：用户口令「执行第 2 步」⇒ Status `Proposed → Accepted`（本行与 Status 行为签批记录，无决策内容变更） |
+| 修订 | **2026-12-20**：补录 **D15 手动交接入口**（`/handoff-save` → `/handoff-resume`）+ D12 ② 新增终态（手动 pending ⇒ 自动路径让位并释放收尾态）+ V13–V17；关联 change `openspec/changes/archive/2026-12-20-model-fallback-manual-handoff/`（2026-12-20 归档）。**无决策反转**（选项表 J 的落地）。**2026-12-20 签批**：用户口令「执行第 2 步」⇒ Status `Proposed → Accepted`（本行与 Status 行为签批记录，无决策内容变更）。**2026-12-22**：D1/D13 修订 —— `free` 从按 agent 对象改为**全局数组 + 全局持久化队列**（跨会话共享，硬不可用轮转至队尾；旧对象形态兼容合并去重 + 告警） |
 
 ## 背景与问题
 
@@ -49,20 +49,22 @@
 
 **降级链分为两段：`free` 段（免费模型，职责是「收尾 + 交接」）与既有付费段（职责是「继续干活」）。硬不可用时先落 free 段让当前在飞轮次收尾；收尾完成后生成 handoff 上下文文件并派发新会话接手；旧会话停工。**
 
-### D1 `free` 是独立顶层段，按 agent；段归属是**内部标记**
+### D1 `free` 是独立顶层段，**全局唯一队列**；段归属是**内部标记**
 
 ```json
 {
   "chains": { "build": [ /* 既有付费候选 */ ] },
-  "free":   { "build": [ { "providerID": "opencode", "id": "deepseek-v4.1-flash-free" } ] },
+  "free":   [ { "providerID": "opencode", "id": "deepseek-v4.1-flash-free" } ],
   "policy": { /* 不变 */ },
   "notify": "log"
 }
 ```
 
-有效链 = `[当前模型] + free[agent] + chains[agent]`，由 `buildChain` 组装。**段归属由组链时的来源决定，不新增配置字段**（配置里写 `tier` 会让「free 与 paid 混排时谁先」变成隐式规则）。
+有效链 = `[当前模型] + free 队列（所有 agent 共享）+ chains[agent]`，由 `buildChain` 组装。**段归属由组链时的来源决定，不新增配置字段**（配置里写 `tier` 会让「free 与 paid 混排时谁先」变成隐式规则）。
 
-**去重以付费段归属为准**：同一模型同时出现在两段时，**丢弃 free 段的副本**（否则 `buildChain` 保留首个 ⇒ 该模型在付费段扫描里不可达 ⇒ 付费段静默缩水）。`free` 段缺失 / 为空 / 未配该 agent ⇒ 有效链与今天**逐字一致**。
+**全局队列轮转与持久化（2026-12-22 修订）**：`free` 由按 agent 的对象改为**全局数组**（旧 `{ "<agent>": [...] }` 形态兼容：按首次出现顺序合并去重并记录告警）；所有 agent 共享**同一个**队列。某个 free 模型**硬不可用**（`model-unavailable`：额度耗尽 / 401·403·404 / 模型不存在）时，该模型移到队尾，下一个成为头部并在重建后的链上被选中；队列顺序持久化到 `~/.local/share/opencode/model-fallback-free-queue.json`（`MODEL_FALLBACK_QUEUE` 可覆盖，测试隔离用），所有会话共享并跨 server 重启保留。`model-fallback.json` 的 `free` 顺序作为初始种子（新增成员按种子顺序追加队尾；从配置移除的成员丢弃）。**429 限流与 5xx 瞬时错误不调整队列**（维持原地退避 / 原链顺序推进）。
+
+**去重以付费段归属为准**：同一模型同时出现在两段时，**丢弃 free 段的副本**（否则 `buildChain` 保留首个 ⇒ 该模型在付费段扫描里不可达 ⇒ 付费段静默缩水）。`free` 段缺失 / 为空 ⇒ 有效链与今天**逐字一致**。
 
 ### D2 档位由错误类显式选择（不靠链顺序），并按**位置**区分
 
@@ -178,7 +180,7 @@ free 段的尝试**独立计数**（不占 `state.switches >= chain.length * 2` 
 
 ### D13 适用范围与已知 fail-closed 缺口
 
-- **free 段对所有 agent 生效**（用户已定）：任何 agent 的当前模型硬不可用时先落该 agent 的 free 候选；`free[agent]` 未配 ⇒ 无 free 段，行为与今天一致。⚠ 插件当前在 `candidates[agent]` 为空时**整段 early return**（`plugins/model-fallback.ts:129`）⇒ 「某 agent 是否配置了候选」必须改成 **`chains ∪ free` 任一非空**，否则 free 段被静默丢弃。
+- **free 段对所有 agent 生效**（用户已定）：任何 agent 的当前模型硬不可用时先落**全局 free 队列头部**；`free` 未配 ⇒ 无 free 段，行为与今天一致。⚠ 插件当前在 `candidates[agent]` 为空时**整段 early return**（`plugins/model-fallback.ts:129`）⇒ 「某 agent 是否配置了候选」必须改成 **`chains ∪ free` 任一非空**，否则 free 段被静默丢弃。队列轮转与持久化见 D1 的 2026-12-22 修订。
 - **交接只给主会话 `build`**（用户已定）：判定复用既有信号（`pair.json` 登记 + `role.json` 分区 `role_class` + `parentID`，与 `plugins/role-gate.ts:124` 同源）⇒ 被派发后端与子代理不产生交接，但照常享受 free 段降级。
 - **plan 侧会话不交接**（已知边界）。
 - **`pair.json` 不可读 ⇒ fail-closed（不交接）**：`isRegisteredBackend` 读失败返回 false（`plugins/role-gate.ts:34-42`）⇒ 一个 `pair.json` 丢失的后端会被误当主会话而发起交接。

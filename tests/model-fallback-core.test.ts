@@ -11,17 +11,22 @@ import { describe, expect, test } from "bun:test"
 import {
   DEFAULT_FALLBACKS,
   DEFAULT_POLICY,
+  agentIds,
   buildChain,
   buildChainWithTiers,
   classifyError,
   createState,
   formatModel,
+  isQueueMember,
+  mergeFreeQueue,
   mergedCandidates,
   modelKey,
   parseConfig,
   pickPaidCandidate,
   planRetry,
   resetState,
+  rotateFreeModel,
+  sameFreeQueue,
   type FallbackState,
   type ModelRef,
   type RetryError,
@@ -381,22 +386,95 @@ describe("parseConfig", () => {
   })
 })
 
-describe("parseConfig — free 段（ADR D1）", () => {
-  test("解析 free 段（未知键静默忽略 ⇒ 不显式解析则 free 段静默不生效）", () => {
-    const cfg = parseConfig({ free: { build: [{ providerID: "opencode", id: "x-free" }] } })
-    expect(cfg.free.build?.[0]?.id).toBe("x-free")
+describe("parseConfig — free 全局队列（兼容旧按 agent 形态）", () => {
+  test("解析 free 全局数组（未知键静默忽略 ⇒ 不显式解析则 free 段静默不生效）", () => {
+    const cfg = parseConfig({ free: [{ providerID: "opencode", id: "x-free" }] })
+    expect(cfg.free.map((m) => m.id)).toEqual(["x-free"])
+    expect(cfg.warnings).toEqual([])
   })
 
-  test("free 段的非法项被过滤（与 chains 同构）", () => {
+  test("free 数组的非法项被过滤，重复项去重（顺序保留首次出现）", () => {
     const cfg = parseConfig({
-      free: { build: [{ providerID: "opencode", id: "ok-free" }, { id: "no-provider" }, "junk"], other: "not-a-list" },
+      free: [
+        { providerID: "opencode", id: "ok-free" },
+        { id: "no-provider" },
+        "junk",
+        { providerID: "opencode", id: "ok-free" },
+        { providerID: "opencode", id: "second" },
+      ],
     })
-    expect(cfg.free.build?.map((m) => m.id)).toEqual(["ok-free"])
-    expect(cfg.free.other).toBeUndefined()
+    expect(cfg.free.map((m) => m.id)).toEqual(["ok-free", "second"])
   })
 
-  test("free 段缺省即空（无内置默认 ⇒ 该 agent 无 free 档）", () => {
-    expect(parseConfig({ chains: { build: [{ providerID: "p", id: "m" }] } }).free).toEqual({})
+  test("旧 { agent: [...] } 形态：合并去重 + 记录 warning", () => {
+    const cfg = parseConfig({
+      free: {
+        build: [{ providerID: "p", id: "f1" }, { providerID: "p", id: "f2" }],
+        explore: [{ providerID: "p", id: "f2" }, { providerID: "p", id: "f3" }],
+        other: "not-a-list",
+      },
+    })
+    expect(cfg.free.map((m) => `${m.providerID}/${m.id}`)).toEqual(["p/f1", "p/f2", "p/f3"])
+    expect(cfg.warnings.length).toBe(1)
+    expect(cfg.warnings[0]).toContain("free")
+  })
+
+  test("free 缺省即空（无内置默认 ⇒ 无 free 档）", () => {
+    const cfg = parseConfig({ chains: { build: [{ providerID: "p", id: "m" }] } })
+    expect(cfg.free).toEqual([])
+    expect(cfg.warnings).toEqual([])
+  })
+
+  test("free 非法形态（非数组非对象）⇒ 忽略 + warning", () => {
+    const cfg = parseConfig({ free: "nope" })
+    expect(cfg.free).toEqual([])
+    expect(cfg.warnings.length).toBe(1)
+  })
+})
+
+describe("全局 free 队列：合并 / 轮转 / 成员判定", () => {
+  const mk = (id: string): ModelRef => ({ providerID: "p", id })
+  const seed = [mk("a"), mk("b"), mk("c")]
+
+  test("mergeFreeQueue：无持久化 ⇒ 与种子同序（副本）", () => {
+    const merged = mergeFreeQueue(seed, undefined)
+    expect(merged.map((m) => m.id)).toEqual(["a", "b", "c"])
+    expect(merged[0]).not.toBe(seed[0])
+  })
+
+  test("mergeFreeQueue：持久化顺序优先；种子新增项追加队尾；已移除成员丢弃；去重与非法项过滤", () => {
+    const merged = mergeFreeQueue(seed, [
+      mk("c"),
+      mk("gone"),
+      { id: "no-provider" },
+      "junk",
+      mk("c"),
+      mk("a"),
+    ])
+    expect(merged.map((m) => m.id)).toEqual(["c", "a", "b"])
+  })
+
+  test("mergeFreeQueue：接受磁盘文档形态 { queue: [...] }", () => {
+    const merged = mergeFreeQueue(seed, { schema: "model-fallback-free-queue-v1", queue: [mk("b"), mk("c"), mk("a")] })
+    expect(merged.map((m) => m.id)).toEqual(["b", "c", "a"])
+  })
+
+  test("rotateFreeModel：失败模型移到队尾；非成员 / 已在队尾 / 单元素 ⇒ 不变；不修改入参", () => {
+    const original = seed.map((m) => ({ ...m }))
+    expect(rotateFreeModel(seed, mk("a")).map((m) => m.id)).toEqual(["b", "c", "a"])
+    expect(rotateFreeModel(seed, mk("b")).map((m) => m.id)).toEqual(["a", "c", "b"])
+    expect(rotateFreeModel(seed, mk("c")).map((m) => m.id)).toEqual(["a", "b", "c"])
+    expect(rotateFreeModel(seed, mk("x")).map((m) => m.id)).toEqual(["a", "b", "c"])
+    expect(rotateFreeModel([mk("a")], mk("a")).map((m) => m.id)).toEqual(["a"])
+    expect(seed).toEqual(original)
+  })
+
+  test("isQueueMember / sameFreeQueue", () => {
+    expect(isQueueMember(seed, mk("b"))).toBe(true)
+    expect(isQueueMember(seed, mk("x"))).toBe(false)
+    expect(sameFreeQueue(seed, [mk("a"), mk("b"), mk("c")])).toBe(true)
+    expect(sameFreeQueue(seed, [mk("b"), mk("a"), mk("c")])).toBe(false)
+    expect(sameFreeQueue(seed, [mk("a"), mk("b")])).toBe(false)
   })
 })
 
@@ -405,32 +483,36 @@ describe("mergedCandidates — 两段候选合并（ADR D1 / D13）", () => {
     const merged = mergedCandidates(parseConfig({ chains: { build: [{ providerID: "p", id: "paid-1" }] } }))
     // 配置里的 chains 覆盖内置默认（内置只有 build 的 4 个候选）
     expect(merged.paid.build?.map((m) => m.id)).toEqual(["paid-1"])
-    expect(merged.free.build).toBeUndefined()
+    expect(merged.free).toEqual([])
   })
 
-  test("free 段原样保留（配置里的免费模型）", () => {
-    const merged = mergedCandidates(parseConfig({ free: { build: [{ providerID: "opencode", id: "x-free" }] } }))
-    expect(merged.free.build?.[0]?.id).toBe("x-free")
+  test("free 全局队列原样保留（所有 agent 共享同一份）", () => {
+    const merged = mergedCandidates(parseConfig({ free: [{ providerID: "opencode", id: "x-free" }] }))
+    expect(merged.free.map((m) => m.id)).toEqual(["x-free"])
   })
 
-  test("未配置该 agent 时两段都没有它（⇒ 插件按 chains ∪ free 判空 ⇒ 只配 free 的 agent 也有候选）", () => {
+  test("未配置该 agent 时付费段没有它（全局 free 非空 ⇒ 所有 agent 都有候选可试）", () => {
     const merged = mergedCandidates(parseConfig({}))
     expect(merged.paid.explore).toBeUndefined()
-    expect(merged.free.explore).toBeUndefined()
+    // 内置付费段只覆盖 build；agentIds 按付费段登记
+    expect(agentIds(merged)).toEqual(["build"])
   })
 })
 
-describe("真实配置（model-fallback.json）—— free 段迁移不变量（AC11 / AC12）", () => {
+describe("真实配置（model-fallback.json）—— free 全局队列迁移不变量（AC11 / AC12）", () => {
   const realConfig = () =>
     parseConfig(JSON.parse(readFileSync(new URL("../model-fallback.json", import.meta.url), "utf8")))
 
-  test("每个已配 free[agent] 的 agent：free 段非空，且首个 free 候选不在 chains[agent] 中（dedup 未削）", () => {
-    const merged = mergedCandidates(realConfig())
-    expect(Object.keys(merged.free).length).toBeGreaterThan(0)
-    for (const [agent, list] of Object.entries(merged.free)) {
-      expect(list.length, `${agent} 的 free 段为空`).toBeGreaterThan(0)
-      const paidKeys = new Set((merged.paid[agent] ?? []).map(modelKey))
-      expect(paidKeys.has(modelKey(list[0])), `${agent} 的首个 free 候选仍在付费段 ⇒ 会被 dedup 吃掉`).toBe(false)
+  test("真实配置使用全局数组（无兼容 warning），free 队列非空且不与任何 agent 的 chains 重叠", () => {
+    const cfg = realConfig()
+    expect(cfg.warnings).toEqual([])
+    const merged = mergedCandidates(cfg)
+    expect(merged.free.length).toBeGreaterThan(0)
+    for (const [agent, paidList] of Object.entries(merged.paid)) {
+      const paidKeys = new Set(paidList.map(modelKey))
+      for (const f of merged.free) {
+        expect(paidKeys.has(modelKey(f)), `${agent} 的 chains 含 free 候选 ${modelKey(f)} ⇒ 会被 dedup 吃掉`).toBe(false)
+      }
     }
   })
 
@@ -443,12 +525,11 @@ describe("真实配置（model-fallback.json）—— free 段迁移不变量（
     expect(built.tiers.every((t) => t === "paid")).toBe(true)
   })
 
-  test("AC13：真实配置下硬不可用 ⇒ 每个已配 free 段的 agent 都落其 free 首候选", () => {
+  test("AC13：真实配置下硬不可用 ⇒ 每个 agent 都落全局 free 首候选", () => {
     const merged = mergedCandidates(realConfig())
     const head = { providerID: "x", id: "any-head" }
-    for (const [agent, freeList] of Object.entries(merged.free)) {
-      if (freeList.length === 0) continue
-      const built = buildChainWithTiers(head, freeList, merged.paid[agent] ?? [])
+    for (const agent of Object.keys(merged.paid)) {
+      const built = buildChainWithTiers(head, merged.free, merged.paid[agent] ?? [])
       const plan = planRetry({
         state: createState(),
         chain: built.chain,
@@ -460,7 +541,7 @@ describe("真实配置（model-fallback.json）—— free 段迁移不变量（
       })
       expect(plan.action.kind, `${agent}: 硬不可用应换链`).toBe("switch")
       if (plan.action.kind !== "switch") throw new Error("unreachable")
-      expect(modelKey(plan.action.to), `${agent}: 硬不可用应落 free 首候选`).toBe(modelKey(freeList[0]))
+      expect(modelKey(plan.action.to), `${agent}: 硬不可用应落 free 首候选`).toBe(modelKey(merged.free[0]))
     }
   })
 
@@ -468,7 +549,7 @@ describe("真实配置（model-fallback.json）—— free 段迁移不变量（
     const merged = mergedCandidates(realConfig())
     const head = { providerID: "x", id: "any-head" }
     for (const [agent, paidList] of Object.entries(merged.paid)) {
-      const built = buildChainWithTiers(head, merged.free[agent] ?? [], paidList)
+      const built = buildChainWithTiers(head, merged.free, paidList)
       for (const m of paidList) {
         const i = built.chain.findIndex((c) => modelKey(c) === modelKey(m))
         expect(i, `${agent}: chains 的 ${modelKey(m)} 不在链上`).toBeGreaterThan(-1)
@@ -480,7 +561,7 @@ describe("真实配置（model-fallback.json）—— free 段迁移不变量（
   test("负例②：某 free 候选同时留在 chains ⇒ free 段被 dedup 削短（迁移漏做的形态）", () => {
     const cfg = realConfig()
     const agent = "explore"
-    const first = cfg.free[agent][0]
+    const first = cfg.free[0]
     const polluted = parseConfig({
       chains: { ...cfg.chains, [agent]: [...cfg.chains[agent], first] },
       free: cfg.free,
@@ -488,11 +569,11 @@ describe("真实配置（model-fallback.json）—— free 段迁移不变量（
     const merged = mergedCandidates(polluted)
     const built = buildChainWithTiers(
       { providerID: "p", id: "head" },
-      merged.free[agent],
+      merged.free,
       merged.paid[agent],
     )
     // 该模型同时在付费段 ⇒ free 段的副本被丢弃 ⇒ free 段少一个
-    expect(built.tiers.filter((t) => t === "free").length).toBe(merged.free[agent].length - 1)
+    expect(built.tiers.filter((t) => t === "free").length).toBe(merged.free.length - 1)
   })
 })
 
@@ -693,7 +774,7 @@ describe("parseConfig — handoff 段（第二刀）", () => {
 })
 
 describe("pickPaidCandidate（AC7：付费段下一候选；跳过冷却；不得取 free）", () => {
-  const free = { build: [{ providerID: "free", id: "f1" }] }
+  const free: ModelRef[] = [{ providerID: "free", id: "f1" }]
   const paid = {
     build: [
       { providerID: "paid", id: "p1" },
@@ -709,14 +790,15 @@ describe("pickPaidCandidate（AC7：付费段下一候选；跳过冷却；不�
 
   test("已建链：index 0 链头不得作为目标（即便 tier 标记为 paid）；free 候选集内的模型被排除", () => {
     const head = { providerID: "head", id: "h0" }
-    const built = buildChainWithTiers(head, free.build, paid.build)
+    const built = buildChainWithTiers(head, free, paid.build)
     const picked = pickPaidCandidate({ agent: "build", paid, free, built, cooldown: new Map(), nowMs: 1000 })
     expect(picked).toEqual({ providerID: "paid", id: "p1" })
   })
 
   test("同模型同时出现在 free 与 paid ⇒ 付费归属优先（不因 freeKeys 被排除）", () => {
-    const overlap = { build: [{ providerID: "paid", id: "p1" }] }
-    const picked = pickPaidCandidate({ agent: "build", paid: overlap, free: overlap, cooldown: new Map(), nowMs: 1000 })
+    const overlapFree: ModelRef[] = [{ providerID: "paid", id: "p1" }]
+    const overlapPaid = { build: [{ providerID: "paid", id: "p1" }] }
+    const picked = pickPaidCandidate({ agent: "build", paid: overlapPaid, free: overlapFree, cooldown: new Map(), nowMs: 1000 })
     expect(picked).toEqual({ providerID: "paid", id: "p1" })
   })
 

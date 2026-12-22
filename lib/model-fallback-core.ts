@@ -115,13 +115,16 @@ export interface FallbackConfig {
   /** 每个 agent 的后备候选（链头由 agent 自身配置决定） */
   chains: Record<string, ModelRef[]>
   /**
-   * 每个 agent 的**免费档**候选（ADR D1 的 `free` 段）。
+   * **全局唯一**的免费档候选队列（所有 agent 共享；顺序即队列顺序，头部最先尝试）。
    *
    * ⚠ **必须显式解析**：`parseConfig` 只认已知键 ⇒ **未知键静默忽略** ⇒ 漏解析 ⇒
    *   配置里的 `free` 段**静默不生效**（功能看起来「配了但没反应」）。
-   * ⚠ **无内置默认**（与 `chains` 不同）⇒ 缺省即空 ⇒ 该 agent 没有 free 档 ⇒ 行为与今天一致。
+   * ⚠ **无内置默认**（与 `chains` 不同）⇒ 缺省即空 ⇒ 没有 free 档 ⇒ 行为与今天一致。
+   * ⚠ 旧格式 `{ "<agent>": [...] }` 由 `parseConfig` 合并去重为全局数组并记入 `warnings`。
    */
-  free: Record<string, ModelRef[]>
+  free: ModelRef[]
+  /** 配置兼容告警（如旧 `{agent: [...]}` 形态的 free 段）；由调用方记录日志，解析本身不打印。 */
+  warnings: string[]
   policy: Partial<FallbackPolicy>
   notify: NotifyMode
   /** 交接段（缺省 ⇒ `enabled=false` 等默认值） */
@@ -202,11 +205,35 @@ export function buildChainWithTiers(
   return { chain, tiers, freeKeys }
 }
 
+/** 单个候选的严格解析（非法项 ⇒ null）。 */
+function coerceModel(item: unknown): ModelRef | null {
+  if (!item || typeof item !== "object") return null
+  const m = item as Record<string, unknown>
+  if (typeof m.providerID !== "string" || typeof m.id !== "string") return null
+  if (!m.providerID || !m.id) return null
+  const out: ModelRef = { providerID: m.providerID, id: m.id }
+  if (typeof m.variant === "string" && m.variant.length > 0 && m.variant !== "default") out.variant = m.variant
+  return out
+}
+
+function dedupeModels(models: readonly ModelRef[]): ModelRef[] {
+  const out: ModelRef[] = []
+  const seen = new Set<string>()
+  for (const model of models) {
+    const key = modelKey(model)
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push({ ...model })
+  }
+  return out
+}
+
 /** 解析用户配置文件；任何非法项一律忽略，不让坏配置炸掉插件加载。 */
 export function parseConfig(raw: unknown): FallbackConfig {
   const result: FallbackConfig = {
     chains: {},
-    free: {},
+    free: [],
+    warnings: [],
     policy: {},
     notify: "log",
     handoff: { ...DEFAULT_HANDOFF_CONFIG },
@@ -264,10 +291,86 @@ export function parseConfig(raw: unknown): FallbackConfig {
   }
 
   result.chains = collect(source.chains)
-  // ⚠ `free` 段与 `chains` 同构，但**无内置默认**（缺省即空 ⇒ 该 agent 无 free 档）
-  result.free = collect(source.free)
+  // `free` 段 = **全局数组**（全局唯一队列）；兼容旧 `{ agent: [...] }` 形态（合并去重 + 告警）
+  const rawFree = source.free
+  if (Array.isArray(rawFree)) {
+    result.free = dedupeModels(rawFree.map(coerceModel).filter((m): m is ModelRef => m !== null))
+  } else if (rawFree && typeof rawFree === "object") {
+    const legacy = collect(rawFree)
+    const merged: ModelRef[] = []
+    for (const list of Object.values(legacy)) merged.push(...list)
+    result.free = dedupeModels(merged)
+    if (Object.keys(legacy).length > 0) {
+      result.warnings.push(
+        `free 使用了旧的按 agent 对象形态（已合并去重为全局队列，顺序 = 各 agent 首次出现顺序）；请改为全局数组 free: [...]`,
+      )
+    }
+  } else if (rawFree !== undefined && rawFree !== null) {
+    result.warnings.push(`free 段形态非法（既非数组也非对象）⇒ 已忽略`)
+  }
 
   return result
+}
+
+/**
+ * `free` 是**全局唯一队列**：
+ *  - `isQueueMember(queue, model)`：失败模型是否属于该队列；
+ *  - `mergeFreeQueue(seed, persisted)`：配置种子 + 磁盘持久化队列 ⇒ 有效队列
+ *    （持久化顺序优先；只保留仍在种子里的成员；种子新增成员按种子顺序追加到队尾）；
+ *  - `rotateFreeModel(queue, model)`：把失败模型移到队尾（非成员 / 单元素 ⇒ 不变）；
+ *  - `sameFreeQueue(a, b)`：顺序是否一致（链缓存是否需重建的判据）。
+ */
+export function isQueueMember(queue: readonly ModelRef[], model: ModelRef): boolean {
+  const key = modelKey(model)
+  return queue.some((m) => modelKey(m) === key)
+}
+
+export function sameFreeQueue(a: readonly ModelRef[], b: readonly ModelRef[]): boolean {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    if (modelKey(a[i]!) !== modelKey(b[i]!)) return false
+  }
+  return true
+}
+
+export function mergeFreeQueue(seed: readonly ModelRef[], persisted: unknown): ModelRef[] {
+  const seedModels = dedupeModels(seed.map((m) => coerceModel(m)).filter((m): m is ModelRef => m !== null))
+  const seedByKey = new Map(seedModels.map((m) => [modelKey(m), m]))
+  const rawList: unknown[] = Array.isArray(persisted)
+    ? persisted
+    : persisted && typeof persisted === "object" && Array.isArray((persisted as { queue?: unknown }).queue)
+      ? ((persisted as { queue: unknown[] }).queue)
+      : []
+  const out: ModelRef[] = []
+  const seen = new Set<string>()
+  for (const item of rawList) {
+    const parsed = coerceModel(item)
+    if (!parsed) continue
+    const key = modelKey(parsed)
+    if (seen.has(key)) continue
+    const seedModel = seedByKey.get(key)
+    if (!seedModel) continue // 已从配置种子移除 ⇒ 从队列丢弃
+    seen.add(key)
+    out.push({ ...seedModel })
+  }
+  for (const model of seedModels) {
+    const key = modelKey(model)
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push({ ...model })
+  }
+  return out
+}
+
+export function rotateFreeModel(queue: readonly ModelRef[], model: ModelRef): ModelRef[] {
+  const key = modelKey(model)
+  const copy = queue.map((m) => ({ ...m }))
+  const index = copy.findIndex((m) => modelKey(m) === key)
+  if (index === -1 || copy.length <= 1) return copy
+  if (index === copy.length - 1) return copy
+  const [item] = copy.splice(index, 1)
+  copy.push(item!)
+  return copy
 }
 
 export function modelKey(model: ModelRef): string {
@@ -276,14 +379,14 @@ export function modelKey(model: ModelRef): string {
 
 /** 两段候选合并的结果（ADR D1）。 */
 export interface MergedCandidates {
-  /** 每个 agent 的**免费档**候选（只来自配置；**无内置默认** ⇒ 缺省即空） */
-  free: Record<string, ModelRef[]>
+  /** **全局**免费档队列（只来自配置；**无内置默认** ⇒ 缺省即空） */
+  free: ModelRef[]
   /** 每个 agent 的**付费**候选（配置覆盖内置默认） */
   paid: Record<string, ModelRef[]>
 }
 
 /**
- * 两段候选里出现过的全部 agent 名（升序去重）。
+ * 付费候选里出现过的全部 agent 名（升序去重）。
  *
  * ⚠ **抽成内核函数的理由**：这行以前写在插件的加载日志里、直接引用插件内的局部变量 ⇒
  *   该变量一旦被改名 / 被解构掉，**加载日志行会在 `setup()` 里抛错** ⇒
@@ -291,21 +394,18 @@ export interface MergedCandidates {
  *   放进内核 + 单测 ⇒ 这类「接线层静默失效」有机械判据。
  */
 export function agentIds(merged: MergedCandidates): string[] {
-  return [...new Set([...Object.keys(merged.free), ...Object.keys(merged.paid)])].sort()
+  return [...new Set(Object.keys(merged.paid))].sort()
 }
 
 /**
- * 两段候选合并（ADR D1）：`free` 段（免费档）与 `paid` 段（既有付费链）。
+ * 两段候选合并（ADR D1）：`free` 段（全局免费队列）与 `paid` 段（按 agent 的付费链）。
  *
  * ⚠ **落在内核而不是插件**：插件里的合并函数是**模块私有**的 ⇒ 宿主层「该 agent 是否有候选」
  *   的判定**无法被单测覆盖** ⇒ 只配了 `free` 的 agent 曾被整段跳过（early return）而**无任何红灯**。
  *   移到内核才可机判（ADR D13：free 段对所有 agent 生效）。
  */
 export function mergedCandidates(config: FallbackConfig): MergedCandidates {
-  const free: Record<string, ModelRef[]> = {}
-  for (const [agent, list] of Object.entries(config.free)) {
-    free[agent] = list.map((model) => ({ ...model }))
-  }
+  const free = config.free.map((model) => ({ ...model }))
   const paid: Record<string, ModelRef[]> = {}
   for (const [agent, list] of Object.entries(DEFAULT_FALLBACKS)) {
     paid[agent] = list.map((model) => ({ ...model }))
@@ -328,7 +428,7 @@ export function formatModel(model: ModelRef): string {
 export function pickPaidCandidate(input: {
   agent: string
   paid: Record<string, ModelRef[]>
-  free: Record<string, ModelRef[]>
+  free: readonly ModelRef[]
   built?: BuiltChain
   cooldown: Map<string, number>
   nowMs: number
@@ -348,7 +448,7 @@ export function pickPaidCandidate(input: {
     if (!candidates.some((x) => modelKey(x) === modelKey(m))) candidates.push(m)
   }
   // 去重以付费段归属优先（ADR D1）：同一模型两段都写 ⇒ 归属付费段 ⇒ 不得被 freeKeys 排除
-  const freeKeys = new Set((input.free[input.agent] ?? []).map(modelKey).filter((k) => !paidKeys.has(k)))
+  const freeKeys = new Set((input.free ?? []).map(modelKey).filter((k) => !paidKeys.has(k)))
   for (const m of candidates) {
     const key = modelKey(m)
     if (freeKeys.has(key)) continue

@@ -61,6 +61,7 @@ Git 可见集合**的文件，都会被算成「后端的产出」⇒ 既抬高 
 | **W8** | `plugins/model-fallback.ts` → `lib/handoff.ts` | 交接**墓碑**（旧会话写面关闭真源） | `<stateRoot>/.rddf/state/handoff-tombstone/<旧 sid>.json` | 同 W7 | **否**（`.gitignore` 已登记 `.rddf/state/handoff-tombstone/`） | 主 build 会话（交接成立时写：自动收尾交接 / 手动 `/handoff-resume` 接管） | 否 | 否 | 低—中 | ⚠ **登记（未闭合）**：按 `ADR-host-control-state-evidence-isolation` 判 **W 级**（与 W3 同类）；登记风险 ≠ 闭合 |
 | **W9** | `plugins/model-fallback.ts` → `lib/handoff.ts` | **free 收尾态**标记（治理面冻结读点） | `<stateRoot>/.rddf/state/free-phase/<旧 sid>.json` | 同 W7 | **否**（`.gitignore` 已登记 `.rddf/state/free-phase/`） | 主 build 会话（进入 free 收尾档且预检全过；手动 pending 让位时释放） | 否 | 否 | 低—中 | ⚠ **登记（未闭合）**：按 `ADR-host-control-state-evidence-isolation` 判 **W 级**（与 W3 同类）；登记风险 ≠ 闭合 |
 | **W10** | `plugins/model-fallback.ts` → `lib/handoff.ts` | **交接幂等 marker**（盘级锁 + attempts / 频率窗口） | `<stateRoot>/.rddf/state/handoff-marker/<旧 sid>.json` | 同 W7 | **否**（`.gitignore` 已登记 `.rddf/state/handoff-marker/`） | 主 build 会话（交接尝试） | 否 | 否 | 低—中 | ⚠ **登记（未闭合）**：按 `ADR-host-control-state-evidence-isolation` 判 **W 级**（与 W3 同类）；登记风险 ≠ 闭合 |
+| **W11** | `plugins/model-fallback.ts` | 全局 **free 队列顺序**（降级轮转状态，持久化） | `~/.local/share/opencode/model-fallback-free-queue.json`（**常量**；`MODEL_FALLBACK_QUEUE` 可覆盖，测试隔离用） | 默认**否**；覆盖指进 `workRoot` 时**是** | 默认**否**；覆盖指进 `workRoot` 时**是** | 任意会话（硬不可用且失败模型在队列中） | 是 | 是 | 低（默认仓外）；中（覆盖进 `workRoot`） | ⚠ **登记（未闭合）**：与 W5 同类默认落仓外；`MODEL_FALLBACK_QUEUE` 覆盖为测试隔离缝，未加 W4/W6 式「落在 workRoot 内则忽略」守卫 ⇒ 仅登记风险，不宣称已闭合 |
 
 ### 2.1 边界外（按「调用链不可达」排除，不是「人工触发」）
 

@@ -14,10 +14,15 @@
  * 文件格式：
  *   {
  *     "chains":  { "build": [{ "providerID": "minimax-cn", "id": "MiniMax-M3.1-Flash" }] },
- *     "free":    { "build": [{ "providerID": "opencode", "id": "deepseek-v4.1-flash-free" }] },
+ *     "free":    [{ "providerID": "opencode", "id": "deepseek-v4.1-flash-free" }],
  *     "policy":  { "maxSameModelRetries": 2, "maxRateLimitWaits": 2, "cooldownMs": 300000 },
  *     "notify":  "log"
  *   }
+ *
+ * `free` 是**全局唯一队列**（所有 agent 共享，旧 `{ "<agent>": [...] }` 形态仍兼容并合并去重 + 告警）。
+ * 队列顺序持久化到 `~/.local/share/opencode/model-fallback-free-queue.json`（`MODEL_FALLBACK_QUEUE`
+ * 可覆盖路径，测试隔离用）：硬不可用且失败模型是队列成员 ⇒ 该模型移到队尾（头部即下一个被选中者），
+ * 并原子写盘供其它会话 / 进程共享；429 限流与 5xx 瞬时错误不调整队列。
  *
  * 链头不单独配：**失败时正在用的那个模型就是链首**（即 agent 的默认模型，或用户
  * 临时 /model 切过去的模型），文件里的 chains 是它后面的后备候选。
@@ -44,7 +49,7 @@ import { homedir } from "node:os"
 import path from "node:path"
 
 import { Plugin } from "@opencode/plugin"
-import { canonicalRoot } from "../lib/delegate-core.ts"
+import { canonicalRoot, withLock, writeJsonAtomic } from "../lib/delegate-core.ts"
 import { readSessionPartition, resolveRole, type Role } from "../lib/role-identity.ts"
 import { leaseKey, readClaims } from "../lib/role-lease.ts"
 import {
@@ -72,15 +77,20 @@ import {
   DEFAULT_POLICY,
   agentIds,
   buildChainWithTiers,
+  classifyError,
   createState,
   formatModel,
   indexOfModel,
+  isQueueMember,
+  mergeFreeQueue,
   mergedCandidates,
   modelKey,
   parseConfig,
   pickPaidCandidate,
   planRetry,
   resetState,
+  rotateFreeModel,
+  sameFreeQueue,
   type BuiltChain,
   type FallbackPolicy,
   type FallbackState,
@@ -94,6 +104,10 @@ const LOG_DIR = path.join(homedir(), ".local", "share", "opencode")
 const LOG_FILE = path.join(LOG_DIR, "model-fallback.log")
 const CONFIG_ENV = "MODEL_FALLBACK_CONFIG"
 const DEFAULT_CONFIG_PATH = path.join(homedir(), ".config", "opencode", "model-fallback.json")
+/** 全局 free 模型队列（跨会话共享、跨 server 重启保留）；测试用环境变量隔离。 */
+const QUEUE_ENV = "MODEL_FALLBACK_QUEUE"
+const DEFAULT_QUEUE_PATH = path.join(LOG_DIR, "model-fallback-free-queue.json")
+const QUEUE_SCHEMA = "model-fallback-free-queue-v1"
 /** 空闲超过该时长的 session 状态被淘汰，避免长驻 server 下 Map 单调增长。 */
 const SESSION_TTL_MS = 30 * 60_000
 
@@ -105,6 +119,8 @@ const SESSION_TTL_MS = 30 * 60_000
 const states = new Map<string, FallbackState>()
 /** 每个 session 的降级链（首次失败时按"当时正在用的模型"构链；含段标记） */
 const chains = new Map<string, BuiltChain>()
+/** sessionID -> 建链时的全局 free 队列签名（队列顺序变化时需重建链） */
+const chainQueueSig = new Map<string, string>()
 /** 进程级冷却表：provider 挂了就是挂了，不该每个 session 各记一份 */
 const cooldown = new Map<string, number>()
 /** sessionID -> 最近活跃时间，用于淘汰过期状态 */
@@ -138,11 +154,59 @@ export default Plugin.define({
     }
 
     const config = parseConfig(loadConfig())
+    for (const warning of config.warnings) log(`config: ${warning}`)
     const policy: FallbackPolicy = { ...DEFAULT_POLICY, ...config.policy }
     const notifyMode: NotifyMode = config.notify
     // ⚠ 合并逻辑在**内核**（可单测）⇒ 只配了 `free` 段的 agent 也不会被整段跳过
     const { free, paid } = mergedCandidates(config)
     const handoffCfg = config.handoff
+
+    // ── 全局 free 队列（持久化到磁盘；所有会话 / 进程共享）───────────────────
+    const queuePath = queueFilePath()
+    const readQueue = (): { raw: unknown; error?: string } => readQueueDoc(queuePath)
+    const initialRead = readQueue()
+    if (initialRead.error) log(`queue: 读取失败（${queuePath}）: ${initialRead.error} ⇒ 回退配置种子`)
+    let lastQueueError = initialRead.error ?? ""
+    let freeQueue = mergeFreeQueue(free, initialRead.raw)
+    const queueSig = () => freeQueue.map(modelKey).join("|")
+    const refreshQueue = (): void => {
+      const { raw, error } = readQueue()
+      if (error && error !== lastQueueError) {
+        log(`queue: 读取失败（${queuePath}）: ${error} ⇒ 回退配置种子`)
+      }
+      lastQueueError = error ?? ""
+      const merged = mergeFreeQueue(free, raw)
+      if (!sameFreeQueue(freeQueue, merged)) freeQueue = merged
+    }
+    const rotateQueueOnDisk = (model: ModelRef): void => {
+      const dir = path.dirname(queuePath)
+      try {
+        mkdirSync(dir, { recursive: true })
+      } catch (cause) {
+        // 持久化失败不阻断本轮降级：仍把内存队列轮转一次（并在日志留痕）
+        log(`queue: 创建目录失败（${dir}）: ${String(cause)}`)
+        freeQueue = rotateFreeModel(freeQueue, model)
+        return
+      }
+      try {
+        withLock(`${queuePath}.lock`, () => {
+          const disk = mergeFreeQueue(free, readQueue().raw)
+          if (!isQueueMember(disk, model)) {
+            freeQueue = disk
+            return
+          }
+          const next = rotateFreeModel(disk, model)
+          if (!sameFreeQueue(disk, next)) {
+            writeJsonAtomic(queuePath, { schema: QUEUE_SCHEMA, queue: next }, { cleanupOnError: true })
+          }
+          freeQueue = next
+        })
+      } catch (cause) {
+        // 持久化失败不阻断本轮降级：仍把内存队列轮转一次（并在日志留痕）
+        log(`queue: 写盘失败（${queuePath}）: ${String(cause)}`)
+        freeQueue = rotateFreeModel(freeQueue, model)
+      }
+    }
 
     // ── handoff（第二刀：ADR-model-fallback-handoff-tier）────────────────────
     const rootsFor = async (sessionID: string): Promise<{ stateRoot: string; workRoot: string; session: any } | null> => {
@@ -179,7 +243,7 @@ export default Plugin.define({
       return pickPaidCandidate({
         agent,
         paid,
-        free,
+        free: freeQueue,
         built: chains.get(sessionID),
         cooldown,
         nowMs: Date.now(),
@@ -313,14 +377,9 @@ export default Plugin.define({
         // 不再属于该 agent 的 free 段 ⇒ 收尾期结束，删除标记且不交接（避免 idle 强杀健康会话）。
         const currentModel = r.session?.model
         const hasCurrentModel = !!(currentModel?.providerID && currentModel?.id)
-        const freeCandidates = free[agent] ?? []
         const stillInFree =
           hasCurrentModel &&
-          freeCandidates.some(
-            (m) =>
-              modelKey(m) ===
-              modelKey({ providerID: String(currentModel.providerID), id: String(currentModel.id) }),
-          )
+          isQueueMember(free, { providerID: String(currentModel.providerID), id: String(currentModel.id) })
         if (!stillInFree) {
           removeFreePhase(r.stateRoot, sessionID)
           freeTierSessions.delete(sessionID)
@@ -682,7 +741,7 @@ export default Plugin.define({
     if (!announced) {
       announced = true
       log(
-        `loaded; config=${configPath()}; agents=${agentIds({ free, paid }).join(",")}; notify=${notifyMode}`,
+        `loaded; config=${configPath()}; agents=${agentIds({ free, paid }).join(",")}; freeHead=${freeQueue[0] ? formatModel(freeQueue[0]) : "-"}; freeQueue=${queuePath}; notify=${notifyMode}`,
       )
     }
 
@@ -704,11 +763,11 @@ export default Plugin.define({
         // 宿主传入冻结的事件对象：无法去重，退化为单份 hook 语义
       }
 
+      refreshQueue()
       const agent = String(event?.agent ?? "")
-      const freeCandidates = free[agent] ?? []
       const paidCandidates = paid[agent] ?? []
       // ⚠ 「该 agent 是否有候选」= **free ∪ paid 任一非空**（只看 chains 会把只配 free 段的 agent 整段跳过）
-      if (freeCandidates.length === 0 && paidCandidates.length === 0) return
+      if (freeQueue.length === 0 && paidCandidates.length === 0) return
 
       const model: ModelRef = {
         providerID: String(event.model?.providerID ?? ""),
@@ -718,22 +777,35 @@ export default Plugin.define({
           : {}),
       }
       if (!model.providerID || !model.id) return
+      const error: RetryError = event.error ?? { type: "unknown", message: "" }
+
+      // 全局 free 队列轮转：仅硬不可用（额度耗尽 / 401·403·404 / 模型不存在）且失败模型是队列成员
+      if (classifyError(error) === "model-unavailable" && isQueueMember(freeQueue, model)) {
+        const before = freeQueue[0] ? formatModel(freeQueue[0]) : "-"
+        rotateQueueOnDisk(model)
+        const after = freeQueue[0] ? formatModel(freeQueue[0]) : "-"
+        if (before !== after) log(`free queue rotated: ${formatModel(model)} -> tail; head=${after}; ${describeError(error)}`)
+      }
 
       // 链头 = 失败时正在用的模型；用户中途 /model 切过就重新构链
       let built = chains.get(event.sessionID)
-      if (!built || indexOfModel(built.chain, model) === -1) {
-        // ⚠ 段模型（ADR D1）：链 = [当前模型] + free 段 + 付费段，段标记随链返回
-        built = buildChainWithTiers(model, freeCandidates, paidCandidates)
+      const sig = queueSig()
+      const modelInChain = !!built && indexOfModel(built.chain, model) !== -1
+      if (!built || !modelInChain || chainQueueSig.get(event.sessionID) !== sig) {
+        // ⚠ 段模型（ADR D1）：链 = [当前模型] + free 段（队长顺序） + 付费段，段标记随链返回
+        built = buildChainWithTiers(model, freeQueue, paidCandidates)
         chains.set(event.sessionID, built)
-        // 换了一条链 → 旧的推进下标不再成立，重置推进状态（冷却表保留）
-        const existing = states.get(event.sessionID)
-        states.set(event.sessionID, existing ? resetState(existing) : createState(cooldown))
+        chainQueueSig.set(event.sessionID, sig)
+        if (!modelInChain) {
+          // 换了一条链（首次失败 / 用户 /model 切过）→ 旧的推进下标不再成立，重置推进状态（冷却表保留）
+          const existing = states.get(event.sessionID)
+          states.set(event.sessionID, existing ? resetState(existing) : createState(cooldown))
+        }
       }
       const chain = built.chain
       if (chain.length < 2) return
 
       const current = stateFor(event.sessionID)
-      const error: RetryError = event.error ?? { type: "unknown", message: "" }
       const plan = planRetry({
         state: current,
         chain,
@@ -821,12 +893,28 @@ function pruneSessions(): void {
       touched.delete(sessionID)
       states.delete(sessionID)
       chains.delete(sessionID)
+      chainQueueSig.delete(sessionID)
     }
   }
 }
 
 function configPath(): string {
   return process.env[CONFIG_ENV] || DEFAULT_CONFIG_PATH
+}
+
+function queueFilePath(): string {
+  return process.env[QUEUE_ENV] || DEFAULT_QUEUE_PATH
+}
+
+/** 读取全局 free 队列文件。文件缺失 = 正常（用配置种子）；其它读/解析失败 = 返回 error 供日志。 */
+function readQueueDoc(file: string): { raw: unknown; error?: string } {
+  try {
+    return { raw: JSON.parse(readFileSync(file, "utf8")) }
+  } catch (cause) {
+    const code = (cause as NodeJS.ErrnoException)?.code
+    if (code === "ENOENT") return { raw: undefined }
+    return { raw: undefined, error: String(cause) }
+  }
 }
 
 function loadConfig(): unknown {

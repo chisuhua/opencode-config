@@ -67,26 +67,35 @@ function makeCtx() {
   return { ctx, hooks, switches }
 }
 
-/** 写一份 fixture 配置：free 段 + 付费段各一个候选（agent = build）。 */
-function writeFixtureConfig(): string {
+interface FixtureOpts {
+  free?: Array<{ providerID: string; id: string }>
+  chains?: Record<string, Array<{ providerID: string; id: string }>>
+}
+
+/** 写一份 fixture 配置：free 全局队列 + 付费段（agent = build）；队列文件路径同样隔离到临时目录。 */
+function writeFixtureConfig(opts: FixtureOpts = {}): { config: string; queue: string } {
   const dir = mkdtempSync(path.join(tmpdir(), "mf-plugin-"))
   DIRS.push(dir)
-  const file = path.join(dir, "model-fallback.json")
+  const config = path.join(dir, "model-fallback.json")
+  const queue = path.join(dir, "free-queue.json")
   writeFileSync(
-    file,
+    config,
     JSON.stringify({
-      chains: { build: [{ providerID: "paid-provider", id: "paid-model" }] },
-      free: { build: [{ providerID: "free-provider", id: "free-model" }] },
+      chains: opts.chains ?? { build: [{ providerID: "paid-provider", id: "paid-model" }] },
+      free: opts.free ?? [{ providerID: "free-provider", id: "free-model" }],
       policy: { maxSameModelRetries: 2, maxRateLimitWaits: 0, cooldownMs: 1000 },
       notify: "log",
     }),
   )
-  return file
+  return { config, queue }
 }
 
-async function setupWithFixture() {
-  const prev = process.env.MODEL_FALLBACK_CONFIG
-  process.env.MODEL_FALLBACK_CONFIG = writeFixtureConfig()
+async function setupWithFixture(opts: FixtureOpts = {}) {
+  const { config, queue } = writeFixtureConfig(opts)
+  const prevCfg = process.env.MODEL_FALLBACK_CONFIG
+  const prevQueue = process.env.MODEL_FALLBACK_QUEUE
+  process.env.MODEL_FALLBACK_CONFIG = config
+  process.env.MODEL_FALLBACK_QUEUE = queue
   const { ctx, hooks, switches } = makeCtx()
   // ⚠ **动态导入**：宿主内建模块 `@opencode/plugin` 本地装不上 ⇒ 用 mock.module 替身
   //   （静态 import 会在 mock 生效前就解析失败 ⇒ 报 "Cannot find module"）
@@ -94,10 +103,12 @@ async function setupWithFixture() {
   try {
     await mod.default.setup(ctx as any)
   } finally {
-    if (prev === undefined) delete process.env.MODEL_FALLBACK_CONFIG
-    else process.env.MODEL_FALLBACK_CONFIG = prev
+    if (prevCfg === undefined) delete process.env.MODEL_FALLBACK_CONFIG
+    else process.env.MODEL_FALLBACK_CONFIG = prevCfg
+    if (prevQueue === undefined) delete process.env.MODEL_FALLBACK_QUEUE
+    else process.env.MODEL_FALLBACK_QUEUE = prevQueue
   }
-  return { hooks, switches }
+  return { hooks, switches, queue }
 }
 
 describe("model-fallback 插件接线层", () => {
@@ -147,13 +158,15 @@ describe("model-fallback 插件接线层", () => {
       file,
       JSON.stringify({
         chains: {},
-        free: { explore: [{ providerID: "free-provider", id: "explore-free" }] },
+        free: [{ providerID: "free-provider", id: "explore-free" }],
         policy: { maxSameModelRetries: 0, maxRateLimitWaits: 0, cooldownMs: 1000 },
         notify: "log",
       }),
     )
     const prev = process.env.MODEL_FALLBACK_CONFIG
+    const prevQueue = process.env.MODEL_FALLBACK_QUEUE
     process.env.MODEL_FALLBACK_CONFIG = file
+    process.env.MODEL_FALLBACK_QUEUE = path.join(dir, "free-queue.json")
     const { ctx, hooks, switches } = makeCtx()
     const mod = await import(PLUGIN_PATH)
     try {
@@ -161,6 +174,8 @@ describe("model-fallback 插件接线层", () => {
     } finally {
       if (prev === undefined) delete process.env.MODEL_FALLBACK_CONFIG
       else process.env.MODEL_FALLBACK_CONFIG = prev
+      if (prevQueue === undefined) delete process.env.MODEL_FALLBACK_QUEUE
+      else process.env.MODEL_FALLBACK_QUEUE = prevQueue
     }
     await hooks.retry!({
       sessionID: "ses_test0000000000000002",
@@ -170,6 +185,141 @@ describe("model-fallback 插件接线层", () => {
     })
     expect(switches.length, "只配 free 段的 agent 被 early return 跳过了").toBe(1)
     expect(switches[0]!.model.id).toBe("explore-free")
+  })
+})
+
+describe("model-fallback 插件接线层 — 全局 free 队列轮转与持久化", () => {
+  test("硬不可用：失败 free 模型移到队尾并原子写盘；后续失败继续轮转", async () => {
+    const prefix = "rot-free"
+    const { hooks, switches, queue } = await setupWithFixture({
+      free: [
+        { providerID: prefix, id: "f1" },
+        { providerID: prefix, id: "f2" },
+        { providerID: prefix, id: "f3" },
+      ],
+      chains: { build: [{ providerID: `${prefix}-paid`, id: "p1" }] },
+    })
+    const sid = "ses_rot0000000000000001"
+    const hardFail = (model: { providerID: string; id: string }) => ({
+      sessionID: sid,
+      agent: "build",
+      model,
+      error: { type: "error", message: "forbidden", status: 403 },
+    })
+    // 1) 当前付费模型硬失败 ⇒ 落全局队列头部 f1（此时尚未轮转 ⇒ 队列文件未写）
+    await hooks.retry!(hardFail({ providerID: `${prefix}-cur`, id: "cur" }))
+    expect(switches.map((s) => s.model.id)).toEqual(["f1"])
+    expect(existsSync(queue), "未发生轮转前不应写队列文件").toBe(false)
+
+    // 2) f1 硬不可用 ⇒ f1 移到队尾，新头部 f2 被选中
+    await hooks.retry!(hardFail({ providerID: prefix, id: "f1" }))
+    expect(switches.map((s) => s.model.id)).toEqual(["f1", "f2"])
+    const doc1 = JSON.parse(readFileSync(queue, "utf8"))
+    expect(doc1.schema).toBe("model-fallback-free-queue-v1")
+    expect(doc1.queue.map((m: any) => m.id)).toEqual(["f2", "f3", "f1"])
+
+    // 3) f2 硬不可用 ⇒ f2 移到队尾，新头部 f3 被选中
+    await hooks.retry!(hardFail({ providerID: prefix, id: "f2" }))
+    expect(switches.map((s) => s.model.id)).toEqual(["f1", "f2", "f3"])
+    const doc2 = JSON.parse(readFileSync(queue, "utf8"))
+    expect(doc2.queue.map((m: any) => m.id)).toEqual(["f3", "f1", "f2"])
+  })
+
+  test("429 限流（rate-limited）不调整队列：继续按原链顺序推进", async () => {
+    const prefix = "rot429"
+    const { hooks, switches, queue } = await setupWithFixture({
+      free: [
+        { providerID: prefix, id: "f1" },
+        { providerID: prefix, id: "f2" },
+        { providerID: prefix, id: "f3" },
+      ],
+      chains: { build: [{ providerID: `${prefix}-paid`, id: "p1" }] },
+    })
+    const sid = "ses_rot429000000000000001"
+    const ev = (model: { providerID: string; id: string }, error: any) => ({
+      sessionID: sid,
+      agent: "build",
+      model,
+      error,
+    })
+    await hooks.retry!(ev({ providerID: `${prefix}-cur`, id: "cur" }, { type: "error", message: "forbidden", status: 403 }))
+    expect(switches.map((s) => s.model.id)).toEqual(["f1"])
+    // f1 限流 ⇒ 不轮转，链上下一 free 候选 f2（若误轮转会去 f1 之后的 f3 或重建后顺序）
+    await hooks.retry!(ev({ providerID: prefix, id: "f1" }, { type: "error", message: "rate limit exceeded", status: 429 }))
+    expect(switches.map((s) => s.model.id)).toEqual(["f1", "f2"])
+    // f2 限流：若队列被轮转过（f2→队尾）会落到 f1；未轮转 ⇒ 顺序推进到 f3
+    await hooks.retry!(ev({ providerID: prefix, id: "f2" }, { type: "error", message: "rate limit exceeded", status: 429 }))
+    expect(switches.map((s) => s.model.id)).toEqual(["f1", "f2", "f3"])
+    expect(existsSync(queue), "429 限流不得调整队列或写盘").toBe(false)
+  })
+
+  test("跨 agent 共享同一全局队列：explore 轮转后 build 也从新头部开始", async () => {
+    const prefix = "shared"
+    const { hooks, switches } = await setupWithFixture({
+      free: [
+        { providerID: prefix, id: "f1" },
+        { providerID: prefix, id: "f2" },
+        { providerID: prefix, id: "f3" },
+      ],
+      chains: { build: [{ providerID: `${prefix}-paid`, id: "p1" }] },
+    })
+    const fail = (sessionID: string, agent: string, model: { providerID: string; id: string }) => ({
+      sessionID,
+      agent,
+      model,
+      error: { type: "error", message: "forbidden", status: 403 },
+    })
+    await hooks.retry!(fail("ses_shared_explore_0001", "explore", { providerID: `${prefix}-cur`, id: "cur" }))
+    expect(switches.map((s) => s.model.id)).toEqual(["f1"])
+    await hooks.retry!(fail("ses_shared_explore_0001", "explore", { providerID: prefix, id: "f1" }))
+    expect(switches.map((s) => s.model.id)).toEqual(["f1", "f2"])
+    // build（另一个会话 / 另一个 agent）读同一全局队列 ⇒ 从新头部 f2 开始
+    await hooks.retry!(fail("ses_shared_build_0002", "build", { providerID: `${prefix}-cur`, id: "cur" }))
+    expect(switches.map((s) => s.model.id)).toEqual(["f1", "f2", "f2"])
+  })
+
+  test("重启后从磁盘队列恢复顺序：新 setup 读取持久化队列（头部 f2）", async () => {
+    const prefix = "rotpersist"
+    const { config, queue } = writeFixtureConfig({
+      free: [
+        { providerID: prefix, id: "f1" },
+        { providerID: prefix, id: "f2" },
+        { providerID: prefix, id: "f3" },
+      ],
+      chains: { build: [{ providerID: `${prefix}-paid`, id: "p1" }] },
+    })
+    writeFileSync(
+      queue,
+      JSON.stringify({
+        schema: "model-fallback-free-queue-v1",
+        queue: [
+          { providerID: prefix, id: "f2" },
+          { providerID: prefix, id: "f3" },
+          { providerID: prefix, id: "f1" },
+        ],
+      }),
+    )
+    const prevCfg = process.env.MODEL_FALLBACK_CONFIG
+    const prevQueue = process.env.MODEL_FALLBACK_QUEUE
+    process.env.MODEL_FALLBACK_CONFIG = config
+    process.env.MODEL_FALLBACK_QUEUE = queue
+    const { ctx, hooks, switches } = makeCtx()
+    const mod = await import(PLUGIN_PATH)
+    try {
+      await mod.default.setup(ctx as any)
+    } finally {
+      if (prevCfg === undefined) delete process.env.MODEL_FALLBACK_CONFIG
+      else process.env.MODEL_FALLBACK_CONFIG = prevCfg
+      if (prevQueue === undefined) delete process.env.MODEL_FALLBACK_QUEUE
+      else process.env.MODEL_FALLBACK_QUEUE = prevQueue
+    }
+    await hooks.retry!({
+      sessionID: "ses_rotpersist000000000001",
+      agent: "build",
+      model: { providerID: `${prefix}-cur`, id: "cur" },
+      error: { type: "error", message: "forbidden", status: 403 },
+    })
+    expect(switches.map((s) => s.model.id), "应从持久化队列头部 f2 开始").toEqual(["f2"])
   })
 })
 
@@ -218,7 +368,7 @@ function writeHandoffConfig(opts: { enabled?: boolean; freezeTimeoutMs?: number;
     file,
     JSON.stringify({
       chains: { build: [{ providerID: `paid-provider${t}`, id: `paid-model${t}` }] },
-      free: { build: [{ providerID: `free-provider${t}`, id: `free-model${t}` }] },
+      free: [{ providerID: `free-provider${t}`, id: `free-model${t}` }],
       policy: { maxSameModelRetries: 2, maxRateLimitWaits: 0, cooldownMs: 1000 },
       notify: "log",
       handoff: {
@@ -302,7 +452,9 @@ async function setupHandoff(opts: {
     tag: opts.tag,
   })
   const prev = process.env.MODEL_FALLBACK_CONFIG
+  const prevQueue = process.env.MODEL_FALLBACK_QUEUE
   process.env.MODEL_FALLBACK_CONFIG = cfg
+  process.env.MODEL_FALLBACK_QUEUE = path.join(path.dirname(cfg), "free-queue.json")
   const h = makeHandoffCtx(repo, opts.agent ?? "build", opts.tag ?? "")
   const mod = await import(PLUGIN_PATH)
   try {
@@ -310,6 +462,8 @@ async function setupHandoff(opts: {
   } finally {
     if (prev === undefined) delete process.env.MODEL_FALLBACK_CONFIG
     else process.env.MODEL_FALLBACK_CONFIG = prev
+    if (prevQueue === undefined) delete process.env.MODEL_FALLBACK_QUEUE
+    else process.env.MODEL_FALLBACK_QUEUE = prevQueue
   }
   const t = opts.tag ?? ""
   return {

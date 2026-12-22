@@ -152,25 +152,28 @@ function normVariant(raw: unknown): string | null {
  */
 export function collectChainRefs(
   chains: Record<string, unknown>,
-  free?: Record<string, unknown>,
+  free?: Record<string, unknown> | unknown[],
 ): ModelRef[] {
   const out: ModelRef[] = []
-  // ⚠ **两段都要收**（ADR D1）：`free` 段（免费档）与 `chains`（付费段）都是**会被实际调用**的候选
+  // ⚠ **两段都要收**（ADR D1）：`free` 段（全局免费队列）与 `chains`（付费段）都是**会被实际调用**的候选
   //   ⇒ 只收 chains ⇒ free 段的死 id **不被核验** ⇒ 解析期硬失败（`ModelUnavailableError`
   //   早于 retry 钩子 ⇒ 降级接不住）⇒ 整条 agent 链路哑火。
-  const push = (raw: Record<string, unknown> | undefined, prefix: string): void => {
-    for (const [agent, list] of Object.entries(raw ?? {})) {
-      if (!Array.isArray(list)) continue
-      for (const item of list) {
-        const m = item as { providerID?: unknown; id?: unknown; variant?: unknown }
-        if (typeof m?.providerID !== "string" || typeof m?.id !== "string") continue
-        if (!m.providerID || !m.id) continue
-        out.push({ providerID: m.providerID, id: m.id, variant: normVariant(m.variant), source: `${prefix}.${agent}` })
-      }
+  const pushList = (list: unknown, source: string): void => {
+    if (!Array.isArray(list)) return
+    for (const item of list) {
+      const m = item as { providerID?: unknown; id?: unknown; variant?: unknown }
+      if (typeof m?.providerID !== "string" || typeof m?.id !== "string") continue
+      if (!m.providerID || !m.id) continue
+      out.push({ providerID: m.providerID, id: m.id, variant: normVariant(m.variant), source })
     }
   }
-  push(chains, "chains")
-  push(free, "free")
+  for (const [agent, list] of Object.entries(chains ?? {})) pushList(list, `chains.${agent}`)
+  // free 现为全局数组（source = free.<index>）；旧 `{agent: [...]}` 形态仍兼容（source = free.<agent>）
+  if (Array.isArray(free)) {
+    free.forEach((item, index) => pushList([item], `free.${index}`))
+  } else {
+    for (const [agent, list] of Object.entries(free ?? {})) pushList(list, `free.${agent}`)
+  }
   return out
 }
 
@@ -637,12 +640,12 @@ export function loadRefs(): {
     try {
       const fallback = JSON.parse(readFileSync(paths.fallback, "utf8")) as {
         chains?: Record<string, unknown>
-        free?: Record<string, unknown>
+        free?: Record<string, unknown> | unknown[]
       }
       chainRefs.push(
         ...collectChainRefs(
           (fallback.chains ?? {}) as Record<string, unknown>,
-          (fallback.free ?? {}) as Record<string, unknown>,
+          fallback.free ?? [],
         ),
       )
     } catch (e) {
