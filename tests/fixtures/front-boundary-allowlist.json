@@ -1,0 +1,24 @@
+{
+  "generated_at": "2026-12-23",
+  "note": "front 依赖面棘轮允许清单快照（只减不增）：build 内部协议 token 在 front-facing surface 的计数基线。新增超出基线即 violation；基线下降后应同批收紧本快照。",
+  "tokens": [
+    "result.md",
+    "manifest.md",
+    "input_refs",
+    "decision_id",
+    "result_sha256",
+    "supersedes",
+    "run_id",
+    "role_class",
+    "worktree",
+    "pipeline_check",
+    "brief-received",
+    "single-slot"
+  ],
+  "baseline": {
+    "prompts/front.md": {
+      "role_class": 5,
+      "worktree": 3
+    }
+  }
+}

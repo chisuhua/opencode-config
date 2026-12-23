@@ -32,10 +32,10 @@
 - Create: `lib/front-contract.ts`
 - Test: `tests/front-contract.test.ts`
 
-- [ ] **Step 1: Write the failing test**：`schema_version` 必备；必填字段（user_outcome/terminal/summary/verification/provenance/observed_at/decisions/open_questions/risks/needs_user_decision）；缺字段/枚举冲突（terminal×user_outcome、verification×user_outcome）⇒ fail-closed；未知字段忽略（含携带 `"authorized": true` 不参与逻辑）；observed_at/as_of 缺失/非法 ⇒ 失效呈现；`host_observed` 仅 host/插件可写。
-- [ ] **Step 2: Run test to verify it fails**：`bun test tests/front-contract.test.ts -t "envelope"`
-- [ ] **Step 3: Write minimal implementation**：`lib/front-contract.ts` 校验器 + `docs/front-user-interface-contract.md` 命名权威。
-- [ ] **Step 4: Run test to verify it passes**。
+- [x] **Step 1: Write the failing test**：`schema_version` 必备；必填字段（user_outcome/terminal/summary/verification/provenance/observed_at/decisions/open_questions/risks/needs_user_decision）；缺字段/枚举冲突（terminal×user_outcome、verification×user_outcome）⇒ fail-closed；未知字段忽略（含携带 `"authorized": true` 不参与逻辑）；observed_at/as_of 缺失/非法 ⇒ 失效呈现；`host_observed` 仅 host/插件可写。
+- [x] **Step 2: Run test to verify it fails**：`bun test tests/front-contract.test.ts -t "envelope"`
+- [x] **Step 3: Write minimal implementation**：`lib/front-contract.ts` 校验器 + `docs/front-user-interface-contract.md` 命名权威。
+- [x] **Step 4: Run test to verify it passes**。
 
 ### Task 2: 通用任务控制协议 + 既有映射
 
@@ -43,10 +43,10 @@
 - Modify: `lib/front-contract.ts`
 - Test: `tests/front-contract.test.ts`
 
-- [ ] **Step 1: Write the failing test**：submit 返回 accepted（带 opaque handle）/ rejected（容量不可受理、无 handle、不排队）；状态枚举；控制结果枚举；终态后重复控制幂等；伪造/未知 handle ⇒ unknown/rejected 不崩溃；既有映射表（succeeded∧verified→completed/verified；unverified/no_work_evidence→partial/unverified+措辞义务；unknown→verification=unknown；failed→failed；busy→submit rejected）。
-- [ ] **Step 2: Run test to verify it fails**。
-- [ ] **Step 3: Write minimal implementation**：控制协议校验（无状态；不建队列/调度器/版本协商框架；`schema_version` 仅常量+未知版本 fail-closed）。
-- [ ] **Step 4: Run test to verify it passes**。
+- [x] **Step 1: Write the failing test**：submit 返回 accepted（带 opaque handle）/ rejected（容量不可受理、无 handle、不排队）；状态枚举；控制结果枚举；终态后重复控制幂等；伪造/未知 handle ⇒ unknown/rejected 不崩溃；既有映射表（succeeded∧verified→completed/verified；unverified/no_work_evidence→partial/unverified+措辞义务；unknown→verification=unknown；failed→failed；busy→submit rejected）。
+- [x] **Step 2: Run test to verify it fails**。
+- [x] **Step 3: Write minimal implementation**：控制协议校验（无状态；不建队列/调度器/版本协商框架；`schema_version` 仅常量+未知版本 fail-closed）。
+- [x] **Step 4: Run test to verify it passes**。
 
 ### Task 3: front 依赖面棘轮 + 双后端 behavior test
 
@@ -55,10 +55,10 @@
 - Create: `tests/front-boundary-guard.test.ts`
 - Test: `tests/front-contract.test.ts`
 
-- [ ] **Step 1: Write the failing test**：允许清单快照 + 只减不增（不得新增 build 内部协议依赖）；闭集词表 + import 边界；双后端 behavior test（build-side test double + 非 build mock）覆盖 unsupported suspend / partial cancel / 状态陈旧 / unverified 完成 / 授权答复过期 / 恶意扩展字段（含指令注入）；front 仅按协议字段分支、不按 backend 名/kind/旧 reason 字符串特判。
-- [ ] **Step 2: Run test to verify it fails**。
-- [ ] **Step 3: Write minimal implementation**：棘轮检查脚本 + mock/double 测试 harness。
-- [ ] **Step 4: Run test to verify it passes**。
+- [x] **Step 1: Write the failing test**：允许清单快照 + 只减不增（不得新增 build 内部协议依赖）；闭集词表 + import 边界；双后端 behavior test（build-side test double + 非 build mock）覆盖 unsupported suspend / partial cancel / 状态陈旧 / unverified 完成 / 授权答复过期 / 恶意扩展字段（含指令注入）；front 仅按协议字段分支、不按 backend 名/kind/旧 reason 字符串特判。
+- [x] **Step 2: Run test to verify it fails**。
+- [x] **Step 3: Write minimal implementation**：棘轮检查脚本 + mock/double 测试 harness。
+- [x] **Step 4: Run test to verify it passes**。
 
 ### Task 4: 受限 plan profile 边界 + 治理面同步（architect）
 
@@ -66,16 +66,16 @@
 - Modify: `prompts/front.md`（治理面）、`opencode.jsonc`（治理面）、`tests/config-guards.test.ts`（治理面）
 - Test: `tests/front-boundary-guard.test.ts`
 
-- [ ] **Step 1**：与 architect 对齐 `front→plan` 委托边界（brief 不得含 `plan_ref`/派发 build 授权；受限 planning profile 的 agent/kind/权限面；`kindOfAgent` 隐患处理；建议 plan 白名单独立小批并登记牵连）。
-- [ ] **Step 2**：`prompts/front.md` 写入用户级契约条款/能力投影（architect 批 + oracle→critic 留档）。
-- [ ] **Step 3**：负向测试（自然语言 brief「顺便派 build」被结构性拒绝）。
-- [ ] **Step 4**: 回归 `bun test tests/`。
+- [x] **Step 1**：与 architect 对齐 `front→plan` 委托边界（brief 不得含 `plan_ref`/派发 build 授权；受限 planning profile 的 agent/kind/权限面；`kindOfAgent` 隐患处理；建议 plan 白名单独立小批并登记牵连）。
+- [x] **Step 2**：`prompts/front.md` 写入用户级契约条款/能力投影（architect 批 + oracle→critic 留档）。
+- [ ] **Step 3**：负向测试（自然语言 brief「顺便派 build」被结构性拒绝）。（**另案**：受限 planning profile 结构强制 → metis 建议独立小批；见 design.md）
+- [x] **Step 4**: 回归 `bun test tests/`。
 
 ### Task 5: 影响矩阵落点 / 回滚 registry / 清单锚点 / 回归
 
 **Files:**
 - Modify: `.rddf/rollback/registry.json`、相关 rollback manifest 锚点、`docs/front-user-interface-contract.md`（D6 落点）
 
-- [ ] **Step 1**：registry 补录 `ADR-front-user-interface-boundary`（`declared`/合法豁免，消除 M1 红）；本批落机制代码则建 manifest + drill PASS 回填。
-- [ ] **Step 2**：D6 影响矩阵落点唯一载体（本 change design.md 引用 ADR D6 逐条落点）+ D8 未决/另案/不做登记。
-- [ ] **Step 3**：回归 `bun test tests/` + `bash scripts/check-upstream-anchors.sh`。
+- [x] **Step 1**：registry 补录 `ADR-front-user-interface-boundary`（`declared`/合法豁免，消除 M1 红）；本批落机制代码则建 manifest + drill PASS 回填。
+- [x] **Step 2**：D6 影响矩阵落点唯一载体（本 change design.md 引用 ADR D6 逐条落点）+ D8 未决/另案/不做登记。
+- [x] **Step 3**：回归 `bun test tests/` + `bash scripts/check-upstream-anchors.sh`。

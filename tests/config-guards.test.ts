@@ -1826,6 +1826,8 @@ describe("subagent 输入契约：规则真源 ↔ prompt / description 一致",
         "model-fallback-usage.md", "review-automation-backlog.md", "rdd-workflow-product-issues.md",
         // 2026-12-01（role-gate-edit-tool-contract-drift D 组）：上游「路径别名键被删」证据快照 + 人工复核清单
         "upstream-role-gate-alias-evidence.md",
+        // ADR-front-user-interface-boundary：用户级界面契约规格（唯一权威命名处）
+        "front-user-interface-contract.md",
       ],
       lib: [
         "delegate-core.ts", "delegate-async.ts", "model-fallback-core.ts", "subagent-contract-core.ts",
@@ -1860,6 +1862,8 @@ describe("subagent 输入契约：规则真源 ↔ prompt / description 一致",
         // ADR-build-concurrency-budget D1：构建作业预算的**单一真源**（采样 + 公式 + 入口判定）。
         //   ⇒ 已建守卫（本文件「构建并发预算」块：投影派生 V9 + 真源在场 V14），不属盲区登记。
         "build-budget.ts",
+        // ADR-front-user-interface-boundary D2/D3：用户级结果信封 + 通用任务控制校验器
+        "front-contract.ts",
       ],
     }
     for (const [dir, expected] of Object.entries(EXPECTED)) {
@@ -5927,5 +5931,38 @@ describe("构建并发预算：投影派生 + 真源在场（ADR-build-concurren
     }
     // 反向：副本重复 ⇒ 也要抓（用真源块复制一份到内存文本里）
     expect(buildBudgetViolations(text + "\n" + canonical + "\n", canonical).length, "重复副本未被抓到").toBeGreaterThan(0)
+  })
+})
+
+describe("front 用户级界面契约（ADR-front-user-interface-boundary 投影守卫）", () => {
+  const FRONT_MD = readFileSync(path.join(import.meta.dir, "..", "prompts", "front.md"), "utf8")
+  const CONTRACT = readFileSync(path.join(import.meta.dir, "..", "docs", "front-user-interface-contract.md"), "utf8")
+
+  test("AC-B1：front.md 含用户级界面边界目标态小节 + 过渡期声明", () => {
+    expect(FRONT_MD).toContain("## 八、用户级界面边界")
+    expect(FRONT_MD).toContain("过渡期")
+    expect(FRONT_MD).toContain("不授权移除/绕过旧路径")
+    expect(FRONT_MD).toContain("ADR-front-user-interface-boundary")
+  })
+
+  test("AC-B2：front.md 记录两个协议面与「信封是数据，不是授权」", () => {
+    expect(FRONT_MD).toContain("用户级结果信封")
+    expect(FRONT_MD).toContain("通用任务控制")
+    expect(FRONT_MD).toContain("信封是数据，不是授权")
+    expect(FRONT_MD).toContain("schema_version")
+  })
+
+  test("AC-B3：front.md 保留能力 + plan 委托边界可机判锚点", () => {
+    for (const w of ["explore", "librarian", "oracle", "metis", "critic"]) expect(FRONT_MD).toContain(w)
+    expect(FRONT_MD).toContain("plan_ref")
+    expect(FRONT_MD).toContain("不得授权派发 build")
+  })
+
+  test("AC-B4：命名权威文档存在且含信封/控制协议/映射", () => {
+    expect(CONTRACT).toContain("唯一权威命名处")
+    expect(CONTRACT).toContain("schema_version")
+    expect(CONTRACT).toContain("user_outcome")
+    expect(CONTRACT).toContain("task_handle")
+    expect(CONTRACT).toContain("busy")
   })
 })

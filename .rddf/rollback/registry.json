@@ -294,15 +294,15 @@
     {
       "mechanism": "front-user-interface-boundary",
       "adr_primary": "docs/adr/ADR-front-user-interface-boundary.md",
-      "state": "exempt",
-      "exempt_class": "not-implemented",
-      "exempt_evidence": ".rddf/reviews/adr-front-user-interface-boundary-review.md",
+      "state": "proving",
+      "manifest_ref": "front-user-interface-boundary",
       "watch": [
         "lib/front-contract.ts",
         "scripts/front-contract-check.ts",
-        "tests/front-contract.test.ts"
+        "tests/front-contract.test.ts",
+        "tests/front-boundary-guard.test.ts"
       ],
-      "notes": "front 用户界面边界原则（ADR-front-user-interface-boundary，Accepted 2026-12-23）。机制未实施 ⇒ exempt + not-implemented；实现落地后须同批离开 exempt（转 proving/active + manifest_ref + watch 换存在路径）。"
+      "notes": "front 用户界面边界原则（ADR-front-user-interface-boundary，Accepted 2026-12-23）。本批已实现目标态契约+守卫（Task 1–4）⇒ 转 proving（清单已写、drill 证据待回填）；drill PASS 后回填 last_drill 转 active。"
     }
   ]
 }
