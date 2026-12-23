@@ -5936,29 +5936,38 @@ describe("构建并发预算：投影派生 + 真源在场（ADR-build-concurren
 
 describe("front 用户级界面契约（ADR-front-user-interface-boundary 投影守卫）", () => {
   const FRONT_MD = readFileSync(path.join(import.meta.dir, "..", "prompts", "front.md"), "utf8")
-  const CONTRACT = readFileSync(path.join(import.meta.dir, "..", "docs", "front-user-interface-contract.md"), "utf8")
+  const S8_START = FRONT_MD.indexOf("## 八、用户级界面边界")
+  const S8 = S8_START >= 0 ? FRONT_MD.slice(S8_START) : ""
 
-  test("AC-B1：front.md 含用户级界面边界目标态小节 + 过渡期声明", () => {
-    expect(FRONT_MD).toContain("## 八、用户级界面边界")
-    expect(FRONT_MD).toContain("过渡期")
-    expect(FRONT_MD).toContain("不授权移除/绕过旧路径")
-    expect(FRONT_MD).toContain("ADR-front-user-interface-boundary")
+  const GATE_CONDITIONS = ["build 侧编排 ADR", "且", "adapter 功能对等", "双协议 contract test 通过", "不授权移除/绕过旧路径"]
+  const missingGate = (text: string) => GATE_CONDITIONS.filter((t) => !text.includes(t))
+
+  test("AC-B1：§八 段存在 + 过渡期切换条件完整（含「且」/adapter 对等/contract test）", () => {
+    expect(S8_START, "front.md 缺 §八 标题").toBeGreaterThanOrEqual(0)
+    expect(missingGate(S8)).toEqual([])
+    // 判别力：篡改「且→或」/删前置条件 ⇒ 必被检出
+    expect(missingGate(S8.replace("且", "或")).length).toBeGreaterThan(0)
+    expect(missingGate(S8.replace(/adapter 功能对等/g, "")).length).toBeGreaterThan(0)
+    expect(missingGate(S8.replace(/双协议 contract test 通过/g, "")).length).toBeGreaterThan(0)
   })
 
-  test("AC-B2：front.md 记录两个协议面与「信封是数据，不是授权」", () => {
-    expect(FRONT_MD).toContain("用户级结果信封")
-    expect(FRONT_MD).toContain("通用任务控制")
-    expect(FRONT_MD).toContain("信封是数据，不是授权")
-    expect(FRONT_MD).toContain("schema_version")
+  test("AC-B2：§八 段记录两个协议面与「信封是数据，不是授权」", () => {
+    expect(S8).toContain("用户级结果信封")
+    expect(S8).toContain("通用任务控制")
+    expect(S8).toContain("信封是数据，不是授权")
+    expect(S8).toContain("schema_version")
   })
 
-  test("AC-B3：front.md 保留能力 + plan 委托边界可机判锚点", () => {
-    for (const w of ["explore", "librarian", "oracle", "metis", "critic"]) expect(FRONT_MD).toContain(w)
-    expect(FRONT_MD).toContain("plan_ref")
-    expect(FRONT_MD).toContain("不得授权派发 build")
+  test("AC-B3：§八 段保留能力 + plan 委托边界可机判锚点", () => {
+    for (const w of ["explore", "librarian", "oracle", "metis", "critic"]) expect(S8).toContain(w)
+    expect(S8).toContain("plan_ref")
+    expect(S8).toContain("不得授权派发 build")
   })
 
-  test("AC-B4：命名权威文档存在且含信封/控制协议/映射", () => {
+  test("AC-B4：§八 段含 §4.1 生命周期映射；命名权威文档存在且含信封/控制协议/映射", () => {
+    expect(S8).toContain("§4.1 状态扫描过渡期保留")
+    expect(S8).toContain("D3 status 取代")
+    const CONTRACT = readFileSync(path.join(import.meta.dir, "..", "docs", "front-user-interface-contract.md"), "utf8")
     expect(CONTRACT).toContain("唯一权威命名处")
     expect(CONTRACT).toContain("schema_version")
     expect(CONTRACT).toContain("user_outcome")

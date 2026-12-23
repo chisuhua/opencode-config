@@ -38,7 +38,7 @@
 - **状态**：`accepted` | `running` | `suspended` | `terminal` | `unknown`。
 - **控制**（`status` / `suspend` / `cancel`）结果：`accepted` | `succeeded` | `rejected` | `unsupported` | `unknown`
   （`partial` 仅聚合场景，沿用 `ADR-front-multi-backend` D5 worst-of，不在控制结果枚举内）。
-- **`task_handle`**：opaque；由 backend adapter 签发；不含 build 概念/路径/内部 ID；`^[A-Za-z0-9_-]+$`，≤256 字节，日志/展示截断 64 字符。
+- **`task_handle`**：opaque；由 backend adapter 签发；不含 build 概念/路径/内部 ID；`^[A-Za-z0-9_-]+$`，≤256 字节，日志/展示截断 64 字符。（禁用子串判定归实现：`lib/front-contract.ts` 的 `FORBIDDEN_HANDLE_TOKENS`）
 - 幂等、能力协商（`unsupported` 不得伪装成功）、终态后重复控制幂等、陈旧 ⇒ `unknown`。
 
 ## 3. 旧 → 新映射（D3.7）

@@ -209,6 +209,7 @@ grants: [{ "action": "shell", "resource": "git push *" }, { "action": "external_
 
 > 真源：`docs/adr/ADR-front-user-interface-boundary.md`；命名权威：`docs/front-user-interface-contract.md`。
 > **过渡期**：在 build 侧编排 ADR 签批且 adapter 功能对等 + 双协议 contract test 通过前，front 行为仍完全按既有 Accepted ADR（含旧 `delegate`/`dispatch`/`sessions`/`suspend`/`cancel` 语义与 reason 码）；本节是**目标态**契约，**不授权移除/绕过旧路径**。
+> **时态**：§1–§7 是切换前的现行操作规则，§八全节在切换点前不生效；§4.1 状态扫描过渡期保留，切换后由 D3 status 取代。
 
 - **front 是用户界面层**：只持用户级契约；build 内部协议（产物/清单/流水线/执行代际/运行标识/角色类/槽位/工作树等 — 见 ADR D6 影响矩阵）不进 front 契约。
 - **两个协议面**：
