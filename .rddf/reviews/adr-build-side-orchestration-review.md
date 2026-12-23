@@ -50,7 +50,7 @@
 
 ## 7. 收口状态
 
-- Status：Draft → **Proposed**（2026-12-24；用户签批前不得 Accepted）。
+- Status：Draft → Proposed（2026-12-24）→ **Accepted**（2026-12-24 用户签批）。
 - 关联 change：`backlog: build-side-orchestration-adr`（improvement 已存在；立项后回填 AC 编号）。
 - 未改任何既有 Accepted ADR 正文 / 实现 / prompt / 配置；未入 `.rddf/rollback/registry.json`（M1 预期，待 builder 补登）。
 - 未启用 rdd-workflow（本路径走内置流程）。

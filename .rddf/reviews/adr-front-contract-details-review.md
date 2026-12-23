@@ -41,7 +41,7 @@
 
 ## 5. 收口状态
 
-- Status：Draft → **Proposed**（2026-12-24；用户签批前不得 Accepted）。
+- Status：Draft → Proposed（2026-12-24）→ **Accepted**（2026-12-24 用户签批）。
 - 关联 change：`backlog: front-user-interface-boundary`（遗留清扫第 4 项；实施批另立项后回填 AC 编号）。
 - 未改既有 Accepted ADR 正文 / 实现 / prompt / 配置；registry 条目（新 ADR 触发 M1）由 builder 实施批补登。
 - 未启用 rdd-workflow（本路径走内置流程）。

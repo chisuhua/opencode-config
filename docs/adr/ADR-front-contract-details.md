@@ -4,7 +4,7 @@
 
 | 字段 | 值 |
 |---|---|
-| Status | **Proposed**（2026-12-24 起草；oracle 审稿 + 闭合复审 APPROVE；critic arch 档 APPROVE_WITH_CONDITIONS 0 BLOCKER；待用户签批） |
+| Status | **Accepted**（2026-12-24 起草；oracle 审稿 + 闭合复审 APPROVE；critic arch 档 APPROVE_WITH_CONDITIONS 0 BLOCKER；2026-12-24 用户签批） |
 | Date | 2026-12-24 |
 | Author | architect |
 | Parent | `docs/adr/ADR-front-user-interface-boundary.md`（D2/D3/D7；**部分修订**其 D3 幂等作用域句与 D2 子项校验强度，不改字段集原则）、`docs/adr/ADR-front-delegated-decision-authority.md`（D4 三类与「不可用」语义） |

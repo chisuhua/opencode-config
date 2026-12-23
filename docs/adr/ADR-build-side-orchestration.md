@@ -4,7 +4,7 @@
 
 | 字段 | 值 |
 |---|---|
-| Status | **Proposed**（2026-12-23 起草；oracle 审稿 + 闭合复审 APPROVE；critic arch 档 APPROVE_WITH_CONDITIONS 0 BLOCKER；2026-12-24 转 Proposed，待用户签批） |
+| Status | **Accepted**（2026-12-23 起草；oracle 审稿 + 闭合复审 APPROVE；critic arch 档 APPROVE_WITH_CONDITIONS 0 BLOCKER；2026-12-24 用户签批） |
 | Date | 2026-12-23 |
 | Author | architect |
 | Parent | `docs/adr/ADR-front-user-interface-boundary.md`（D5 阻断依赖 / 过渡期声明）、`docs/adr/ADR-front-engineering-pipeline-handoff.md`、`docs/adr/ADR-front-pipeline-orchestration.md`、`docs/adr/ADR-front-multi-backend.md`、`docs/adr/ADR-front-stop-confirmation.md`、`docs/adr/ADR-front-cancel-release.md`、`docs/adr/ADR-front-stop-ownership.md`、`docs/adr/ADR-backend-handoff-role-class.md`、`docs/adr/ADR-delegate-delivery-evidence.md`、`docs/adr/ADR-delegate-committed-change-evidence.md`、`docs/adr/ADR-host-control-state-evidence-isolation.md` |
