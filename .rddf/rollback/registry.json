@@ -303,6 +303,18 @@
         "tests/front-boundary-guard.test.ts"
       ],
       "notes": "front 用户界面边界原则（ADR-front-user-interface-boundary，Accepted 2026-12-23）。本批实现目标态契约+守卫+治理面（Task 1–5）；隔离副本 drill PASS（基线 50641aa2，2026-12-23 债务清理后复跑）⇒ 已回填 last_drill 并转 active。"
+    },
+    {
+      "mechanism": "build-side-orchestration",
+      "adr_primary": "docs/adr/ADR-build-side-orchestration.md",
+      "state": "exempt",
+      "exempt_class": "not-implemented",
+      "exempt_evidence": ".rddf/reviews/adr-build-side-orchestration-review.md",
+      "watch": [
+        "lib/build-side-orchestration.ts",
+        "tests/build-side-orchestration.test.ts"
+      ],
+      "notes": "build 侧编排承接 ADR（ADR-build-side-orchestration，Proposed 2026-12-24；oracle → critic 审稿完成，待用户签批）。仅语义/策略归属 + build adapter 边界；adapter / 双协议 contract test / 旧 ADR 取代均为后续另案 change ⇒ 机制未实施，exempt + not-implemented；实现落地后须同批离开 exempt（转 proving/active + 补 manifest_ref 指向新建清单 + watch 换为当前存在路径）。"
     }
   ]
 }
