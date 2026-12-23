@@ -294,7 +294,7 @@
     {
       "mechanism": "front-user-interface-boundary",
       "adr_primary": "docs/adr/ADR-front-user-interface-boundary.md",
-      "state": "proving",
+      "state": "active",
       "manifest_ref": "front-user-interface-boundary",
       "watch": [
         "lib/front-contract.ts",
@@ -302,7 +302,7 @@
         "tests/front-contract.test.ts",
         "tests/front-boundary-guard.test.ts"
       ],
-      "notes": "front 用户界面边界原则（ADR-front-user-interface-boundary，Accepted 2026-12-23）。本批已实现目标态契约+守卫（Task 1–4）⇒ 转 proving（清单已写、drill 证据待回填）；drill PASS 后回填 last_drill 转 active。"
+      "notes": "front 用户界面边界原则（ADR-front-user-interface-boundary，Accepted 2026-12-23）。本批实现目标态契约+守卫+治理面（Task 1–5）；隔离副本 drill PASS（基线 b3ea1db8）⇒ 已回填 last_drill 并转 active。"
     }
   ]
 }
