@@ -16,6 +16,7 @@
 | `ADR-front-knowledge-capability` | 另案：D4 白名单部分取代（+plan / librarian 保留） |
 | `ADR-front-delegated-decision-authority` | 另案：去 build 耦合（task_handle/用户级决策摘要） |
 | `ADR-delegate-delivery-evidence` / `ADR-delegate-committed-change-evidence` | 另案：front 消费面映射 provenance/verification |
+| `ADR-host-control-state-evidence-isolation` | 另案：判定对象随插件职责迁移 → 修订（登记/审计面仍在 front 侧插件时按其原判据照旧） |
 | `ADR-plan-delegate-engineering-session` / `plan-multi-session-collaboration` / `plan-synthesis-offload` | 本批：`prompts/front.md` §八 写 front→plan 边界（brief 禁 `plan_ref` / 不得授权派发 build）；**结构性强制另案** |
 | `ADR-canonical-root-normalization` / `ADR-build-concurrency-budget` / `ADR-commit-verification-gate` | 另案：front 不再消费其内部判据 |
 | front 侧资产 | 本批：`prompts/front.md` §八 + `tests/config-guards.test.ts`（治理面）；`docs/front-user-interface-contract.md` / `lib/front-contract.ts` / `scripts/front-contract-check.ts` / `tests/front-*` / `tests/fixtures/front-boundary-allowlist.json` |

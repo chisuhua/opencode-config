@@ -8,8 +8,8 @@
 | Date | 2026-12-22 |
 | Author | architect |
 | Parent | `.rddf/state/adr-front-agent-redesign.md`（front 交互内核定位）、`docs/adr/ADR-front-knowledge-capability.md`（只读知识能力）、`docs/adr/ADR-front-multi-backend.md`（通用任务面）；**上位原则**——受影响 ADR 见 D6 |
-| 关联 change | `backlog: front-user-interface-boundary`（尚未立项；立项后回填 AC 编号） |
-| AC 映射 | 待立项回填（V01–V14 为前瞻判据） |
+| 关联 change | `openspec/changes/archive/2026-12-23-front-user-interface-boundary/`（已实现并归档 2026-12-23） |
+| AC 映射 | V01→AC-1、V02→AC-2、V03→AC-3、V04→AC-4、V07→AC-5、V08→AC-6、V10→AC-7、V11→AC-8、V12→AC-9、V13→AC-10、V14→AC-11；V05→AC-22/AC-23（白名单部分取代与启用见 Out of Scope）；V06/V09→另案/Out of Scope |
 | 审稿报告 | `.rddf/reviews/adr-front-user-interface-boundary-review.md` |
 | 范围 | 只定「分层边界 + 用户级契约」原则；不实现 build 侧编排机制、**不直接改写**既有 ADR 正文（修订另案） |
 | 依据 | 用户 2026-12-22 口径；oracle 第1轮（REJECT→已处置→闭合）、metis gap（已处置）、critic 第1轮（REJECT 1 BLOCKER→已闭合→复审 APPROVE） |

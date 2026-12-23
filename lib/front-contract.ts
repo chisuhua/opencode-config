@@ -84,7 +84,23 @@ const TASK_STATE_SET = asStringSet(TASK_STATES)
 const CONTROL_ACTION_SET = asStringSet(CONTROL_ACTIONS)
 const CONTROL_RESULT_SET = asStringSet(CONTROL_RESULTS)
 const SUBMIT_RESULT_SET = asStringSet(SUBMIT_RESULTS)
-const FORBIDDEN_HANDLE_TOKENS = ["manifest", "result", "worktree", "session", "goal_key", "dispatch_id", "sha256"]
+const FORBIDDEN_HANDLE_TOKENS = [
+  "manifest",
+  "result",
+  "worktree",
+  "session",
+  "goal_key",
+  "dispatch_id",
+  "sha256",
+  "input_refs",
+  "decision_id",
+  "supersedes",
+  "run_id",
+  "role_class",
+  "pipeline_check",
+  "brief-received",
+  "single-slot",
+]
 
 export function validateEnvelope(raw: unknown): ValidationResult {
   const errors: string[] = []
@@ -178,6 +194,13 @@ export function validateSubmitResult(raw: unknown): ValidationResult {
   return { ok: errors.length === 0, errors }
 }
 
+/** 日志/展示用截断：最多保留 `TOKEN_DISPLAY_TRUNCATE` 个字符（按码点）。 */
+export function truncateTokenForDisplay(token: unknown): string {
+  const s = typeof token === "string" ? token : String(token ?? "")
+  const chars = Array.from(s)
+  return chars.length > TOKEN_DISPLAY_TRUNCATE ? chars.slice(0, TOKEN_DISPLAY_TRUNCATE).join("") : s
+}
+
 export function isOpaqueTaskHandle(handle: unknown): boolean {
   if (typeof handle !== "string") return false
   if (handle.length === 0) return false
@@ -226,6 +249,8 @@ export const LEGACY_OUTCOME_MAPPING: Record<string, LegacyMapping> = {
 /** 观测陈旧判定：observed_at 缺失/非法/超时 ⇒ stale（呈现 unknown，不得当有效）。 */
 export function isStaleObservation(observedAt: unknown, nowMs: number, maxAgeMs: number): boolean {
   if (!isValidTimestamp(observedAt)) return true
+  if (typeof nowMs !== "number" || !Number.isFinite(nowMs)) return true
+  if (typeof maxAgeMs !== "number" || !Number.isFinite(maxAgeMs) || maxAgeMs < 0) return true
   const t = Date.parse(observedAt as string)
   if (!Number.isFinite(t)) return true
   return nowMs - t > maxAgeMs

@@ -38,7 +38,7 @@
 - **状态**：`accepted` | `running` | `suspended` | `terminal` | `unknown`。
 - **控制**（`status` / `suspend` / `cancel`）结果：`accepted` | `succeeded` | `rejected` | `unsupported` | `unknown`
   （`partial` 仅聚合场景，沿用 `ADR-front-multi-backend` D5 worst-of，不在控制结果枚举内）。
-- **`task_handle`**：opaque；由 backend adapter 签发；不含 build 概念/路径/内部 ID；`^[A-Za-z0-9_-]+$`，≤256 字节，日志/展示截断 64 字符。（禁用子串判定归实现：`lib/front-contract.ts` 的 `FORBIDDEN_HANDLE_TOKENS`）
+- **`task_handle`**：opaque；由 backend adapter 签发；不含 build 概念/路径/内部 ID；`^[A-Za-z0-9_-]+$`，≤256 字节，日志/展示截断 64 字符。（禁用子串判定归实现：`lib/front-contract.ts` 的 `FORBIDDEN_HANDLE_TOKENS`；展示截断：`truncateTokenForDisplay`）
 - 幂等、能力协商（`unsupported` 不得伪装成功）、终态后重复控制幂等、陈旧 ⇒ `unknown`。
 - **幂等键/归属失效（本批最小规范）**：提交/控制的幂等作用域 = `(front_session_id, task_handle, idempotency_key?)`；同一键重复请求返回同一结果；`task_handle` 归属与失效由 backend adapter 定义并由 adapter 校验（过期/伪造/跨会话 ⇒ `unknown`/`rejected`，不崩溃）；未细化的编排内语义显式延至 build 编排 ADR。
 - **`as_of`**：可选（缺省表示同 `observed_at`）；`observed_at` 必需；缺失/非法 ⇒ 失效呈现（不得静默当有效）。

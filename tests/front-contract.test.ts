@@ -23,6 +23,7 @@ import {
   isStaleObservation,
   isTerminalTaskState,
   isValidTimestamp,
+  truncateTokenForDisplay,
   validateControlResult,
   validateDecisionReply,
   validateEnvelope,
@@ -161,9 +162,22 @@ describe("generic task control protocol (D3)", () => {
     expect(isOpaqueTaskHandle("t_bad/slash")).toBe(false)
     expect(isOpaqueTaskHandle("t_manifest")).toBe(false)
     expect(isOpaqueTaskHandle("t_result_sha256")).toBe(false)
+    expect(isOpaqueTaskHandle("t_input_refs")).toBe(false)
+    expect(isOpaqueTaskHandle("t_decision_id")).toBe(false)
+    expect(isOpaqueTaskHandle("t_supersedes")).toBe(false)
+    expect(isOpaqueTaskHandle("t_run_id_1")).toBe(false)
+    expect(isOpaqueTaskHandle("t_role_class")).toBe(false)
+    expect(isOpaqueTaskHandle("t_pipeline_check")).toBe(false)
+    expect(isOpaqueTaskHandle("t_single-slot")).toBe(false)
     expect(isOpaqueTaskHandle("x".repeat(TOKEN_MAX_BYTES + 1))).toBe(false)
     expect(isOpaqueTaskHandle("x".repeat(TOKEN_MAX_BYTES))).toBe(true)
     expect(TOKEN_DISPLAY_TRUNCATE).toBe(64)
+  })
+
+  test("token display truncation caps at 64 chars", () => {
+    expect(truncateTokenForDisplay("short")).toBe("short")
+    expect(truncateTokenForDisplay("x".repeat(80))).toBe("x".repeat(TOKEN_DISPLAY_TRUNCATE))
+    expect(Array.from(truncateTokenForDisplay("汉".repeat(80))).length).toBe(TOKEN_DISPLAY_TRUNCATE)
   })
 
   test("status enum", () => {
@@ -271,6 +285,11 @@ describe("control idempotency / capability negotiation / handle expiry", () => {
     expect(isStaleObservation("2026-12-23T11:59:00Z", now, 3600_000)).toBe(false)
     expect(isStaleObservation("2020-01-01T00:00:00Z", now, 3600_000)).toBe(true)
     expect(isStaleObservation("bad", now, 3600_000)).toBe(true)
+    // 无阈值配置/非法阈值 ⇒ fail-closed（unknown，不得当有效）
+    expect(isStaleObservation("2026-12-23T11:59:00Z", now, undefined as any)).toBe(true)
+    expect(isStaleObservation("2026-12-23T11:59:00Z", now, Number.NaN)).toBe(true)
+    expect(isStaleObservation("2026-12-23T11:59:00Z", now, -1)).toBe(true)
+    expect(isStaleObservation("2026-12-23T11:59:00Z", Number.NaN, 3600_000)).toBe(true)
     expect(isOpaqueTaskHandle("")).toBe(false)
     expect(isOpaqueTaskHandle("t handle")).toBe(false)
     expect(isOpaqueTaskHandle("t_authorized=true")).toBe(false)

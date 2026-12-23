@@ -10,6 +10,14 @@
 
 ---
 
+> **v2.118 front 用户级界面边界契约 + 依赖面棘轮 + 双后端守卫（2026-12-23）**：
+> **决策**：`ADR-front-user-interface-boundary`（Accepted，2026-12-23；审稿 `.rddf/reviews/adr-front-user-interface-boundary-review.md`：oracle→metis→critic，0 未闭 BLOCKER）。
+> **实施**：change `front-user-interface-boundary` 已实现并归档（`openspec/changes/archive/2026-12-23-front-user-interface-boundary/`）；规格 `docs/front-user-interface-contract.md`（唯一权威命名处）、校验器 `lib/front-contract.ts`、依赖面棘轮 `scripts/front-contract-check.ts`、测试 `tests/front-contract.test.ts` / `tests/front-boundary-guard.test.ts`、治理面 `prompts/front.md` §八 + `tests/config-guards.test.ts` AC-B1..B4；回滚清单 `.rddf/rollback/front-user-interface-boundary.json`（drill PASS，registry active）。
+> **过渡期**：切换点 = build 侧编排 ADR 签批且 adapter 功能对等 + 双协议 contract test 通过；此前 front 行为仍按既有 Accepted ADR，本批不授权移除/绕过旧路径；build adapter / 切 front / 旧 ADR 正文修订 / 其它 adapter 等另案。
+> **验证**：`bun test` 目标 5 文件 298 pass / 0 fail；`bun scripts/front-contract-check.ts` 0 violations；`bun scripts/rollback-registry.ts` PASS。
+> **审稿/验收留档**：`.rddf/reviews/front-user-interface-boundary-governance-review.md`（治理面 oracle→critic）、`.rddf/reviews/front-user-interface-boundary-verify.md`（verifier 补落，30 项 AC pass）、`.rddf/state/verifier/.ac-verdict-front-user-interface-boundary.json`。
+> **债务清理（2026-12-23 补）**：对齐 `FORBIDDEN_HANDLE_TOKENS` 与 build token 集；`isStaleObservation` 无阈值/非法阈值 fail-closed；新增 `truncateTokenForDisplay`；归档 design.md D6 落点表补 `ADR-host-control-state-evidence-isolation` 行；ADR 元数据回填关联 change 与 AC 映射。
+
 > **v2.117 模型配置同步（build → MiniMax-M3.1-Flash、oracle → k3.1-pro）+ 已核验清单刷新（2026-12-21）**：
 > **起因**：工作区侧的配置改动（`opencode.jsonc` 是指向 `opencode.jsonc.opencode-go` 的**符号链接** ⇒ 该文件即配置真源）把顶层 `model` 与 `agent.build.model` 从 `alibaba-token-plan-cn/qwen3.8-flash` 切到 **`minimax-cn/MiniMax-M3.1-Flash`**、`agent.oracle.model` 从 `kimi-code/kimi-for-coding` 切到 **`kimi-code/k3.1-pro`**。⇒ 仓内「当前引用集」变了，而 `tests/fixtures/model-catalog.verified.json`（已核验清单）是**引用集的派生副本** ⇒ `bun test tests/` 自当日起红 **5 例**（`tests/model-catalog.test.ts` §3/§3b + `tests/config-guards.test.ts` 的「agent 模型清单：配置（真源）与两份文档一致」）。
 > **诊断**：① `bun scripts/model-catalog-check.ts --mode verified` 报 `未被核验 1 条：agent.oracle：kimi-code/k3.1-pro` + `引用集已变（当前摘要 5fd48b05 ≠ 清单摘要 86e24db9）`；② `--mode live` 实查 **111 条引用全部在 live catalog 里、0 死 id**（⇒ 属清单过期，不是 id 下架）；③ 移走本批新增文件复跑，**同样 5 例红**（⇒ 基线既有，与新增改动无关）。
