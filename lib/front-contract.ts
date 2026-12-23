@@ -8,7 +8,7 @@
  * - 未知字段忽略（不参与逻辑）—— 含携带 `"authorized": true` 之类内容的负向守卫。
  */
 
-export const SCHEMA_VERSION = 1
+export const SCHEMA_VERSION = 2
 
 export const USER_OUTCOMES = ["completed", "partial", "needs_user_decision", "failed"] as const
 export type UserOutcome = (typeof USER_OUTCOMES)[number]
@@ -28,8 +28,18 @@ export type ControlResult = (typeof CONTROL_RESULTS)[number]
 
 export const SUBMIT_RESULTS = ["accepted", "rejected"] as const
 
+export const DECISION_CATEGORIES = ["front_autonomous", "upstream_adopted", "backend_independent"] as const
+export type DecisionCategory = (typeof DECISION_CATEGORIES)[number]
+
+export const REVERSIBILITIES = ["reversible", "irreversible", "unknown"] as const
+export type Reversibility = (typeof REVERSIBILITIES)[number]
+
 export const TOKEN_MAX_BYTES = 256
 export const TOKEN_DISPLAY_TRUNCATE = 64
+export const TOKEN_FORMAT_VERSION = 1
+export const TOKEN_MIN_BODY_CHARS = 22
+export const SUPPORTED_TOKEN_VERSIONS = ["1"] as const
+export const SCOPE_ID_MAX_CHARS = 128
 
 export interface ValidationResult {
   ok: boolean
@@ -84,6 +94,10 @@ const TASK_STATE_SET = asStringSet(TASK_STATES)
 const CONTROL_ACTION_SET = asStringSet(CONTROL_ACTIONS)
 const CONTROL_RESULT_SET = asStringSet(CONTROL_RESULTS)
 const SUBMIT_RESULT_SET = asStringSet(SUBMIT_RESULTS)
+const DECISION_CATEGORY_SET = asStringSet(DECISION_CATEGORIES)
+const REVERSIBILITY_SET = asStringSet(REVERSIBILITIES)
+const SUPPORTED_TOKEN_VERSION_SET = asStringSet(SUPPORTED_TOKEN_VERSIONS)
+const TASK_HANDLE_RE = /^v([1-9][0-9]*)_([A-Za-z0-9_-]+)$/
 const FORBIDDEN_HANDLE_TOKENS = [
   "manifest",
   "result",
@@ -134,9 +148,40 @@ export function validateEnvelope(raw: unknown): ValidationResult {
         errors.push(`decision_item_not_object:${i}`)
         return
       }
+      if (typeof item.category !== "string" || !DECISION_CATEGORY_SET.has(item.category))
+        errors.push(`decision_invalid_category:${i}`)
       if (typeof item.conclusion !== "string" || item.conclusion.length === 0)
         errors.push(`decision_missing_conclusion:${i}`)
-      if (typeof item.actual_action !== "string") errors.push(`decision_missing_actual_action:${i}`)
+      if (!(item.basis === null || (typeof item.basis === "string" && item.basis.length > 0)))
+        errors.push(`decision_invalid_basis:${i}`)
+      if (!(item.risk === null || typeof item.risk === "string")) errors.push(`decision_invalid_risk:${i}`)
+      if (typeof item.actual_action !== "string" || item.actual_action.length === 0)
+        errors.push(`decision_missing_actual_action:${i}`)
+      if (typeof item.reversibility !== "string" || !REVERSIBILITY_SET.has(item.reversibility))
+        errors.push(`decision_invalid_reversibility:${i}`)
+      if (!(item.correction_entry === null || typeof item.correction_entry === "string"))
+        errors.push(`decision_invalid_correction_entry:${i}`)
+      if (item.source_summary === undefined || item.source_summary === null) {
+        if (item.category === "upstream_adopted" || item.category === "backend_independent")
+          errors.push(`decision_missing_source_summary:${i}`)
+      } else if (!isPlainObject(item.source_summary)) {
+        errors.push(`decision_invalid_source_summary:${i}`)
+      } else {
+        const ss = item.source_summary
+        for (const k of ["backend_alias", "task_handle", "observed_at", "correction_entry"] as const) {
+          if (!(k in ss)) continue
+          const v = ss[k]
+          if (v === null) continue
+          if (typeof v !== "string") {
+            errors.push(`decision_invalid_source_summary_field:${i}:${k}`)
+            continue
+          }
+          if (k === "task_handle" && !isOpaqueTaskHandle(v))
+            errors.push(`decision_invalid_source_summary_field:${i}:${k}`)
+          if (k === "observed_at" && !isValidTimestamp(v))
+            errors.push(`decision_invalid_source_summary_field:${i}:${k}`)
+        }
+      }
     })
   }
 
@@ -163,7 +208,25 @@ export function validateEnvelope(raw: unknown): ValidationResult {
       }
       if (typeof item.public_correlation_id !== "string" || item.public_correlation_id.length === 0)
         errors.push(`need_missing_correlation_id:${i}`)
+      else if (!isValidScopeId(item.public_correlation_id)) errors.push(`need_invalid_correlation_id:${i}`)
       if (typeof item.question !== "string" || item.question.length === 0) errors.push(`need_missing_question:${i}`)
+      if (!Array.isArray(item.options) || item.options.length === 0) errors.push(`need_invalid_options:${i}`)
+      else {
+        item.options.forEach((opt, j) => {
+          if (
+            !isPlainObject(opt) ||
+            typeof opt.label !== "string" ||
+            opt.label.length === 0 ||
+            typeof opt.cost !== "string" ||
+            opt.cost.length === 0
+          )
+            errors.push(`need_invalid_option:${i}:${j}`)
+        })
+      }
+      if (typeof item.requested_action !== "string" || item.requested_action.length === 0)
+        errors.push(`need_missing_requested_action:${i}`)
+      if (typeof item.requested_scope !== "string" || item.requested_scope.length === 0)
+        errors.push(`need_missing_requested_scope:${i}`)
       if (!("expires_at" in item) || !isValidTimestamp(item.expires_at)) errors.push(`need_invalid_expires_at:${i}`)
     })
   }
@@ -194,23 +257,89 @@ export function validateSubmitResult(raw: unknown): ValidationResult {
   return { ok: errors.length === 0, errors }
 }
 
-/** 日志/展示用截断：最多保留 `TOKEN_DISPLAY_TRUNCATE` 个字符（按码点）。 */
+/** 日志/展示用截断：≤64 码点原样；实际截断输出「前 63 码点 + `…`」（`…` 不在 handle 字符集 ⇒ 截断串必不能通过校验）。 */
 export function truncateTokenForDisplay(token: unknown): string {
   const s = typeof token === "string" ? token : String(token ?? "")
   const chars = Array.from(s)
-  return chars.length > TOKEN_DISPLAY_TRUNCATE ? chars.slice(0, TOKEN_DISPLAY_TRUNCATE).join("") : s
+  if (chars.length <= TOKEN_DISPLAY_TRUNCATE) return s
+  return `${chars.slice(0, TOKEN_DISPLAY_TRUNCATE - 1).join("")}…`
 }
 
 export function isOpaqueTaskHandle(handle: unknown): boolean {
   if (typeof handle !== "string") return false
   if (handle.length === 0) return false
   if (Buffer.byteLength(handle, "utf8") > TOKEN_MAX_BYTES) return false
-  if (!/^[A-Za-z0-9_-]+$/.test(handle)) return false
+  const m = TASK_HANDLE_RE.exec(handle)
+  if (!m) return false
+  if (!SUPPORTED_TOKEN_VERSION_SET.has(m[1]!)) return false
+  if (Array.from(m[2]!).length < TOKEN_MIN_BODY_CHARS) return false
   const lowered = handle.toLowerCase()
   for (const bad of FORBIDDEN_HANDLE_TOKENS) {
     if (lowered.includes(bad)) return false
   }
   return true
+}
+
+/** 作用域 id（idempotency_key / public_correlation_id）：1–128 字符、非空白、不含空白/控制字符。 */
+export function isValidScopeId(v: unknown): boolean {
+  if (typeof v !== "string") return false
+  const chars = Array.from(v)
+  if (chars.length < 1 || chars.length > SCOPE_ID_MAX_CHARS) return false
+  if (/[\s\x00-\x1f\x7f]/.test(v)) return false
+  return true
+}
+
+function assertNonEmptyString(name: string, v: unknown): asserts v is string {
+  if (typeof v !== "string" || v.length === 0) throw new Error(`${name}_invalid`)
+}
+
+function assertScopeId(name: string, v: unknown): asserts v is string {
+  if (!isValidScopeId(v)) throw new Error(`${name}_invalid`)
+}
+
+/** submit 幂等 scope = `(front_session_id, idempotency_key)`；缺 key ⇒ `null`（不构造存储键、不去重）。 */
+export function submitIdempotencyScopeKey(
+  frontSessionId: string,
+  idempotencyKey?: string | null,
+): string | null {
+  assertNonEmptyString("front_session_id", frontSessionId)
+  if (idempotencyKey === undefined || idempotencyKey === null) return null
+  assertScopeId("idempotency_key", idempotencyKey)
+  return JSON.stringify(["submit", frontSessionId, idempotencyKey])
+}
+
+/** control 幂等 scope = `(front_session_id, task_handle, action, idempotency_key)`；缺 key ⇒ `null`。 */
+export function controlIdempotencyScopeKey(
+  frontSessionId: string,
+  taskHandle: string,
+  action: string,
+  idempotencyKey?: string | null,
+): string | null {
+  assertNonEmptyString("front_session_id", frontSessionId)
+  if (!isOpaqueTaskHandle(taskHandle)) throw new Error("task_handle_invalid")
+  if (!(CONTROL_ACTIONS as readonly string[]).includes(action)) throw new Error("control_action_invalid")
+  if (idempotencyKey === undefined || idempotencyKey === null) return null
+  assertScopeId("idempotency_key", idempotencyKey)
+  return JSON.stringify(["control", frontSessionId, taskHandle, action, idempotencyKey])
+}
+
+/** 完整关联查找键 `(front_session_id, task_handle, public_correlation_id)`。 */
+export function correlationLookupKey(
+  frontSessionId: string,
+  taskHandle: string,
+  publicCorrelationId: string,
+): string {
+  assertNonEmptyString("front_session_id", frontSessionId)
+  if (!isOpaqueTaskHandle(taskHandle)) throw new Error("task_handle_invalid")
+  assertScopeId("public_correlation_id", publicCorrelationId)
+  return JSON.stringify([frontSessionId, taskHandle, publicCorrelationId])
+}
+
+/** 关联作用域命名键 `(front_session_id, task_handle)`（单信封内重复检测域）。 */
+export function correlationScopeKey(frontSessionId: string, taskHandle: string): string {
+  assertNonEmptyString("front_session_id", frontSessionId)
+  if (!isOpaqueTaskHandle(taskHandle)) throw new Error("task_handle_invalid")
+  return JSON.stringify([frontSessionId, taskHandle])
 }
 
 export function validateStatus(raw: unknown): ValidationResult {

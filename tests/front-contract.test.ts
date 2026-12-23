@@ -7,22 +7,30 @@ import { describe, expect, test } from "bun:test"
 import {
   CONTROL_ACTIONS,
   CONTROL_RESULTS,
+  DECISION_CATEGORIES,
   LEGACY_OUTCOME_MAPPING,
   PROVENANCES,
+  REVERSIBILITIES,
   SCHEMA_VERSION,
   SUBMIT_RESULTS,
   TASK_STATES,
   TOKEN_DISPLAY_TRUNCATE,
   TOKEN_MAX_BYTES,
+  TOKEN_MIN_BODY_CHARS,
   USER_OUTCOMES,
   VERIFICATIONS,
+  controlIdempotencyScopeKey,
   controlOutcomeForState,
+  correlationLookupKey,
+  correlationScopeKey,
   hasDuplicateCorrelationIds,
   isHandleExpired,
   isOpaqueTaskHandle,
   isStaleObservation,
   isTerminalTaskState,
+  isValidScopeId,
   isValidTimestamp,
+  submitIdempotencyScopeKey,
   truncateTokenForDisplay,
   validateControlResult,
   validateDecisionReply,
@@ -31,6 +39,10 @@ import {
   validateStatus,
   validateSubmitResult,
 } from "../lib/front-contract.ts"
+
+/** v1 token: `v1_` + 22-char body. */
+const V1_HANDLE = `v1_${"x".repeat(22)}`
+const handleWithBody = (body: string) => `v1_${body}`
 
 function baseEnvelope(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -55,7 +67,21 @@ function needItem(overrides: Record<string, unknown> = {}): Record<string, unkno
     question: "continue?",
     options: [{ label: "yes", cost: "none" }],
     requested_action: "dispatch next node",
+    requested_scope: "worktree W1",
     expires_at: "2026-12-24T00:00:00Z",
+    ...overrides,
+  }
+}
+
+function decisionItem(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    category: "front_autonomous",
+    conclusion: "done",
+    basis: "plan step 1",
+    risk: "",
+    actual_action: "commit",
+    reversibility: "reversible",
+    correction_entry: "",
     ...overrides,
   }
 }
@@ -79,9 +105,12 @@ describe("envelope (D2)", () => {
     expect(r.errors).toContain("missing_field:summary")
   })
 
-  test("unknown / non-number schema_version is fail-closed", () => {
-    expect(validateEnvelope(baseEnvelope({ schema_version: 2 })).errors).toContain("unknown_schema_version:2")
-    expect(validateEnvelope(baseEnvelope({ schema_version: "1" })).errors).toContain("schema_version_not_number")
+  test("schema_version=2 current; v1 / unknown / non-number are fail-closed", () => {
+    expect(SCHEMA_VERSION).toBe(2)
+    expect(validateEnvelope(baseEnvelope())).toEqual({ ok: true, errors: [] })
+    expect(validateEnvelope(baseEnvelope({ schema_version: 1 })).errors).toContain("unknown_schema_version:1")
+    expect(validateEnvelope(baseEnvelope({ schema_version: 99 })).errors).toContain("unknown_schema_version:99")
+    expect(validateEnvelope(baseEnvelope({ schema_version: "2" })).errors).toContain("schema_version_not_number")
   })
 
   test("invalid enums", () => {
@@ -116,21 +145,43 @@ describe("envelope (D2)", () => {
   })
 
   test("needs_user_decision item fields required", () => {
-    const e = baseEnvelope({
-      user_outcome: "needs_user_decision",
-      terminal: false,
-      verification: "not_applicable",
-      needs_user_decision: [needItem({ public_correlation_id: "" })],
-    })
-    const r = validateEnvelope(e)
-    expect(r.errors).toContain("need_missing_correlation_id:0")
-    const e2 = baseEnvelope({
-      user_outcome: "needs_user_decision",
-      terminal: false,
-      verification: "not_applicable",
-      needs_user_decision: [needItem({ expires_at: "bad" })],
-    })
-    expect(validateEnvelope(e2).errors).toContain("need_invalid_expires_at:0")
+    const mk = (overrides: Record<string, unknown> = {}) =>
+      baseEnvelope({
+        user_outcome: "needs_user_decision",
+        terminal: false,
+        verification: "not_applicable",
+        needs_user_decision: [needItem(overrides)],
+      })
+    expect(validateEnvelope(mk({ public_correlation_id: "" })).errors).toContain("need_missing_correlation_id:0")
+    expect(validateEnvelope(mk({ public_correlation_id: "q 1" })).errors).toContain(
+      "need_invalid_correlation_id:0",
+    )
+    expect(validateEnvelope(mk({ public_correlation_id: "q".repeat(129) })).errors).toContain(
+      "need_invalid_correlation_id:0",
+    )
+    expect(validateEnvelope(mk({ expires_at: "bad" })).errors).toContain("need_invalid_expires_at:0")
+    expect(validateEnvelope(mk({ question: "" })).errors).toContain("need_missing_question:0")
+    expect(validateEnvelope(mk({ options: [] })).errors).toContain("need_invalid_options:0")
+    expect(validateEnvelope(mk({ options: [{ label: "", cost: "x" }] })).errors).toContain(
+      "need_invalid_option:0:0",
+    )
+    expect(validateEnvelope(mk({ options: [{ label: "yes", cost: "" }] })).errors).toContain(
+      "need_invalid_option:0:0",
+    )
+    expect(validateEnvelope(mk({ requested_action: "" })).errors).toContain("need_missing_requested_action:0")
+    expect(validateEnvelope(mk({ requested_scope: "" })).errors).toContain("need_missing_requested_scope:0")
+    const missingScope = needItem()
+    delete missingScope.requested_scope
+    expect(
+      validateEnvelope(
+        baseEnvelope({
+          user_outcome: "needs_user_decision",
+          terminal: false,
+          verification: "not_applicable",
+          needs_user_decision: [missingScope],
+        }),
+      ).errors,
+    ).toContain("need_missing_requested_scope:0")
   })
 
   test("provenance: host_observed only writable by host", () => {
@@ -142,42 +193,55 @@ describe("envelope (D2)", () => {
 
 describe("generic task control protocol (D3)", () => {
   test("submit accepted requires a valid opaque handle", () => {
-    expect(validateSubmitResult({ result: "accepted", task_handle: "t_abc123" })).toEqual({ ok: true, errors: [] })
+    expect(validateSubmitResult({ result: "accepted", task_handle: V1_HANDLE })).toEqual({ ok: true, errors: [] })
     expect(validateSubmitResult({ result: "accepted" }).errors).toContain("accepted_missing_task_handle")
     expect(
       validateSubmitResult({ result: "accepted", task_handle: "manifest-deadbeef" }).errors,
+    ).toContain("accepted_invalid_task_handle")
+    expect(
+      validateSubmitResult({ result: "accepted", task_handle: "t_abc123" }).errors,
     ).toContain("accepted_invalid_task_handle")
   })
 
   test("submit rejected: no handle, requires reason (capacity rejection; no queue)", () => {
     expect(validateSubmitResult({ result: "rejected", reason: "slot occupied" })).toEqual({ ok: true, errors: [] })
-    expect(validateSubmitResult({ result: "rejected", task_handle: "t_abc", reason: "x" }).errors).toContain(
+    expect(validateSubmitResult({ result: "rejected", task_handle: V1_HANDLE, reason: "x" }).errors).toContain(
       "rejected_must_not_have_task_handle",
     )
     expect(validateSubmitResult({ result: "rejected" }).errors).toContain("rejected_missing_reason")
   })
 
-  test("task_handle opacity constraints", () => {
-    expect(isOpaqueTaskHandle("t_abc-123")).toBe(true)
-    expect(isOpaqueTaskHandle("t_bad/slash")).toBe(false)
-    expect(isOpaqueTaskHandle("t_manifest")).toBe(false)
-    expect(isOpaqueTaskHandle("t_result_sha256")).toBe(false)
-    expect(isOpaqueTaskHandle("t_input_refs")).toBe(false)
-    expect(isOpaqueTaskHandle("t_decision_id")).toBe(false)
-    expect(isOpaqueTaskHandle("t_supersedes")).toBe(false)
-    expect(isOpaqueTaskHandle("t_run_id_1")).toBe(false)
-    expect(isOpaqueTaskHandle("t_role_class")).toBe(false)
-    expect(isOpaqueTaskHandle("t_pipeline_check")).toBe(false)
-    expect(isOpaqueTaskHandle("t_single-slot")).toBe(false)
-    expect(isOpaqueTaskHandle("x".repeat(TOKEN_MAX_BYTES + 1))).toBe(false)
-    expect(isOpaqueTaskHandle("x".repeat(TOKEN_MAX_BYTES))).toBe(true)
+  test("task_handle v1 version + opacity constraints", () => {
+    expect(isOpaqueTaskHandle(V1_HANDLE)).toBe(true)
+    expect(isOpaqueTaskHandle(`${"v1_"}${"x".repeat(253)}`)).toBe(true) // total 256 bytes
+    expect(isOpaqueTaskHandle(`${"v1_"}${"x".repeat(254)}`)).toBe(false) // total 257 bytes
+    expect(handleWithBody("a".repeat(22))).toBe(`v1_${"a".repeat(22)}`)
+    // version field: missing / leading zero / unsupported version
+    expect(isOpaqueTaskHandle("t_abc123")).toBe(false) // no version prefix (old form)
+    expect(isOpaqueTaskHandle("v1_" + "x".repeat(TOKEN_MIN_BODY_CHARS - 1))).toBe(false) // short body
+    expect(isOpaqueTaskHandle("v01_" + "x".repeat(22))).toBe(false) // leading zero
+    expect(isOpaqueTaskHandle("v2_" + "x".repeat(22))).toBe(false) // unsupported version
+    expect(isOpaqueTaskHandle("v1_" + "x".repeat(22))).toBe(true)
+    expect(isOpaqueTaskHandle("v1_" + "x".repeat(22) + "/slash")).toBe(false)
+    // forbidden substrings (case-insensitive) still rejected with valid version+length
+    for (const bad of ["manifest", "result", "input_refs", "decision_id", "supersedes", "run_id", "role_class", "pipeline_check", "single-slot"]) {
+      expect(isOpaqueTaskHandle(`v1_${bad}${"x".repeat(Math.max(0, 22 - bad.length))}`)).toBe(false)
+    }
     expect(TOKEN_DISPLAY_TRUNCATE).toBe(64)
   })
 
-  test("token display truncation caps at 64 chars", () => {
+  test("token display truncation: <=64 unchanged; truncated => 63 code points + ellipsis (not valid handle)", () => {
     expect(truncateTokenForDisplay("short")).toBe("short")
-    expect(truncateTokenForDisplay("x".repeat(80))).toBe("x".repeat(TOKEN_DISPLAY_TRUNCATE))
-    expect(Array.from(truncateTokenForDisplay("汉".repeat(80))).length).toBe(TOKEN_DISPLAY_TRUNCATE)
+    const t = truncateTokenForDisplay("x".repeat(80))
+    expect(t).toBe(`${"x".repeat(63)}…`)
+    expect(Array.from(t).length).toBe(TOKEN_DISPLAY_TRUNCATE)
+    const ct = truncateTokenForDisplay("汉".repeat(80))
+    expect(Array.from(ct).length).toBe(TOKEN_DISPLAY_TRUNCATE)
+    expect(ct.endsWith("…")).toBe(true)
+    // truncated handle must never pass validation
+    const longHandle = `v1_${"a".repeat(100)}`
+    expect(isOpaqueTaskHandle(longHandle)).toBe(true)
+    expect(isOpaqueTaskHandle(truncateTokenForDisplay(longHandle))).toBe(false)
   })
 
   test("status enum", () => {
@@ -217,19 +281,83 @@ describe("exported vocabularies", () => {
     expect(USER_OUTCOMES).toEqual(["completed", "partial", "needs_user_decision", "failed"])
     expect(VERIFICATIONS).toEqual(["verified", "unverified", "unknown", "not_applicable"])
     expect(PROVENANCES).toEqual(["backend_self_report", "host_observed"])
+    expect(DECISION_CATEGORIES).toEqual(["front_autonomous", "upstream_adopted", "backend_independent"])
+    expect(REVERSIBILITIES).toEqual(["reversible", "irreversible", "unknown"])
   })
 })
 
 describe("decisions[] structure + enum conflict cases (D2)", () => {
-  test("decisions items require conclusion + actual_action", () => {
-    expect(validateEnvelope(baseEnvelope({ decisions: [{ conclusion: "done", actual_action: "commit" }] })).ok).toBe(
-      true,
+  test("decisions items require all D2 fields", () => {
+    expect(validateEnvelope(baseEnvelope({ decisions: [decisionItem()] })).ok).toBe(true)
+    expect(validateEnvelope(baseEnvelope({ decisions: [decisionItem({ category: "nope" })] })).errors).toContain(
+      "decision_invalid_category:0",
     )
-    expect(validateEnvelope(baseEnvelope({ decisions: [{ actual_action: "x" }] })).errors).toContain(
+    expect(
+      validateEnvelope(baseEnvelope({ decisions: [decisionItem({ reversibility: "maybe" })] })).errors,
+    ).toContain("decision_invalid_reversibility:0")
+    expect(validateEnvelope(baseEnvelope({ decisions: [decisionItem({ conclusion: "" })] })).errors).toContain(
       "decision_missing_conclusion:0",
     )
-    expect(validateEnvelope(baseEnvelope({ decisions: [{ conclusion: "c" }] })).errors).toContain(
+    expect(validateEnvelope(baseEnvelope({ decisions: [decisionItem({ basis: "" })] })).errors).toContain(
+      "decision_invalid_basis:0",
+    )
+    expect(validateEnvelope(baseEnvelope({ decisions: [decisionItem({ basis: null })] })).ok).toBe(true)
+    expect(validateEnvelope(baseEnvelope({ decisions: [decisionItem({ risk: null })] })).ok).toBe(true)
+    expect(validateEnvelope(baseEnvelope({ decisions: [decisionItem({ risk: 1 })] })).errors).toContain(
+      "decision_invalid_risk:0",
+    )
+    expect(validateEnvelope(baseEnvelope({ decisions: [decisionItem({ actual_action: "" })] })).errors).toContain(
       "decision_missing_actual_action:0",
+    )
+    expect(validateEnvelope(baseEnvelope({ decisions: [decisionItem({ correction_entry: null })] })).ok).toBe(true)
+    expect(validateEnvelope(baseEnvelope({ decisions: [decisionItem({ correction_entry: 1 })] })).errors).toContain(
+      "decision_invalid_correction_entry:0",
+    )
+    const missingBasis = decisionItem()
+    delete missingBasis.basis
+    expect(validateEnvelope(baseEnvelope({ decisions: [missingBasis] })).errors).toContain(
+      "decision_invalid_basis:0",
+    )
+  })
+
+  test("decision.source_summary required per category + allowed fields validated", () => {
+    for (const category of ["upstream_adopted", "backend_independent"]) {
+      expect(validateEnvelope(baseEnvelope({ decisions: [decisionItem({ category })] })).errors).toContain(
+        "decision_missing_source_summary:0",
+      )
+      expect(
+        validateEnvelope(
+          baseEnvelope({ decisions: [decisionItem({ category, source_summary: { backend_alias: "b" } })] }),
+        ).ok,
+      ).toBe(true)
+    }
+    expect(
+      validateEnvelope(
+        baseEnvelope({ decisions: [decisionItem({ source_summary: { backend_alias: null, observed_at: null } })] }),
+      ).ok,
+    ).toBe(true)
+    expect(
+      validateEnvelope(
+        baseEnvelope({ decisions: [decisionItem({ source_summary: { task_handle: "not-a-handle" } })] }),
+      ).errors,
+    ).toContain("decision_invalid_source_summary_field:0:task_handle")
+    expect(
+      validateEnvelope(
+        baseEnvelope({ decisions: [decisionItem({ source_summary: { task_handle: V1_HANDLE, observed_at: "2026-12-24T00:00:00Z" } })] }),
+      ).ok,
+    ).toBe(true)
+    expect(
+      validateEnvelope(baseEnvelope({ decisions: [decisionItem({ source_summary: { observed_at: "bad" } })] })).errors,
+    ).toContain("decision_invalid_source_summary_field:0:observed_at")
+    expect(
+      validateEnvelope(baseEnvelope({ decisions: [decisionItem({ source_summary: { backend_alias: 1 } })] })).errors,
+    ).toContain("decision_invalid_source_summary_field:0:backend_alias")
+    // unknown fields inside source_summary are ignored
+    expect(
+      validateEnvelope(baseEnvelope({ decisions: [decisionItem({ source_summary: { backend_alias: "b", extra: "x" } })] })).ok,
+    ).toBe(true)
+    expect(validateEnvelope(baseEnvelope({ decisions: [decisionItem({ source_summary: "nope" })] })).errors).toContain(
+      "decision_invalid_source_summary:0",
     )
   })
 
@@ -294,5 +422,57 @@ describe("control idempotency / capability negotiation / handle expiry", () => {
     expect(isOpaqueTaskHandle("t handle")).toBe(false)
     expect(isOpaqueTaskHandle("t_authorized=true")).toBe(false)
     expect(isOpaqueTaskHandle("t_中文")).toBe(false)
+  })
+})
+
+describe("scope id + idempotency / correlation key builders (D3, pure functions)", () => {
+  test("isValidScopeId: 1–128 chars, no whitespace/control", () => {
+    expect(isValidScopeId("q-1")).toBe(true)
+    expect(isValidScopeId("x".repeat(128))).toBe(true)
+    expect(isValidScopeId("x".repeat(129))).toBe(false)
+    expect(isValidScopeId("")).toBe(false)
+    expect(isValidScopeId("q 1")).toBe(false)
+    expect(isValidScopeId("q\t1")).toBe(false)
+    expect(isValidScopeId("q\u00001")).toBe(false)
+    expect(isValidScopeId(1)).toBe(false)
+  })
+
+  test("submitIdempotencyScopeKey: deterministic, distinct dimensions, null when key missing", () => {
+    expect(submitIdempotencyScopeKey("s1", undefined)).toBeNull()
+    expect(submitIdempotencyScopeKey("s1", null)).toBeNull()
+    const k1 = submitIdempotencyScopeKey("s1", "k1")
+    expect(k1).toBe(submitIdempotencyScopeKey("s1", "k1"))
+    expect(k1).not.toBe(submitIdempotencyScopeKey("s2", "k1"))
+    expect(k1).not.toBe(submitIdempotencyScopeKey("s1", "k2"))
+    expect(k1).not.toBe(controlIdempotencyScopeKey("s1", V1_HANDLE, "cancel", "k1"))
+    expect(k1).toContain('["submit"')
+    expect(() => submitIdempotencyScopeKey("", "k1")).toThrow()
+    expect(() => submitIdempotencyScopeKey("s1", "k 1")).toThrow()
+  })
+
+  test("controlIdempotencyScopeKey: action dimension + null when key missing + invalid inputs throw", () => {
+    expect(controlIdempotencyScopeKey("s1", V1_HANDLE, "cancel", undefined)).toBeNull()
+    const a = controlIdempotencyScopeKey("s1", V1_HANDLE, "suspend", "k1")
+    const b = controlIdempotencyScopeKey("s1", V1_HANDLE, "cancel", "k1")
+    expect(a).not.toBe(b)
+    expect(a).toBe(controlIdempotencyScopeKey("s1", V1_HANDLE, "suspend", "k1"))
+    expect(a).not.toBe(controlIdempotencyScopeKey("s2", V1_HANDLE, "suspend", "k1"))
+    expect(() => controlIdempotencyScopeKey("s1", "bad-handle", "cancel", "k1")).toThrow()
+    expect(() => controlIdempotencyScopeKey("s1", V1_HANDLE, "restart", "k1")).toThrow()
+  })
+
+  test("correlationLookupKey / correlationScopeKey: full tuple keys", () => {
+    const lk = correlationLookupKey("s1", V1_HANDLE, "q1")
+    expect(lk).toBe(correlationLookupKey("s1", V1_HANDLE, "q1"))
+    expect(lk).not.toBe(correlationLookupKey("s2", V1_HANDLE, "q1"))
+    expect(lk).not.toBe(correlationLookupKey("s1", V1_HANDLE, "q2"))
+    expect(lk).not.toBe(correlationLookupKey("s1", `v1_${"y".repeat(22)}`, "q1"))
+    const sk = correlationScopeKey("s1", V1_HANDLE)
+    expect(sk).toBe(correlationScopeKey("s1", V1_HANDLE))
+    expect(sk).not.toBe(correlationScopeKey("s2", V1_HANDLE))
+    expect(lk).toContain(JSON.stringify(["s1", V1_HANDLE, "q1"]))
+    expect(() => correlationLookupKey("s1", V1_HANDLE, "q 1")).toThrow()
+    expect(() => correlationLookupKey("s1", "bad-handle", "q1")).toThrow()
+    expect(() => correlationScopeKey("", V1_HANDLE)).toThrow()
   })
 })

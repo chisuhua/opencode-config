@@ -305,6 +305,19 @@
       "notes": "front 用户界面边界原则（ADR-front-user-interface-boundary，Accepted 2026-12-23）。本批实现目标态契约+守卫+治理面（Task 1–5）；隔离副本 drill PASS（基线 50641aa2，2026-12-23 债务清理后复跑）⇒ 已回填 last_drill 并转 active。"
     },
     {
+      "mechanism": "front-contract-details",
+      "adr_primary": "docs/adr/ADR-front-contract-details.md",
+      "state": "active",
+      "manifest_ref": "front-user-interface-boundary",
+      "watch": [
+        "docs/front-user-interface-contract.md",
+        "lib/front-contract.ts",
+        "tests/front-contract.test.ts",
+        "tests/front-boundary-guard.test.ts"
+      ],
+      "notes": "front 用户级契约 v1 收口（ADR-front-contract-details，Proposed 2026-12-24；oracle → critic 审稿完成，待用户签批）：信封 schema_version=2 + token v1 形态 + D2 子项字段校验 + 幂等/关联 scope key 纯函数。与 front-user-interface-boundary 共享同一清单（组清单：manifest.adr_related 声明本 ADR；两份 ADR 的机制同一批文件、不可拆）。"
+    },
+    {
       "mechanism": "build-side-orchestration",
       "adr_primary": "docs/adr/ADR-build-side-orchestration.md",
       "state": "exempt",

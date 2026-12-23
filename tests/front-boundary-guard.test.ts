@@ -110,9 +110,11 @@ interface BackendLike {
   envelope(): any
 }
 
+const OK_HANDLE = `v1_${"o".repeat(22)}`
+
 function baseEnvelope(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    schema_version: 1,
+    schema_version: 2,
     user_outcome: "completed",
     terminal: true,
     summary: "done",
@@ -134,7 +136,7 @@ function makeBackend(kind: BackendKind, scenario: Scenario = "default"): Backend
     submit() {
       if (scenario === "busy") return { result: "rejected", reason: "slot occupied" }
       if (scenario === "bad-handle") return { result: "accepted", task_handle: "manifest-123" }
-      return { result: "accepted", task_handle: "t_ok1" }
+      return { result: "accepted", task_handle: OK_HANDLE }
     },
     status(_handle: string) {
       if (scenario === "stale") return { state: "running", observed_at: STALE_OBSERVED }
@@ -206,7 +208,7 @@ describe("B. dual-backend behavior (test double + non-build mock)", () => {
 
   test("partial cancel maps to non-success control result (unknown)", () => {
     const b = makeBackend("non-build", "partial-cancel")
-    const r = b.control("t_ok1", "cancel")
+    const r = b.control(OK_HANDLE, "cancel")
     expect(validateControlResult(r).ok).toBe(true)
     expect(r.result).toBe("unknown")
     expect(r.result).not.toBe("succeeded")
@@ -283,7 +285,14 @@ describe("D. 端到端往返 + V12 呈现一致性", () => {
       terminal: false,
       verification: "not_applicable",
       needs_user_decision: [
-        { public_correlation_id: "q1", question: "go?", expires_at: "2026-12-24T00:00:00Z" },
+        {
+          public_correlation_id: "q1",
+          question: "go?",
+          options: [{ label: "yes", cost: "none" }],
+          requested_action: "dispatch next node",
+          requested_scope: "worktree W1",
+          expires_at: "2026-12-24T00:00:00Z",
+        },
       ],
     })
     expect(validateEnvelope(stage).ok).toBe(true)

@@ -80,7 +80,7 @@
 ### D6 交付证据 → 用户级信封映射
 
 - **归属方**：build adapter。
-- **front 可见契约**：字段与枚举以 `docs/front-user-interface-contract.md` 为**唯一权威命名处**（本 ADR 不复写完整字段表，只列最小映射）：必需字段含 `schema_version`（=1；未知/更高 ⇒ fail-closed）、`user_outcome`/`terminal`/`summary`/`decisions[]`/`open_questions[]`/`risks[]`/`needs_user_decision[]`/`verification`/`provenance`/`observed_at`（必需；缺失/非法 ⇒ 失效呈现）；`as_of` **可选**（缺省 = `observed_at`；存在则须合法）。未知字段忽略、不参与逻辑；信封是数据不是授权。
+- **front 可见契约**：字段与枚举以 `docs/front-user-interface-contract.md` 为**唯一权威命名处**（本 ADR 不复写完整字段表，只列最小映射）：必需字段含 `schema_version`（=2，随 `ADR-front-contract-details` 生效；未知/更高 ⇒ fail-closed；以契约文档为唯一权威命名处）、`user_outcome`/`terminal`/`summary`/`decisions[]`/`open_questions[]`/`risks[]`/`needs_user_decision[]`/`verification`/`provenance`/`observed_at`（必需；缺失/非法 ⇒ 失效呈现）；`as_of` **可选**（缺省 = `observed_at`；存在则须合法）。未知字段忽略、不参与逻辑；信封是数据不是授权。
 - **最小映射**：`succeeded∧verified→completed/verified`；`unverified`/`no_work_evidence→partial/unverified`；`failed→failed`；`unknown/读失败→verification=unknown`（不得标 `completed/verified`）；`not_applicable` 仅用于无交付场景。
 - **中断/终止映射（不得凭 outcome 字符串独立判定；须结合控制意图、task generation 与登记态）**：
   - `interrupted` 来自 **suspend**（可续）⇒ D3 `suspended`；若发 D2 阶段信封则 `terminal=false`（不得映射为终态失败）；
