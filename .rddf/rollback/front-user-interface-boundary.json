@@ -45,5 +45,13 @@
         "tests/"
       ]
     ]
+  },
+  "drill_env": {
+    "seed_files": [
+      {
+        "path": ".rddf/state/role.json",
+        "content": "{\n  \"current_role\": \"general\",\n  \"updated_at\": \"2026-12-23T00:00:00Z\"\n}\n"
+      }
+    ]
   }
 }
