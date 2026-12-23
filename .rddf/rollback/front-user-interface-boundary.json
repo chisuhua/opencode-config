@@ -2,7 +2,7 @@
   "version": 1,
   "mechanism": "front-user-interface-boundary",
   "adr": "docs/adr/ADR-front-user-interface-boundary.md",
-  "notes": "front 用户界面边界原则（ADR-front-user-interface-boundary，Accepted 2026-12-23）本批实现：docs/front-user-interface-contract.md + lib/front-contract.ts + scripts/front-contract-check.ts + tests/front-contract.test.ts + tests/front-boundary-guard.test.ts + tests/fixtures/front-boundary-allowlist.json；治理面：prompts/front.md §八 + tests/config-guards.test.ts AC-B1..B4 + EXPECTED 清单。回滚：删新文件 + 撤 §八/守卫块/清单项；retire 自身。⚠ drill 证据待回填（proving）。",
+  "notes": "front 用户界面边界原则（ADR-front-user-interface-boundary，Accepted 2026-12-23）本批实现：docs/front-user-interface-contract.md + lib/front-contract.ts + scripts/front-contract-check.ts + tests/front-contract.test.ts + tests/front-boundary-guard.test.ts + tests/fixtures/front-boundary-allowlist.json；治理面：prompts/front.md §八 + tests/config-guards.test.ts AC-B1..B4 + EXPECTED 清单。回滚：删新文件 + 撤 §八/守卫块/清单项；retire 自身。drill PASS，registry active。",
   "retire": [
     "front-user-interface-boundary"
   ],
@@ -55,9 +55,9 @@
     ]
   },
   "last_drill": {
-    "sha": "b3ea1db81f9429cb9abd9e9851a0c52b6a218dff",
+    "sha": "50641aa2560d48c90272c84aae66b30c414ca3a9",
     "at": "2026-12-23",
     "result": "pass",
-    "content_hash": "cd4d8c318d8ee1221abac58da0d4fa1e16af8c7e2769507e73a8fdc3754af2c6"
+    "content_hash": "d0ad2e2c76bbccdc11f24fc63e5bd99ba9e73e734a1040c2dfd5cc520bb3c48a"
   }
 }
