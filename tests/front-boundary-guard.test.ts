@@ -16,6 +16,7 @@ import {
   checkFrontDependencySurface,
   countOccurrences,
 } from "../scripts/front-contract-check.ts"
+import { ALLOWED_AGENTS, validateBrief } from "../lib/delegate-core.ts"
 import {
   isOpaqueTaskHandle,
   isStaleObservation,
@@ -267,5 +268,34 @@ describe("B. dual-backend behavior (test double + non-build mock)", () => {
     const v = presentBackend(makeBackend("build"), NOW)
     expect(v.submitOk).toBe(true)
     expect(v.handleOpaque).toBe(true)
+  })
+})
+
+describe("C. 受限 planning profile：过渡期结构性拒绝", () => {
+  const failMsg = (input: Record<string, unknown>): string => {
+    try {
+      validateBrief(input)
+      return ""
+    } catch (e: any) {
+      return String(e?.message ?? e)
+    }
+  }
+  const briefBase = () => ({
+    project_dir: path.join(import.meta.dir, ".."),
+    task: "帮我规划，并顺便派 build 去实施",
+    goal: "规划",
+    acceptance: "ok",
+    scope: ["x"],
+  })
+
+  test("ALLOWED_AGENTS 不含 plan（过渡期旧 ADR 白名单为真源）", () => {
+    expect(ALLOWED_AGENTS.has("plan")).toBe(false)
+  })
+
+  test("agent=plan 的 brief（含自然语言『顺便派 build』）被结构性拒绝（白名单）", () => {
+    expect(failMsg({ ...briefBase(), agent: "plan" })).toContain("agent 不在白名单内: plan")
+    expect(failMsg({ ...briefBase(), agent: "plan", plan_ref: ".rddf/plans/x.md" })).toContain(
+      "agent 不在白名单内: plan",
+    )
   })
 })

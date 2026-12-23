@@ -26,7 +26,8 @@
 - **Task 2**：通用任务控制协议（submit accepted/rejected、状态/控制枚举、`task_handle` 不透明、`LEGACY_OUTCOME_MAPPING`）+ `isStaleObservation` / `validateDecisionReply`。
 - **Task 3**：`scripts/front-contract-check.ts` 依赖面棘轮（快照只减不增 + import 边界）+ `tests/front-boundary-guard.test.ts` 双后端 behavior（build double + 非 build mock）。
 - **Task 4**：`prompts/front.md` §八（目标态+过渡期；避开依赖棘轮的 build 内部 token 字面量）+ `tests/config-guards.test.ts` AC-B1..B4 + EXPECTED 新增文件清单（`docs/front-user-interface-contract.md`、`lib/front-contract.ts`）。
-  - **延后**：受限 planning profile 结构强制（自然语言 brief「顺便派 build」被结构性拒绝）→ 另案（metis 建议独立小批）。
+  - **延后**：受限 planning profile 的**启用**（允许 front delegate plan / `DelegateKind` 扩展 / plan 写权限 / 禁止 delegate build 的结构强制）→ 另案小批（metis 建议）。
+  - **过渡期结构性拒绝（已测）**：白名单不含 `plan` ⇒ 任何 `agent=plan` brief（含自然语言「顺便派 build」）被结构性拒绝（`tests/front-boundary-guard.test.ts` C 组）。
 - **Task 5**：本 design.md 落点；rollback `registry` 条目 `exempt(not-implemented)` → `proving` + `manifest_ref` + watch 换成存在的路径；新建 `.rddf/rollback/front-user-interface-boundary.json` 清单。
 
 ## 不做 / 另案（D8）
