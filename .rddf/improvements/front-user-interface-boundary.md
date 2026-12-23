@@ -1,5 +1,5 @@
 ---
-状态: "已立项（rdd-builder P0 approved）"
+状态: "✅ **已完成并归档**（2026-12-23 归档） · 原记录：已立项（rdd-builder P0 approved）"
 优先级: P1
 revision_count: 0
 ---
