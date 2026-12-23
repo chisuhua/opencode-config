@@ -112,6 +112,17 @@ export function validateEnvelope(raw: unknown): ValidationResult {
   for (const arr of ["decisions", "open_questions", "risks", "needs_user_decision"] as const) {
     if (arr in raw && !Array.isArray(raw[arr])) errors.push(`${arr}_not_array`)
   }
+  if (Array.isArray(raw.decisions)) {
+    raw.decisions.forEach((item, i) => {
+      if (!isPlainObject(item)) {
+        errors.push(`decision_item_not_object:${i}`)
+        return
+      }
+      if (typeof item.conclusion !== "string" || item.conclusion.length === 0)
+        errors.push(`decision_missing_conclusion:${i}`)
+      if (typeof item.actual_action !== "string") errors.push(`decision_missing_actual_action:${i}`)
+    })
+  }
 
   // enum conflicts (fail-closed)
   if (raw.terminal === true && Array.isArray(raw.needs_user_decision) && raw.needs_user_decision.length > 0)
@@ -235,11 +246,57 @@ export function validateDecisionReply(
   item: Record<string, unknown>,
   reply: { channel: string; correlation_id: string },
   nowMs: number,
+  ctx?: { terminal?: boolean; cancelled?: boolean; answered?: boolean },
 ): DecisionReplyResult {
+  if (ctx?.cancelled) return { accepted: false, reason: "task_cancelled" }
+  if (ctx?.terminal) return { accepted: false, reason: "task_terminal" }
+  if (ctx?.answered) return { accepted: false, reason: "reply_duplicate" }
   if (reply.channel !== "user_message") return { accepted: false, reason: "reply_channel_not_user_message" }
   if (typeof item.public_correlation_id !== "string" || reply.correlation_id !== item.public_correlation_id)
     return { accepted: false, reason: "correlation_id_mismatch" }
   if (!isValidTimestamp(item.expires_at)) return { accepted: false, reason: "invalid_expires_at" }
   if (nowMs > Date.parse(item.expires_at as string)) return { accepted: false, reason: "reply_expired" }
   return { accepted: true }
+}
+
+export function isTerminalTaskState(state: unknown): boolean {
+  return state === "terminal"
+}
+
+/**
+ * 通用任务控制的确定性结果（幂等 / 能力协商 / 终态后重复控制）：
+ * - 未知 action ⇒ rejected
+ * - 能力协商：capabilities 不含该 action ⇒ unsupported（不得伪装成功）
+ * - 终态后重复控制 ⇒ succeeded（幂等 no-op）
+ * - 已 suspended 再 suspend ⇒ succeeded（幂等）
+ * - 否则 accepted
+ */
+export function controlOutcomeForState(args: {
+  state: unknown
+  action: unknown
+  capabilities: readonly string[]
+}): ControlResult | "rejected" {
+  const action = String(args.action)
+  if (!(CONTROL_ACTIONS as readonly string[]).includes(action)) return "rejected"
+  if (!args.capabilities.includes(action)) return "unsupported"
+  if (args.state === "terminal") return "succeeded"
+  if (action === "suspend" && args.state === "suspended") return "succeeded"
+  return "accepted"
+}
+
+export function isHandleExpired(issuedAt: unknown, nowMs: number, ttlMs: number): boolean {
+  if (!isValidTimestamp(issuedAt)) return true
+  return nowMs - Date.parse(issuedAt as string) > ttlMs
+}
+
+export function hasDuplicateCorrelationIds(items: readonly unknown[]): boolean {
+  const seen = new Set<string>()
+  for (const it of items) {
+    if (!isPlainObject(it)) continue
+    const id = it.public_correlation_id
+    if (typeof id !== "string") continue
+    if (seen.has(id)) return true
+    seen.add(id)
+  }
+  return false
 }

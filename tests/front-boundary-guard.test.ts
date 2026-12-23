@@ -7,7 +7,7 @@
  *    授权答复过期 / 恶意扩展字段；断言 front 不按 backend 名/kind 特判。
  */
 import { describe, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 
@@ -268,6 +268,42 @@ describe("B. dual-backend behavior (test double + non-build mock)", () => {
     const v = presentBackend(makeBackend("build"), NOW)
     expect(v.submitOk).toBe(true)
     expect(v.handleOpaque).toBe(true)
+  })
+})
+
+describe("D. 端到端往返 + V12 呈现一致性", () => {
+  test("request -> submit(handle) -> stage -> needs_user_decision -> reply -> terminal envelope -> presented", () => {
+    const b = makeBackend("build")
+    const sub = b.submit()
+    expect(validateSubmitResult(sub).ok).toBe(true)
+    expect(isOpaqueTaskHandle(sub.task_handle)).toBe(true)
+
+    const stage = baseEnvelope({
+      user_outcome: "needs_user_decision",
+      terminal: false,
+      verification: "not_applicable",
+      needs_user_decision: [
+        { public_correlation_id: "q1", question: "go?", expires_at: "2026-12-24T00:00:00Z" },
+      ],
+    })
+    expect(validateEnvelope(stage).ok).toBe(true)
+    const item = (stage.needs_user_decision as any[])[0]
+    expect(validateDecisionReply(item, { channel: "user_message", correlation_id: "q1" }, NOW).accepted).toBe(true)
+
+    const final = baseEnvelope({ user_outcome: "completed", terminal: true, verification: "verified" })
+    expect(validateEnvelope(final).ok).toBe(true)
+
+    const view = presentBackend(b, NOW)
+    expect(view.envelopeOk).toBe(true)
+    expect(view.userOutcome).toBe("completed")
+  })
+
+  test("four-class routing labels present; unsupported/unknown/unverified presented consistently", () => {
+    const front = readFileSync(path.join(import.meta.dir, "..", "prompts", "front.md"), "utf8")
+    for (const w of ["理解性", "实施性", "流程性", "需裁决"]) expect(front).toContain(w)
+    expect(presentBackend(makeBackend("build", "unsupported"), NOW).suspendResult).toBe("unsupported")
+    expect(presentBackend(makeBackend("build", "stale"), NOW).state).toBe("unknown")
+    expect(presentBackend(makeBackend("build", "unverified"), NOW).verification).toBe("unverified")
   })
 })
 

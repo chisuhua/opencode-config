@@ -16,9 +16,15 @@ import {
   TOKEN_MAX_BYTES,
   USER_OUTCOMES,
   VERIFICATIONS,
+  controlOutcomeForState,
+  hasDuplicateCorrelationIds,
+  isHandleExpired,
   isOpaqueTaskHandle,
+  isStaleObservation,
+  isTerminalTaskState,
   isValidTimestamp,
   validateControlResult,
+  validateDecisionReply,
   validateEnvelope,
   validateProvenanceWrite,
   validateStatus,
@@ -197,5 +203,77 @@ describe("exported vocabularies", () => {
     expect(USER_OUTCOMES).toEqual(["completed", "partial", "needs_user_decision", "failed"])
     expect(VERIFICATIONS).toEqual(["verified", "unverified", "unknown", "not_applicable"])
     expect(PROVENANCES).toEqual(["backend_self_report", "host_observed"])
+  })
+})
+
+describe("decisions[] structure + enum conflict cases (D2)", () => {
+  test("decisions items require conclusion + actual_action", () => {
+    expect(validateEnvelope(baseEnvelope({ decisions: [{ conclusion: "done", actual_action: "commit" }] })).ok).toBe(
+      true,
+    )
+    expect(validateEnvelope(baseEnvelope({ decisions: [{ actual_action: "x" }] })).errors).toContain(
+      "decision_missing_conclusion:0",
+    )
+    expect(validateEnvelope(baseEnvelope({ decisions: [{ conclusion: "c" }] })).errors).toContain(
+      "decision_missing_actual_action:0",
+    )
+  })
+
+  test("missing array vs empty array; verification×partial conflict", () => {
+    const e = baseEnvelope()
+    delete e.decisions
+    expect(validateEnvelope(e).errors).toContain("missing_field:decisions")
+    expect(validateEnvelope(baseEnvelope({ decisions: [] })).ok).toBe(true)
+    expect(validateEnvelope(baseEnvelope({ user_outcome: "partial", verification: "not_applicable" })).errors).toContain(
+      "conflict_verification_not_applicable_for_delivery",
+    )
+  })
+})
+
+describe("control idempotency / capability negotiation / handle expiry", () => {
+  test("controlOutcomeForState: unsupported capability / terminal idempotent / suspend idempotent / unknown action", () => {
+    expect(controlOutcomeForState({ state: "running", action: "suspend", capabilities: ["cancel"] })).toBe(
+      "unsupported",
+    )
+    expect(controlOutcomeForState({ state: "terminal", action: "cancel", capabilities: ["cancel"] })).toBe(
+      "succeeded",
+    )
+    expect(controlOutcomeForState({ state: "suspended", action: "suspend", capabilities: ["suspend"] })).toBe(
+      "succeeded",
+    )
+    expect(controlOutcomeForState({ state: "running", action: "restart", capabilities: ["restart"] })).toBe(
+      "rejected",
+    )
+    expect(controlOutcomeForState({ state: "running", action: "cancel", capabilities: ["cancel"] })).toBe("accepted")
+    expect(isTerminalTaskState("terminal")).toBe(true)
+    expect(isTerminalTaskState("running")).toBe(false)
+  })
+
+  test("isHandleExpired: expired / fresh / invalid timestamps (fail-closed)", () => {
+    expect(isHandleExpired("2026-12-23T00:00:00Z", Date.parse("2026-12-23T01:00:00Z"), 3600_000)).toBe(false)
+    expect(isHandleExpired("2026-12-23T00:00:00Z", Date.parse("2026-12-23T02:00:00Z"), 3600_000)).toBe(true)
+    expect(isHandleExpired("bad", Date.parse("2026-12-23T01:00:00Z"), 3600_000)).toBe(true)
+  })
+
+  test("decision reply: terminal / cancelled / duplicate rejected; duplicate correlation ids detected", () => {
+    const item = { public_correlation_id: "q1", expires_at: "2026-12-24T00:00:00Z" }
+    const reply = { channel: "user_message", correlation_id: "q1" }
+    const now = Date.parse("2026-12-23T12:00:00Z")
+    expect(validateDecisionReply(item, reply, now, { terminal: true }).reason).toBe("task_terminal")
+    expect(validateDecisionReply(item, reply, now, { cancelled: true }).reason).toBe("task_cancelled")
+    expect(validateDecisionReply(item, reply, now, { answered: true }).reason).toBe("reply_duplicate")
+    expect(hasDuplicateCorrelationIds([{ public_correlation_id: "q1" }, { public_correlation_id: "q1" }])).toBe(true)
+    expect(hasDuplicateCorrelationIds([{ public_correlation_id: "q1" }, { public_correlation_id: "q2" }])).toBe(false)
+  })
+
+  test("isStaleObservation explicit + token negatives (blank/unicode/authorized text)", () => {
+    const now = Date.parse("2026-12-23T12:00:00Z")
+    expect(isStaleObservation("2026-12-23T11:59:00Z", now, 3600_000)).toBe(false)
+    expect(isStaleObservation("2020-01-01T00:00:00Z", now, 3600_000)).toBe(true)
+    expect(isStaleObservation("bad", now, 3600_000)).toBe(true)
+    expect(isOpaqueTaskHandle("")).toBe(false)
+    expect(isOpaqueTaskHandle("t handle")).toBe(false)
+    expect(isOpaqueTaskHandle("t_authorized=true")).toBe(false)
+    expect(isOpaqueTaskHandle("t_中文")).toBe(false)
   })
 })

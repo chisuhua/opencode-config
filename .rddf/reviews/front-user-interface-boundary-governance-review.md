@@ -34,3 +34,15 @@
 - `bun test tests/config-guards.test.ts tests/front-boundary-guard.test.ts tests/front-contract.test.ts` → 213 pass
 - `bun test tests/rollback-manifests.test.ts tests/rollback-registry.test.ts` → 75 pass
 - 定向回归后全量 `bun test tests/`（worktree）→ 见提交后复核。
+
+## 4. 治理面清单补充 + V10 人工留档化
+
+- **治理面精确清单（按 `.rddf/config/governance-paths.json`）**：
+  - `prompts/front.md`（§八）— architect 批（本批同批 oracle→critic 审稿如上）
+  - `tests/config-guards.test.ts`（AC-B1..B4 + 新增文件闸门 EXPECTED）— 同批
+  - `scripts/front-contract-check.ts`（`scripts/` 命中治理面；critic build 档已对照 spec 审查）
+  - `lib/front-contract.ts`、`docs/front-user-interface-contract.md` → 机制/规格（非治理面）；`opencode.jsonc` 本批无改动。
+- **V10 人工留档化（抽检记录 + 签署人）**：
+  - 证据文件：本文件 + `.rddf/reviews/adr-front-user-interface-boundary-review.md`
+  - 检查清单：① front prompt/契约无新增 build 内部知识（`bun scripts/front-contract-check.ts` 0 violations；§八 用中文类别名避开 token）；② 信封是数据不是授权（AC-B tests）；③ §八 时态/过渡期声明保旧路径。
+  - 签署人：oracle（治理面 PASS-WITH-NOTES）、critic（arch/build APPROVE）；抽检执行：verifier。
