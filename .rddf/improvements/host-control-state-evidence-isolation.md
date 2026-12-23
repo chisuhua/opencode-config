@@ -1,5 +1,5 @@
 ---
-状态: "未立项（D6 另案 backlog；待立项）"
+状态: "已立项（openspec/changes/host-control-state-evidence-isolation/）"
 优先级: P1
 revision_count: 0
 ---
@@ -11,7 +11,7 @@ revision_count: 0
 > 登记来源：`ADR-front-user-interface-boundary` D6 影响矩阵（`ADR-host-control-state-evidence-isolation` 行）；立项时沿用同名 improvement。
 > **本稿性质**：backlog 登记 / 决策输入，**非批准实施计划**；不得据此修改旧 Accepted ADR 行为或移除过渡期路径。立项前置：metis 1 轮 gap 分析完成并回填（已完成，见下）；owner 确认范围/命名。
 
-> **实施状态**：未立项（backlog）
+> **实施状态**：已立项（`openspec/changes/host-control-state-evidence-isolation/`；proposal 已立；tasks/design 待 builder）
 
 ## metis 结论（2026-12-23，planner 侧固定审稿人；批量 1 轮覆盖两份 backlog）
 
