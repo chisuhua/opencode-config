@@ -92,8 +92,8 @@
     ],
     "critic": [
       {
-        "providerID": "commandcode",
-        "id": "minimax/minimax-m3.1-flash"
+        "providerID": "opencode-go",
+        "id": "glm-5.3-flash"
       },
       {
         "providerID": "kimi-code",
@@ -129,10 +129,6 @@
     {
       "providerID": "opencode",
       "id": "mimo-v2.6-flash-free"
-    },
-    {
-      "providerID": "opencode-go",
-      "id": "subq-savant-1.4-free"
     },
     {
       "providerID": "opencode",

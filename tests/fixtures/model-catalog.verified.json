@@ -1,10 +1,9 @@
 {
-  "captured_at": "2026-12-21",
-  "live_catalog_count": 372,
-  "refs_digest": "5fd48b05",
+  "captured_at": "2026-12-24",
+  "live_catalog_count": 377,
+  "refs_digest": "50d44adf",
   "verified": [
     "commandcode/deepseek/deepseek-v4.1-flash",
-    "commandcode/minimax/minimax-m3.1-flash",
     "commandcode/stealth/glyph-cluster:free",
     "commandcode/z-ai/glm-5.3-flash",
     "kimi-code/k3.1-pro",
@@ -15,7 +14,6 @@
     "opencode-go/glm-5.3-flash",
     "opencode-go/iceman-contributor-free",
     "opencode-go/minimax-m3.1-flash",
-    "opencode-go/subq-savant-1.4-free",
     "opencode/deepseek-v4.1-flash-free",
     "opencode/hy4-flash-free",
     "opencode/mimo-v2.6-flash-free"

@@ -10,6 +10,15 @@
 
 ---
 
+> **v2.122 模型配置同步（iceman 档 explore/librarian/context-builder + metis 切 commandcode/deepseek）（2026-12-24）**：
+> **起因**：用户在**工作区**改配置真源（`opencode.jsonc` 是指向 `opencode.jsonc.opencode-go` 的符号链接 ⇒ 该文件即真源）：`agent.explore` / `agent.librarian` / `agent.context-builder` → `opencode-go/iceman-contributor-free`，`agent.metis` → `commandcode/deepseek/deepseek-v4.1-flash`。⇒ 仓内「当前引用集」变了，两份治理面文档的当前态投影必须同步，否则干净 checkout 的守卫（`tests/config-guards.test.ts` 的「agent 模型清单：配置（真源）与两份文档一致」）会红。
+> **文档投影**：`docs/MULTI-AGENT-DESIGN.md` §2.1 agent×模型表 4 行（explore / librarian / context-builder / metis）+ `:231` context-builder 卡片模型行；`docs/SUBAGENT-ORCHESTRATION.md` §1 agent 表 4 行 + `:30`「模型选型原则」散文段（explore/librarian/context-builder 用 `opencode-go` 免费档、title 仍用 `opencode` 免费档；删去无新证据的「滚动额度窗」概括）。
+> **配置侧三项在途 hunk（critic SHOULD_FIX 要求条目覆盖）**：① `model-fallback.json` —— critic 段首候选 `commandcode/minimax/minimax-m3.1-flash` → `opencode-go/glm-5.3-flash`；free 段删死候选 `opencode-go/subq-savant-1.4-free`（上游下架）；② `opencode.jsonc.opencode-go` —— providers `kimi-code.models` 新增 `k3.2-flash` 定义（**当前无 agent / 降级链引用 ⇒ 前向声明**；不计入引用集、不进已核验清单；预期引用点待后续批次确定，本批不预判用途）；③ `tests/fixtures/model-catalog.verified.json` —— `model-catalog-check --refresh` 重生成（`captured_at` `2026-12-21→2026-12-24`、`live_catalog_count` `372→377`、`refs_digest` `5fd48b05→50d44adf`；移除 `commandcode/minimax/minimax-m3.1-flash` 与 `opencode-go/subq-savant-1.4-free`）。
+> **Context 列依据（NIT）**：metis 的 `1,000,000†` = **models.dev 目录值**（`commandcode/deepseek/deepseek-v4.1-flash` 未在配置声明 `limit.context` ⇒ 按 §2.1 `†` 口径取目录值并标注；写法与同表 critic 行 `commandcode/z-ai/glm-5.3-flash` 一致）；非本地配置声明值。
+> **审稿**：oracle 治理面 2 轮（iceman 批 BLOCK→PASS；metis 批 BLOCK→PASS）→ critic arch+build **APPROVE_WITH_CONDITIONS / 0 BLOCKER / mergeable yes / scope_exceeded false**（metis 行此前未过 critic，本批补审；SHOULD_FIX = CHANGELOG 须覆盖配置侧三项 hunk ⇒ 即本条目）。留档 `.rddf/reviews/model-sync-iceman-governance-review.md` / `.rddf/reviews/model-sync-metis-governance-review.md`。
+> **验证**：`bun test tests/config-guards.test.ts tests/model-catalog.test.ts` → 235 pass / 0 fail；`bun scripts/model-catalog-check.ts --mode verified` → PASS（captured_at 2026-12-24）；`bun test tests/rollback-manifests.test.ts tests/rollback-registry.test.ts` → 78 pass / 0 fail。
+> **提交原子性**：配置真源 + 两份文档投影 + 降级链 + 已核验清单**同批提交**（避免「HEAD = 旧配置 + 新文档」的半吊子态）；旧 id 在历史 CHANGELOG / 归档 / 审稿记录中的残留按惯例**不回溯**。
+
 > **v2.121 build-side-orchestration 回滚 drill 收口（2026-12-24）**：
 > **drill**：`bun scripts/rollback-drill.ts .rddf/rollback/build-side-orchestration.json` → **PASS**（exit 0；隔离副本回滚后 `bun test tests/` 全绿）；基线 commit `024c8d2`；`last_drill{sha 024c8d2, at 2026-12-24, result pass, content_hash 317141ab}` 回填 `.rddf/rollback/build-side-orchestration.json`。
 > **registry**：`build-side-orchestration` 由 `proving` → **`active`**（2026-12-24 追加 D12 前置1/2 回滚锚点后清单内容实质改动 ⇒ 按 ADR D5 撤 `last_drill` 退 `proving`；隔离副本 drill PASS 后回填并转回）。
