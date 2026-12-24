@@ -11,6 +11,7 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 
 import {
+  admitBuildTask,
   claimSlot,
   markCancelPending,
   releaseSlotAuthorized,
@@ -64,6 +65,29 @@ describe("Task 2 · 唯一原子准入点（pair/.role.lock 单写者，不并�
     // 不同 workRoot 不互斥（键 = canonical workRoot）
     const c3 = claim({ stateRoot, workRoot: `${workRoot}-other`, sessionID: "ses-c" })
     expect(c3.ok).toBe(true)
+  })
+
+  test("admitBuildTask (single-writer API): same workRoot second admission rejected; different workRoot ok", async () => {
+    const { stateRoot, workRoot } = freshRoots()
+    const ctx = {
+      session: {
+        get: async () => ({ time: { busy: 0, idle: 0 } }),
+        context: async () => [],
+      },
+    }
+    const r1 = await admitBuildTask({ ctx, stateRoot, workRoot, sessionID: "ses-a", frontSessionID: "front-1" })
+    expect(r1.ok).toBe(true)
+    const r2 = await admitBuildTask({ ctx, stateRoot, workRoot, sessionID: "ses-b", frontSessionID: "front-1" })
+    expect(r2.ok).toBe(false)
+    expect(r2.holder?.session_id).toBe("ses-a")
+    const r3 = await admitBuildTask({
+      ctx,
+      stateRoot,
+      workRoot: `${workRoot}-other`,
+      sessionID: "ses-c",
+      frontSessionID: "front-1",
+    })
+    expect(r3.ok).toBe(true)
   })
 
   test("stop guard (invariant 8): claim rejected while guard active; released after leaveStopGuard", () => {
@@ -151,6 +175,32 @@ describe("Task 2 · D5 安全不变量（授权重验 / 证据门 / NotFound / f
       newState: "suspended",
     })
     expect(gone).toEqual({ ok: false, reason: "slot_entry_gone" })
+  })
+
+  test("suspend branch (invariant 7): dispatching is not suspendable (expected active => slot_state_changed); markCancelPending is benign (no gen bump)", () => {
+    const { stateRoot, workRoot } = freshRoots()
+    expect(claim({ stateRoot, workRoot, sessionID: "ses-a" }).ok).toBe(true) // dispatching
+    const g1 = genOf(stateRoot, "ses-a")
+    const wrong = releaseSlotAuthorized({
+      pairRoot: stateRoot,
+      sessionID: "ses-a",
+      expectedGen: g1,
+      expectedStates: ["active"],
+      newState: "suspended",
+    })
+    expect(wrong).toEqual({ ok: false, reason: "slot_state_changed" })
+    setSlotState(stateRoot, "ses-a", "active")
+    const g2 = genOf(stateRoot, "ses-a")
+    expect(
+      markCancelPending({
+        pairRoot: stateRoot,
+        sessionID: "ses-a",
+        expectedGen: g2,
+        pending: { baseline_idle: 1, baseline_running: false, at: new Date().toISOString() },
+      }).ok,
+    ).toBe(true)
+    // benign write => claim_gen unchanged
+    expect(genOf(stateRoot, "ses-a")).toBe(g2)
   })
 
   test("markCancelPending authorization: wrong gen not pinned; idle => slot_already_released", () => {

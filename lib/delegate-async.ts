@@ -716,6 +716,42 @@ export function claimSlot(input: {
   return result
 }
 
+export interface BuildAdapterAdmissionInput {
+  ctx: any
+  stateRoot: string
+  workRoot: string
+  sessionID: string
+  frontSessionID?: string
+  /** 默认 `build`（ADR-build-side-orchestration D4：build adapter 在 build 侧）。 */
+  agent?: string
+  /** 默认 `engineering`。 */
+  kind?: string
+  roleClass?: string
+  goalKey?: GoalKey
+}
+
+/**
+ * build adapter 参与**唯一原子准入点**的单写者 API（ADR-build-side-orchestration D4/D5 过渡期）。
+ *
+ * 固定顺序：锁外 `planSlot` → 单次 `claimSlot` 临界区（检查与登记同一次锁内完成）。
+ * **不并列第二套锁、不直写 `pair.json`/`ledger.jsonl`/`.role.lock`**；
+ * 旧 `delegate`/`dispatch` 与所有 adapter 共用这一张槽位表 / 同一原子准入点。
+ */
+export async function admitBuildTask(input: BuildAdapterAdmissionInput): Promise<SlotClaim> {
+  const { busyOf } = await planSlot(input.ctx, input.stateRoot, input.workRoot)
+  return claimSlot({
+    stateRoot: input.stateRoot,
+    workRoot: input.workRoot,
+    busyOf,
+    sessionID: input.sessionID,
+    frontSessionID: input.frontSessionID,
+    agent: input.agent ?? "build",
+    kind: input.kind ?? "engineering",
+    ...(input.roleClass !== undefined ? { roleClass: input.roleClass } : {}),
+    ...(input.goalKey ? { goalKey: input.goalKey } : {}),
+  })
+}
+
 /** 锁内：翻转某条目的 `state`（调用方必须已持有锁）。 */
 export function setSlotState(stateRoot: string, sessionID: string, state: SlotState): void {
   const pairs = readPairs(stateRoot)

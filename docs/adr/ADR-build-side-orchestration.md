@@ -8,8 +8,8 @@
 | Date | 2026-12-23 |
 | Author | architect |
 | Parent | `docs/adr/ADR-front-user-interface-boundary.md`（D5 阻断依赖 / 过渡期声明）、`docs/adr/ADR-front-engineering-pipeline-handoff.md`、`docs/adr/ADR-front-pipeline-orchestration.md`、`docs/adr/ADR-front-multi-backend.md`、`docs/adr/ADR-front-stop-confirmation.md`、`docs/adr/ADR-front-cancel-release.md`、`docs/adr/ADR-front-stop-ownership.md`、`docs/adr/ADR-backend-handoff-role-class.md`、`docs/adr/ADR-delegate-delivery-evidence.md`、`docs/adr/ADR-delegate-committed-change-evidence.md`、`docs/adr/ADR-host-control-state-evidence-isolation.md` |
-| 关联 change | `backlog: build-side-orchestration-adr`（improvement 已登记；立项后回填 AC 编号） |
-| AC 映射 | 待立项回填（V01–V19 为前瞻判据） |
+| 关联 change | `openspec/changes/build-side-orchestration-adr/`（已立项 2026-12-24；improvement `build-side-orchestration-adr`） |
+| AC 映射 | AC-1..AC-10（`openspec/changes/build-side-orchestration-adr/proposal.md`）；V01–V19 为前瞻判据 |
 | 审稿报告 | `.rddf/reviews/adr-build-side-orchestration-review.md` |
 | 范围 | 承接 `ADR-front-user-interface-boundary` D5 最小承接项；定义 build 侧编排**语义与策略归属**与 build adapter 边界。**不裁定 build 内部编排形态**；本 ADR 完成定义 = 闭合 V06 的 ADR 承接条件（本 ADR 签批 + 后续 adapter 功能对等 + 双协议 contract test 通过），**不授权直接实施**；不在本 ADR 实现 adapter / 切 front / 改旧 ADR 正文 |
 | 依据 | `ADR-front-user-interface-boundary` D2/D3/D5/D6/D8/D9 与过渡期声明；`docs/front-user-interface-contract.md`（D2/D3 唯一权威命名处）；受影响的既有 Accepted ADR 在切换前仍是行为真源 |
