@@ -273,6 +273,19 @@ export function mapStopControlResult(input: StopControlMappingInput): StopContro
   }
 }
 
+/** 释放授权结果 → D3 控制结果（ADR D5 映射）：成功 / 幂等 no-op ⇒ succeeded；授权类拒绝 ⇒ rejected。 */
+export function mapReleaseAuthToControl(outcome: { ok: boolean; reason?: string }): ControlResult {
+  if (outcome.ok) return "succeeded"
+  if (outcome.reason === "slot_already_released") return "succeeded"
+  if (
+    outcome.reason === "slot_reclaimed" ||
+    outcome.reason === "slot_state_changed" ||
+    outcome.reason === "slot_entry_gone"
+  )
+    return "rejected"
+  return "unknown"
+}
+
 export type RoleClassFailurePhase = "pre_submit" | "post_submit"
 
 /**

@@ -8,7 +8,7 @@
 |---|---|---|
 | `lib/build-adapter.ts` | build 侧 adapter **纯核**（无 I/O / 无锁 / 无持久）：token v1 签发；内部态→D3 状态映射；task generation + terminal latch；`interrupted` 按控制意图分支；交付证据→D2 信封最小映射；停机/取消→控制结果映射；`role_class` 失败分流 | 已落（Task 1 首片，2026-12-24） |
 | `lib/front-contract.ts` | front 契约校验器（schema_version=2 / token `v1_` 形态 / D2 子项字段 / scope key 纯函数） | 已落（`ADR-front-contract-details`，提交 `010deef`） |
-| Task 2（待落） | D5 八项安全不变量 + **唯一原子准入点**（过渡期复用 `pair`/`.role.lock` 单写者，adapter 经单写者 API 参与，不直接写登记面、不并列第二套锁） | 未开始 |
+| Task 2（已落首片） | D5 八项安全不变量 + **唯一原子准入点**（过渡期复用 `pair`/`.role.lock` 单写者，adapter 经既有单写者 API 参与，不直接写登记面、不并列第二套锁）：复用既有导出 `claimSlot` / `releaseSlotAuthorized` / `markCancelPending` / `enterStopGuard` / `leaveStopGuard` / `waitStopped` / `snapshotStopBaseline`（`lib/delegate-async.ts`、`lib/delegate-core.ts`，无新锁/无新登记面）；`lib/build-adapter.ts` 新增 `mapReleaseAuthToControl`；新增 `tests/build-adapter-admission.test.ts` 验证 8 项不变量与唯一准入点 | 已落首片（2026-12-24） |
 | Task 3（待落） | 双协议 contract test 基线（`docs/front-user-interface-contract.md` + `tests/front-contract.test.ts` + `tests/front-boundary-guard.test.ts`）+ build 特定用例 | 未开始 |
 | Task 4（待落） | strangler 顺序 + 回滚演练 + rollback registry/manifest（新机制落地同批） | 未开始 |
 | Task 5（待落） | front 切换批（治理面：`prompts/front.md` §八 / `opencode.jsonc` / `tests/config-guards.test.ts` → architect + oracle→critic） | 未开始（前置：ADR Accepted ✅ + 功能对等 + contract test 三者同时满足，后二者未达） |
@@ -24,6 +24,7 @@
 | D6 交付证据→D2 最小映射（succeeded∧verified→completed/verified；unverified/no_work_evidence→partial/unverified；failed；unknown→verification=unknown；busy→submit rejected；有可验证证据的中断⇒partial/unverified） | `mapLegacyOutcome()` |
 | D5 控制结果映射：成功⇒`succeeded`；force 成功⇒`succeeded` + `envelopeVerification=unknown` + 风险文案；证据不足/授权拒绝⇒`rejected`（证据不足可带 `forcedAvailable`）；不可判/部分 cancel⇒`unknown`；不支持⇒`unsupported` | `mapStopControlResult()` |
 | D3 提交前 `role_class` 校验失败⇒submit `rejected`；提交后失败⇒D2 `failed`/`verification=unknown`（不追溯） | `mapRoleClassFailure()` |
+| D5 八项最小安全不变量（停机判据 / 证据不足整单拒绝 / claim_gen 重验 / cancel_pending 钉住 / NotFound 特例 / per-call force / suspend 分支 / 进程内准入守卫） | 复用既有单写者 API：`claimSlot`（唯一准入 + 守卫 + reconcile 跳过 cancel_pending）、`releaseSlotAuthorized`、`markCancelPending`、`enterStopGuard`/`leaveStopGuard`/`stopGuardAt`、`waitStopped`/`snapshotStopBaseline`；`mapReleaseAuthToControl()`；`tests/build-adapter-admission.test.ts` |
 
 ## 不做 / 边界
 
