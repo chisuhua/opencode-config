@@ -10,6 +10,13 @@
 
 ---
 
+> **v2.121 build-side-orchestration 回滚 drill 收口（2026-12-24）**：
+> **drill**：`bun scripts/rollback-drill.ts .rddf/rollback/build-side-orchestration.json` → **PASS**（exit 0；隔离副本回滚后 `bun test tests/` 全绿）；基线 commit `024c8d2`；`last_drill{sha 024c8d2, at 2026-12-24, result pass, content_hash 317141ab}` 回填 `.rddf/rollback/build-side-orchestration.json`。
+> **registry**：`build-side-orchestration` 由 `proving` → **`active`**（2026-12-24 追加 D12 前置1/2 回滚锚点后清单内容实质改动 ⇒ 按 ADR D5 撤 `last_drill` 退 `proving`；隔离副本 drill PASS 后回填并转回）。
+> **失败归因（据实）**：drill 首跑全量红 5 例 ⇒ 命中两个**负载敏感**用例（`tests/arch-docs-scope.test.ts` 的 shell 守卫、`tests/commit-gate-doctor.test.ts` 的「活体：运行中宿主的 commit-gate 插件处于 active」）；二者在同一副本内**单跑均绿**，**基线对照**（同 HEAD 纯净 clone、不施加回滚编辑）全量绿（2118 pass / 58 skip / 0 fail），回滚后副本复跑亦绿（2040 pass / 55 skip / 0 fail）⇒ 判为负载/时序抖动，**非回滚编辑引入的确定性失败**。旧会话卡点「`clone 失败` exit 2」属环境面（隔离副本创建），重试即过。
+> **证据**：`.rddf/reviews/build-side-orchestration-rollback-drill.md`（回滚顺序：delete ×8 / edits ×26 + 失败归因 + 基线对照）。
+> **仍未做**：Task 5（front 切换批：治理面 `prompts/front.md` §八 / `opencode.jsonc` / `tests/config-guards.test.ts`）需 architect + oracle→critic；幂等记录持久化（重启不去重）另案；用户模型配置批仍 dirty 未提交。
+
 > **v2.120 build 侧编排 D12 接口裁定 + 前置1/前置2 实现（2026-12-24）**：
 > **决策**：`ADR-build-side-orchestration` 增量 **D12**（front 切换批接口口径，全量对齐 D3 路径；用户 2026-12-24 逐项确认）+ V20–V25；审稿 `.rddf/reviews/adr-build-side-orchestration-d12-review.md`（oracle 2 轮 REJECT→APPROVE；critic 2 轮 REJECT→APPROVE）；commit `2cbbdf9`。
 > **前置1（`20a11d3`）**：用户级输入编译（`compileUserSubmit`/`slugifyKebab`）+ `TaskGenerationTracker` 扩展（bind/lookup/listByFrontSession）+ adapter 编排 API（`submitBuildTask`/`queryBuildTasks`/`controlBuildTask`/`buildEnvelopeFromLegacyOutcome`）；计划 `.rddf/plans/build-side-orchestration-task5-p1.md`；旧工具 schema/输出未动（Phase B 才切）。
