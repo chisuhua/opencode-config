@@ -324,7 +324,8 @@
       "watch": [
         "lib/build-adapter.ts",
         "tests/build-adapter.test.ts",
-        "tests/build-adapter-admission.test.ts"
+        "tests/build-adapter-admission.test.ts",
+        "tests/build-side-orchestration-contract.test.ts"
       ],
       "pending_backlog": ".rddf/rollback/pending/build-side-orchestration.md",
       "notes": "build 侧编排承接 ADR（ADR-build-side-orchestration，Accepted 2026-12-24 用户签批）。机制在跑（Task 1/2 首片：build adapter 纯核 + 入口守卫/唯一原子准入点复用既有单写者 API）⇒ unmanifested（清单未写、未演练）。Task 3–5（双协议 contract test 全套 / strangler 回滚演练 / front 切换批）落地后写清单 + 隔离副本 drill → proving → active；本条目原 exempt(not-implemented) 已随实现落地改为 unmanifested（watch 换为当前存在路径）。"

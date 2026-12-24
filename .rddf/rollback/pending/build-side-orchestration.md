@@ -4,7 +4,7 @@
 **定性依据**：机制**已在跑**（`lib/build-adapter.ts` + `tests/build-adapter.test.ts` + `tests/build-adapter-admission.test.ts` + `lib/delegate-async.ts::admitBuildTask`）⇒ 不属 `declared`；但完整机制（Task 3 双协议 contract test 全套 / Task 4 strangler 回滚演练 / Task 5 front 切换批）**未落地**、回滚清单未写未演练 ⇒ 不转 `proving` / `active`。
 
 **本债要还什么（清单的覆盖面，按 ADR-build-side-orchestration D10 影响矩阵逐条）**
-- `delete`：`lib/build-adapter.ts`、`tests/build-adapter.test.ts`、`tests/build-adapter-admission.test.ts`（Task 1/2 新文件）；Task 3/4/5 落地后追加其新文件。
+- `delete`：`lib/build-adapter.ts`、`tests/build-adapter.test.ts`、`tests/build-adapter-admission.test.ts`、`tests/build-side-orchestration-contract.test.ts`（Task 1/2/3 新文件）；Task 4/5 落地后追加其新文件。
 - `edits`：
   - `tests/config-guards.test.ts` 的 `EXPECTED.lib` 条目 `"build-adapter.ts"`（+ 两行注释）—— 治理面审稿 `.rddf/reviews/build-side-orchestration-adapter-governance-review.md`（oracle PASS-WITH-NOTES → critic APPROVE）。
   - `lib/delegate-async.ts` 的 `admitBuildTask` 导出块（Task 2 首片 API 门面）。

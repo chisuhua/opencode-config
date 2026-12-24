@@ -5,6 +5,7 @@
 - [x] ### Task 2: D5 八项安全不变量 + 唯一原子准入点（过渡期 `pair`/`.role.lock` 单写者 API，不并列第二套锁）
   - [x] 首片：复用既有单写者 API（`claimSlot`/`releaseSlotAuthorized`/`markCancelPending`/`enterStopGuard`/`leaveStopGuard`/`waitStopped`/`snapshotStopBaseline`，不并列第二套锁）；`mapReleaseAuthToControl()`；`tests/build-adapter-admission.test.ts`（唯一准入点 / 停机守卫 / cancel_pending 钉住 / claim_gen 重验 / NotFound / 水位线判据 / 严格模式 / 基线不可读保守）
   - [x] 补片：`lib/delegate-async.ts::admitBuildTask`（单写者准入 API 门面，锁外 `planSlot` → 单次 `claimSlot`）；补 suspend 分支（dispatching 不可 suspend ⇒ slot_state_changed）与 `markCancelPending` 良性写不 bump claim_gen 用例；既有 `tests/delegate-async.test.ts` AC1–AC12 覆盖证据不足整单拒绝/force 保留/NotFound 特例/守卫三入口/stop_raced
-- [ ] ### Task 3: 双协议 contract test 基线（`docs/front-user-interface-contract.md` schema_version=2 + 既有 `tests/front-contract.test.ts` / `tests/front-boundary-guard.test.ts`）+ build 特定用例
+- [x] ### Task 3: 双协议 contract test 基线（`docs/front-user-interface-contract.md` schema_version=2 + 既有 `tests/front-contract.test.ts` / `tests/front-boundary-guard.test.ts`）+ build 特定用例
+  - [x] 新增 `tests/build-side-orchestration-contract.test.ts`：AC-4 基线（D2 schema_version/as_of/未知字段/枚举冲突/host_observed 写权 + D3 submit/status/control）；AC-5 build 特定（interrupted 三夹具、task generation+terminal latch、新 adapter×旧 dispatch 同树、两 adapter 同树、陈旧回收、活跃写入者未排空回滚、证据不足且 force 不可用）；V07 双后端同构基线由既有 `tests/front-boundary-guard.test.ts` B 组覆盖
 - [ ] ### Task 4: strangler 顺序 + 回滚演练 + rollback registry/manifest（新机制落地同批）
 - [ ] ### Task 5: front 切换批（治理面 `prompts/front.md` §八 / `opencode.jsonc` / `tests/config-guards.test.ts` → architect + oracle→critic；须 ADR 签批 + 功能对等 + contract test 三者同时满足）

@@ -9,7 +9,7 @@
 | `lib/build-adapter.ts` | build 侧 adapter **纯核**（无 I/O / 无锁 / 无持久）：token v1 签发；内部态→D3 状态映射；task generation + terminal latch；`interrupted` 按控制意图分支；交付证据→D2 信封最小映射；停机/取消→控制结果映射；`role_class` 失败分流 | 已落（Task 1 首片，2026-12-24） |
 | `lib/front-contract.ts` | front 契约校验器（schema_version=2 / token `v1_` 形态 / D2 子项字段 / scope key 纯函数） | 已落（`ADR-front-contract-details`，提交 `010deef`） |
 | Task 2（已落） | D5 八项安全不变量 + **唯一原子准入点**（过渡期复用 `pair`/`.role.lock` 单写者，adapter 经既有单写者 API 参与，不直接写登记面、不并列第二套锁）：复用既有导出 `claimSlot` / `releaseSlotAuthorized` / `markCancelPending` / `enterStopGuard` / `leaveStopGuard` / `waitStopped` / `snapshotStopBaseline`（`lib/delegate-async.ts`、`lib/delegate-core.ts`，无新锁/无新登记面）+ 单写者准入 API 门面 `admitBuildTask`（锁外 `planSlot` → 单次 `claimSlot`）；`lib/build-adapter.ts` 新增 `mapReleaseAuthToControl`；`tests/build-adapter-admission.test.ts` 验证 8 项不变量与唯一准入点（其余全流证据见既有 `tests/delegate-async.test.ts` AC1–AC12） | 已落（2026-12-24） |
-| Task 3（待落） | 双协议 contract test 基线（`docs/front-user-interface-contract.md` + `tests/front-contract.test.ts` + `tests/front-boundary-guard.test.ts`）+ build 特定用例 | 未开始 |
+| Task 3（已落） | 双协议 contract test 基线（`docs/front-user-interface-contract.md` + `tests/front-contract.test.ts` + `tests/front-boundary-guard.test.ts` V01/V07）+ build 特定用例：新增 `tests/build-side-orchestration-contract.test.ts`（AC-4 基线字段/枚举/写权；AC-5 interrupted 三夹具 / task generation+terminal latch / 新 adapter×旧 dispatch 同树 / 两 adapter 同树 / 陈旧回收 / 活跃写入者未排空回滚 / 证据不足且 force 不可用） | 已落（2026-12-24） |
 | Task 4（待落） | strangler 顺序 + 回滚演练 + rollback registry/manifest（新机制落地同批） | 未开始 |
 | Task 5（待落） | front 切换批（治理面：`prompts/front.md` §八 / `opencode.jsonc` / `tests/config-guards.test.ts` → architect + oracle→critic） | 未开始（前置：ADR Accepted ✅ + 功能对等 + contract test 三者同时满足，后二者未达） |
 
