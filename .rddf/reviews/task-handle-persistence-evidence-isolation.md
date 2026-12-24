@@ -2,7 +2,7 @@
 
 - **对象**：`build-side-orchestration` D12 前置 2 —— `task_handle ↔ (session_id, dispatch_id, generation…)` 映射持久化（另案 change）
 - **依据**：`docs/adr/ADR-build-side-orchestration.md` D12 前置2 / V23；`docs/adr/ADR-host-control-state-evidence-isolation.md` D1–D7 / D5；`docs/architecture/host-write-inventory.md` W1–W11；`docs/front-user-interface-contract.md`；rdd-workflow 持久 session 设施（`.rddf/state/` 落点/写入约定）
-- **日期**：2026-12-24｜状态：**修订 2**（用户指示落 `.rddf`；oracle 第 1 轮 REJECT 的 4 阻断 + 2 风险已逐项修订）
+- **日期**：2026-12-24｜状态：**修订 3 — arch oracle 审稿结论 APPROVE**（第 1 轮 REJECT 4 阻断 → 修订 2；第 2 轮 REJECT 3 窄修 → 修订 3（claim 失败分流 / `terminalAt` 必需+条件校验 / generation 作用域）；第 3 轮窄复审 **APPROVE**，仅覆盖三处窄修，不构成实现/Phase B readiness 批准）
 - **前置 2 另案 change**：待建 `openspec/changes/task-handle-mapping-persistence/`（D12 明示另案 change）
 
 ## 1. 为什么需要持久化

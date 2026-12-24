@@ -307,3 +307,40 @@ describe(".gitignore 登记（AC-6）", () => {
     expect(out).toContain(".rddf/state/task-handles.lock/x")
   })
 })
+
+
+describe("评估 §10 剩余验证：可见性反例 / linked-worktree 布局", () => {
+  test("强制跟踪后 .gitignore 不覆盖已跟踪文件 ⇒ 更新/删除仍 Git 可见（③ 类残余判别力）", () => {
+    const dir = repo("tracked-counterexample")
+    writeFileSync(path.join(dir, ".gitignore"), readFileSync(path.join(import.meta.dir, "..", ".gitignore"), "utf8"))
+    git(["add", ".gitignore"], dir)
+    git(["commit", "-qm", "gitignore"], dir)
+    const rel = path.join(".rddf", "state", "task-handles", "v1_tracked_handle_000000000.json")
+    mkdirSync(path.join(dir, ".rddf", "state", "task-handles"), { recursive: true })
+    writeFileSync(path.join(dir, rel), "{}")
+    // 默认未跟踪：被 ignore ⇒ 不出现在 status
+    const st0 = git(["status", "--porcelain", "-uall"], dir)
+    expect(st0).not.toContain("v1_tracked_handle_000000000.json")
+    // 强制跟踪后：.gitignore 不再隐藏它；再改它仍可见（可见性反例）
+    git(["add", "-f", rel], dir)
+    git(["commit", "-qm", "force track"], dir)
+    writeFileSync(path.join(dir, rel), '{"changed":true}')
+    const st1 = git(["status", "--porcelain", "-uall"], dir)
+    expect(st1).toContain("v1_tracked_handle_000000000.json")
+  })
+
+  test("linked worktree：落点在共享主仓 stateRoot（不在该后端 workRoot 内）", async () => {
+    const main = repo("wt-main")
+    const wt = path.join(TMP, "wt-linked")
+    git(["worktree", "add", wt, "-b", "linked-branch"], main)
+    const { ctx } = createFakeCtx({ idPrefix: "ses_wt" })
+    const tc = { sessionID: "front-wt" }
+    const r = await submitBuildTask(ctx, userInput(wt), { toolContext: tc })
+    expect(r.result).toBe("accepted")
+    if (r.result !== "accepted") return
+    // stateRoot = 主仓 ⇒ 记录落在主仓 .rddf/state/task-handles
+    expect(existsSync(path.join(main, TASK_HANDLES_REL_DIR, `${r.task_handle}.json`))).toBe(true)
+    // 不在该后端 workRoot（linked worktree）内
+    expect(existsSync(path.join(wt, TASK_HANDLES_REL_DIR, `${r.task_handle}.json`))).toBe(false)
+  })
+})
