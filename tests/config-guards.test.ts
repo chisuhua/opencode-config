@@ -1864,6 +1864,9 @@ describe("subagent 输入契约：规则真源 ↔ prompt / description 一致",
         "build-budget.ts",
         // ADR-front-user-interface-boundary D2/D3：用户级结果信封 + 通用任务控制校验器
         "front-contract.ts",
+        // ADR-build-side-orchestration D3/D6（Task 1）：build 侧 adapter 纯核（内部态→D3 映射 /
+        //   task generation + terminal latch / D2 交付证据→信封映射）；无 I/O 无锁无持久
+        "build-adapter.ts",
       ],
     }
     for (const [dir, expected] of Object.entries(EXPECTED)) {

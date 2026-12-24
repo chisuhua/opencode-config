@@ -1,6 +1,7 @@
 ## Tasks
 
 - [ ] ### Task 1: build adapter 核心（内部态→D3 状态映射 / task generation + terminal latch / D2 交付证据→信封映射）
+  - [x] 纯核首片：`lib/build-adapter.ts` + `tests/build-adapter.test.ts`（token v1 签发 / 状态映射 / generation + terminal latch / interrupted 分支 / 交付证据映射 / stop control 映射 / role_class 失败分流；无 I/O 无锁无持久）
 - [ ] ### Task 2: D5 八项安全不变量 + 唯一原子准入点（过渡期 `pair`/`.role.lock` 单写者 API，不并列第二套锁）
 - [ ] ### Task 3: 双协议 contract test 基线（`docs/front-user-interface-contract.md` schema_version=2 + 既有 `tests/front-contract.test.ts` / `tests/front-boundary-guard.test.ts`）+ build 特定用例
 - [ ] ### Task 4: strangler 顺序 + 回滚演练 + rollback registry/manifest（新机制落地同批）

@@ -1,0 +1,33 @@
+# build-side-orchestration-adr — Design（落点 / 边界 / 进度）
+
+> 依据：`docs/adr/ADR-build-side-orchestration.md`（Accepted 2026-12-24）；`docs/front-user-interface-contract.md`（schema_version=2 / token v1，唯一权威命名处）。
+
+## 模块边界
+
+| 模块 | 职责 | 状态 |
+|---|---|---|
+| `lib/build-adapter.ts` | build 侧 adapter **纯核**（无 I/O / 无锁 / 无持久）：token v1 签发；内部态→D3 状态映射；task generation + terminal latch；`interrupted` 按控制意图分支；交付证据→D2 信封最小映射；停机/取消→控制结果映射；`role_class` 失败分流 | 已落（Task 1 首片，2026-12-24） |
+| `lib/front-contract.ts` | front 契约校验器（schema_version=2 / token `v1_` 形态 / D2 子项字段 / scope key 纯函数） | 已落（`ADR-front-contract-details`，提交 `010deef`） |
+| Task 2（待落） | D5 八项安全不变量 + **唯一原子准入点**（过渡期复用 `pair`/`.role.lock` 单写者，adapter 经单写者 API 参与，不直接写登记面、不并列第二套锁） | 未开始 |
+| Task 3（待落） | 双协议 contract test 基线（`docs/front-user-interface-contract.md` + `tests/front-contract.test.ts` + `tests/front-boundary-guard.test.ts`）+ build 特定用例 | 未开始 |
+| Task 4（待落） | strangler 顺序 + 回滚演练 + rollback registry/manifest（新机制落地同批） | 未开始 |
+| Task 5（待落） | front 切换批（治理面：`prompts/front.md` §八 / `opencode.jsonc` / `tests/config-guards.test.ts` → architect + oracle→critic） | 未开始（前置：ADR Accepted ✅ + 功能对等 + contract test 三者同时满足，后二者未达） |
+
+## Task 1 首片映射（落点）
+
+| ADR 条款 | 实现 |
+|---|---|
+| D1/D3 `task_handle` 形态（opaque、`v1_`+≥22 字符 body、≤256B、无禁用子串） | `issueTaskHandle()` → `isOpaqueTaskHandle` 验证；`TaskGenerationTracker.create()` |
+| D3 内部态 → D3 状态（`dispatching`→`accepted`；`active`+running→`running`；`active` 非 running→`accepted`；`idle`→`accepted`（不得 `running`）；`suspended`→`suspended`；`tombstone`→`terminal`；陈旧/无法判定→`unknown`） | `mapInternalStateToD3()` |
+| D3 task generation 绑定 + terminal latch 不可逆；A 终态后同 session 跑 B 查 A 仍 `terminal` | `TaskGenerationTracker` |
+| D6 `interrupted` 按控制意图分支：suspend⇒`suspended`/`terminal=false`；cancel/force/tombstone/vanished⇒终态 `failed`/`unknown`（force 风险文案）；来源不明⇒`unknown` 且不生成终态信封 | `mapInterrupted()` / `mapLegacyOutcome({outcome:"interrupted",...})` |
+| D6 交付证据→D2 最小映射（succeeded∧verified→completed/verified；unverified/no_work_evidence→partial/unverified；failed；unknown→verification=unknown；busy→submit rejected；有可验证证据的中断⇒partial/unverified） | `mapLegacyOutcome()` |
+| D5 控制结果映射：成功⇒`succeeded`；force 成功⇒`succeeded` + `envelopeVerification=unknown` + 风险文案；证据不足/授权拒绝⇒`rejected`（证据不足可带 `forcedAvailable`）；不可判/部分 cancel⇒`unknown`；不支持⇒`unsupported` | `mapStopControlResult()` |
+| D3 提交前 `role_class` 校验失败⇒submit `rejected`；提交后失败⇒D2 `failed`/`verification=unknown`（不追溯） | `mapRoleClassFailure()` |
+
+## 不做 / 边界
+
+- 本模块**无 I/O、无锁、无持久状态**（测试 `tests/build-adapter.test.ts` 断言无 `node:fs`/锁/`pair.json`/`ledger` 导入）。
+- 不裁定 build 内部编排形态；不实现 front 切换；不改登记/审计面（`pair`/`ledger`/`.role.lock`）。
+- `lib/build-adapter.ts` 已登记进 `tests/config-guards.test.ts` 的新增文件闸门 `EXPECTED.lib`（治理面审稿：`.rddf/reviews/build-side-orchestration-adapter-governance-review.md`；oracle PASS-WITH-NOTES → critic APPROVE）。
+- 回滚：本批新增文件（`lib/build-adapter.ts` / `tests/build-adapter.test.ts` + EXPECTED 条目 + 本 design）删回；rollback registry `build-side-orchestration` 仍 `exempt(not-implemented)`（完整机制尚未落地，watch 未来路径仍不存在）。
