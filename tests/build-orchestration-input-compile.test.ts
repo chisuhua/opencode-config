@@ -216,6 +216,8 @@ describe("buildEnvelopeFromLegacyOutcome: delegate=submit+wait 的 D2 映射（T
     if (!unknown.ok) throw new Error("expected ok")
     expect(unknown.envelope.verification).toBe("unknown")
     expect(unknown.envelope.user_outcome).not.toBe("completed")
+    // D12：unknown / 超时 ⇒ terminal=false（不得生成终态信封）
+    expect(unknown.envelope.terminal).toBe(false)
 
     const susp = buildEnvelopeFromLegacyOutcome({ ...base, outcome: "interrupted", interruptedSource: "suspend" })
     if (!susp.ok) throw new Error("expected ok")
@@ -235,6 +237,8 @@ describe("buildEnvelopeFromLegacyOutcome: delegate=submit+wait 的 D2 映射（T
     const srcUnknown = buildEnvelopeFromLegacyOutcome({ ...base, outcome: "interrupted" })
     if (!srcUnknown.ok) throw new Error("expected ok")
     expect(srcUnknown.envelope.user_outcome).not.toBe("completed")
+    // D12：来源不明 interrupted ⇒ 不得 terminal:true
+    expect(srcUnknown.envelope.terminal).toBe(false)
   })
 
   test("observed_at 非法 => fail-closed（errors 非空）", () => {

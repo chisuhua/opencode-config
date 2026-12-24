@@ -16,7 +16,7 @@
  *    一律「锁外查询 → 锁内重验 → 锁内翻转」，**锁内不得 await、不得调用自取锁的函数**。
  */
 
-import { mkdirSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync } from "node:fs"
 import path from "node:path"
 
 import { acquireLeaseLocked, releaseLeaseLocked } from "./role-lease.ts"
@@ -62,11 +62,34 @@ import {
   withLock,
   writePairs,
   writeRoleSession,
+  writeJsonAtomic,
 } from "./delegate-core.ts"
 import type { GoalKey, SlotState } from "./delegate-core.ts"
+import { randomUUID } from "node:crypto"
+import {
+  compileUserSubmit,
+  issueTaskHandle,
+  TaskGenerationTracker,
+  mapInternalStateToD3,
+  type CompileOverrides,
+  type GenerationPhase,
+  type TaskGeneration,
+  type UserSubmitInput,
+} from "./build-adapter.ts"
+import {
+  isHandleExpired,
+  isOpaqueTaskHandle,
+  isValidTimestamp,
+  submitIdempotencyScopeKey,
+  controlIdempotencyScopeKey,
+  type ControlResult,
+  type TaskState,
+} from "./front-contract.ts"
 
 // 槽位原语定义在 core（两个派发面共用，AC50①）；此处再导出便于调用方从一处取。
 export { contextMessageIds, describeHolder, isRunning, stillRunning } from "./delegate-core.ts"
+
+const ADAPTER_SUBMIT = Symbol("rddf.adapterSubmit")
 
 export const TOOL_DISPATCH = "dispatch"
 export const TOOL_SESSIONS = "sessions"
@@ -1419,7 +1442,24 @@ export function dispatchToolDefinition(ctx: any): any {
       // TS 无法跨 await 收窄 `let sessionID`；此处已确定非空（create 成功或 resume 命中）。
       if (!sessionID) throw fail("内部错误：sessionID 未就绪")
       const sid: string = sessionID
+      // ── D12 前置2：adapter durability hook（非 front 内部通道）──
+      // 占槽/投递**之前**持久化 handle↔(sessionId, dispatchId, generation, roots) 完整绑定。
+      const adapterHook = (toolContext as any)?.[ADAPTER_SUBMIT]
+      if (adapterHook && typeof adapterHook.persist === "function") {
+        const pr = adapterHook.persist(sid, { stateRoot, workRoot })
+        if (!pr || pr.ok !== true) {
+          if (created) {
+            try {
+              await ctx.session.remove({ sessionID: sid })
+            } catch {
+              /* 清理失败不影响主错误 */
+            }
+          }
+          throw fail("adapter_persist_failed")
+        }
+      }
       const plan = await planSlot(ctx, stateRoot, workRoot)
+      if (adapterHook && typeof adapterHook.onClaimAttempted === "function") adapterHook.onClaimAttempted()
       const claim = claimSlot({
         stateRoot,
         workRoot,
@@ -1433,6 +1473,7 @@ export function dispatchToolDefinition(ctx: any): any {
         roleClass: effectiveRoleClass,
       })
       if (!claim.ok) {
+        if (adapterHook && typeof adapterHook.onClaimRejected === "function") adapterHook.onClaimRejected()
         // 停机守卫（锁内重验命中）⇒ 专用文案（不得退化成「先 suspend 它」）
         if (claim.stopping) {
           if (created) {
@@ -2649,39 +2690,330 @@ function refuseCancel(input: {
   }
 }
 
-// ───────────────────────── D12 前置1：build adapter 编排 API（工具层接线前的 adapter 层） ─────────────────────────
+// ───────────────────────── D12 前置1/前置2：build adapter 编排 API + task_handle 持久化 ─────────────────────────
 //
 // D12 口径：front submit 输入 = 用户级载荷 + 用户授权/确认面；build 内部字段由 adapter 编译；
 // 公开任务身份 = opaque `task_handle`；返回为 D2/D3 协议面。旧工具（dispatch/sessions/suspend/cancel）
 // 暂保留旧 schema/输出（Phase B 切换），本层复用其核心单写者链路（不新建锁/登记面/持久状态机）。
-// ⚠ `task_handle` 映射仅进程内存（D12 前置2 持久化另案）；重启/跨实例 ⇒ 查不到 ⇒ `unknown`。
+// 前置2（另案评估通过）：`<stateRoot>/.rddf/state/task-handles/<handle>.json` 持久映射；
+// 盘 = 共享真源（内存仅缓存，单调合并 terminal latch）；占槽/投递**之前**首写（durability point）。
 
-import {
-  compileUserSubmit,
-  TaskGenerationTracker,
-  mapInternalStateToD3,
-  type CompileOverrides,
-  type TaskGeneration,
-  type UserSubmitInput,
-} from "./build-adapter.ts"
-import {
-  isOpaqueTaskHandle,
-  submitIdempotencyScopeKey,
-  controlIdempotencyScopeKey,
-  type ControlResult,
-  type TaskState,
-} from "./front-contract.ts"
-
-/** 进程内 adapter 状态（D12 前置2：持久化另案；当前仅内存）。 */
+/** 进程内 adapter 缓存（磁盘记录为共享真源；见 §5）。 */
 const buildTaskTracker = new TaskGenerationTracker()
 const submitIdempotencyStore = new Map<string, { fingerprint: string; result: SubmitBuildTaskResult }>()
 const controlIdempotencyStore = new Map<string, ControlBuildTaskResult>()
 
-/** 用户级错误摘要：不暴露内部 session id 等 build 标识。 */
+/** 测试 / 演练：清空内存缓存（不影响磁盘记录）。 */
+export function __resetBuildAdapterMemoryForTest(): void {
+  buildTaskTracker.clear()
+  submitIdempotencyStore.clear()
+  controlIdempotencyStore.clear()
+}
+
+// ── 持久化降级诊断（readiness 信号；不静默吞掉写/清理失败）──
+export interface TaskHandlePersistenceDiagnostics {
+  degraded: boolean
+  events: string[]
+}
+const persistenceDiagnostics: { events: string[] } = { events: [] }
+
+function recordPersistenceDiagnostic(kind: string): void {
+  try {
+    persistenceDiagnostics.events.push(`${new Date().toISOString()} ${kind}`)
+    if (persistenceDiagnostics.events.length > 50) persistenceDiagnostics.events.shift()
+  } catch {
+    /* 诊断失败不影响主流程 */
+  }
+}
+
+/** 持久化诊断快照（readiness / 运维可消费；degraded=true ⇒ 不可宣称持久化正常）。
+ *  ⚠ 容量压力（`over_capacity_active`）记入 events 但**不**触发 degraded（仅写/锁/清理失败触发）。 */
+export function getTaskHandlePersistenceDiagnostics(): TaskHandlePersistenceDiagnostics {
+  const events = [...persistenceDiagnostics.events]
+  const degraded = events.some((e) => !e.endsWith(" over_capacity_active"))
+  return { degraded, events }
+}
+
+/** 测试：清空诊断（不影响磁盘记录）。 */
+export function __resetTaskHandlePersistenceDiagnosticsForTest(): void {
+  persistenceDiagnostics.events.length = 0
+}
+
+/** 用户级错误摘要：收敛为固定用户级 reason（不暴露 session id / 路径 / 旧内部 reason 码）。 */
 function userFacingReason(message: unknown): string {
   const raw = typeof message === "string" ? message : message instanceof Error ? message.message : String(message ?? "")
-  const sanitized = raw.replace(/\bses_[A-Za-z0-9_-]+/g, "<backend>").trim()
-  return sanitized.length > 0 ? sanitized.slice(0, 300) : "submit_failed"
+  if (!raw) return "submit_failed"
+  if (/获取锁超时|lock|角色租约/.test(raw)) return raw.includes("角色租约") ? "lease_conflict" : "lock_timeout"
+  if (/并发上限/.test(raw)) return "capacity"
+  if (/停机|stop/i.test(raw)) return "stop_in_progress"
+  if (/scope|role_class|目标|goal_key/.test(raw)) return "submit_rejected"
+  return "submit_failed"
+}
+
+// ── 持久化 store（`<stateRoot>/.rddf/state/task-handles/`，每 handle 一文件）──
+
+export const TASK_HANDLES_REL_DIR = path.join(".rddf", "state", "task-handles")
+const TASK_HANDLES_CAP_DEFAULT = 1024
+const TASK_HANDLES_TTL_DEFAULT = 7 * 24 * 60 * 60 * 1000
+const PHASE_ORDER: Record<GenerationPhase, number> = { pending: 0, running: 1, finished: 2 }
+
+export interface PersistedTaskHandleRecord {
+  version: 1
+  handle: string
+  frontSessionId: string
+  generation: number
+  phase: GenerationPhase
+  terminal: boolean
+  terminalAt: string | null
+  sessionId: string
+  dispatchId: string
+  workRoot: string
+  stateRoot: string
+  createdAt: string
+  updatedAt: string
+}
+
+function taskHandlesDir(stateRoot: string): string {
+  return path.join(stateRoot, TASK_HANDLES_REL_DIR)
+}
+function taskHandleLockDir(stateRoot: string): string {
+  return path.join(stateRoot, ".rddf", "state", "task-handles.lock")
+}
+function taskHandleFilePath(stateRoot: string, handle: string): string {
+  return path.join(taskHandlesDir(stateRoot), `${handle}.json`)
+}
+function taskHandleCap(): number {
+  const raw = process.env.RDDF_TASK_HANDLE_CAP
+  const n = raw ? Number(raw) : NaN
+  return Number.isInteger(n) && n > 0 ? n : TASK_HANDLES_CAP_DEFAULT
+}
+function taskHandleTtlMs(): number {
+  const raw = process.env.RDDF_TASK_HANDLE_TTL_MS
+  const n = raw ? Number(raw) : NaN
+  return Number.isFinite(n) && n > 0 ? n : TASK_HANDLES_TTL_DEFAULT
+}
+
+function isValidPersistedRecord(raw: any): raw is PersistedTaskHandleRecord {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false
+  if (raw.version !== 1) return false
+  if (typeof raw.handle !== "string" || !isOpaqueTaskHandle(raw.handle)) return false
+  if (typeof raw.frontSessionId !== "string" || raw.frontSessionId.length === 0) return false
+  if (typeof raw.generation !== "number" || !Number.isInteger(raw.generation) || raw.generation < 0) return false
+  if (raw.phase !== "pending" && raw.phase !== "running" && raw.phase !== "finished") return false
+  if (typeof raw.terminal !== "boolean") return false
+  if (raw.terminal === true) {
+    if (!isValidTimestamp(raw.terminalAt)) return false
+  } else if (raw.terminalAt !== null) {
+    return false
+  }
+  if (typeof raw.sessionId !== "string" || raw.sessionId.length === 0) return false
+  if (typeof raw.dispatchId !== "string" || raw.dispatchId.length === 0) return false
+  if (typeof raw.workRoot !== "string" || raw.workRoot.length === 0) return false
+  if (typeof raw.stateRoot !== "string" || raw.stateRoot.length === 0) return false
+  if (!isValidTimestamp(raw.createdAt) || !isValidTimestamp(raw.updatedAt)) return false
+  return true
+}
+
+function readTaskHandleRecord(stateRoot: string, handle: string): PersistedTaskHandleRecord | undefined {
+  if (!isOpaqueTaskHandle(handle)) return undefined
+  try {
+    const file = taskHandleFilePath(stateRoot, handle)
+    if (!existsSync(file)) return undefined
+    const raw = JSON.parse(readFileSync(file, "utf8"))
+    if (!isValidPersistedRecord(raw)) return undefined
+    if (raw.handle !== handle) return undefined
+    return raw
+  } catch {
+    return undefined
+  }
+}
+
+function recordExpired(rec: PersistedTaskHandleRecord, nowMs: number): boolean {
+  return rec.terminal === true && isHandleExpired(rec.terminalAt, nowMs, taskHandleTtlMs())
+}
+
+/** 单调合并：terminal 不可逆、terminalAt 首设不可变、phase 单调取大、createdAt 保留最早。 */
+function mergeRecords(cur: PersistedTaskHandleRecord, next: PersistedTaskHandleRecord): PersistedTaskHandleRecord {
+  const terminal = cur.terminal || next.terminal
+  const terminalAt = cur.terminalAt ?? (terminal ? (next.terminalAt ?? next.updatedAt) : null)
+  const phase = PHASE_ORDER[cur.phase] >= PHASE_ORDER[next.phase] ? cur.phase : next.phase
+  return {
+    ...next,
+    phase: terminal ? "finished" : phase,
+    terminal,
+    terminalAt,
+    createdAt: cur.createdAt,
+    generation: cur.generation,
+    sessionId: cur.sessionId,
+    dispatchId: cur.dispatchId,
+  }
+}
+
+function rmRecordFile(stateRoot: string, handle: string): boolean {
+  for (let i = 0; i < 2; i++) {
+    try {
+      unlinkSync(taskHandleFilePath(stateRoot, handle))
+      return true
+    } catch (e: any) {
+      if (e?.code === "ENOENT") return true
+    }
+  }
+  recordPersistenceDiagnostic("cleanup_delete_failed")
+  return false
+}
+
+/** 锁内：扫描 — prune 过期 terminal — CAP 逐出最旧 terminal — 保留非 terminal。 */
+function pruneTaskHandleRecordsLocked(stateRoot: string, nowMs: number, keepHandle?: string): void {
+  const dir = taskHandlesDir(stateRoot)
+  if (!existsSync(dir)) return
+  try {
+    const files = readdirSync(dir).filter((f) => f.endsWith(".json"))
+    for (const f of files) {
+      const h = f.slice(0, -5)
+      if (keepHandle && h === keepHandle) continue
+      const rec = readTaskHandleRecord(stateRoot, h)
+      if (rec && recordExpired(rec, nowMs)) rmRecordFile(stateRoot, h)
+    }
+    let left = readdirSync(dir).filter((f) => f.endsWith(".json"))
+    const cap = taskHandleCap()
+    if (left.length > cap) {
+      const terminalRecs = left
+        .map((f) => ({ f, h: f.slice(0, -5), rec: readTaskHandleRecord(stateRoot, f.slice(0, -5)) }))
+        .filter((x) => x.rec && x.rec.terminal && x.h !== keepHandle) as Array<{
+        f: string
+        h: string
+        rec: PersistedTaskHandleRecord
+      }>
+      terminalRecs.sort((a, b) => String(a.rec.terminalAt ?? a.rec.updatedAt).localeCompare(String(b.rec.terminalAt ?? b.rec.updatedAt)))
+      let excess = left.length - cap
+      for (const x of terminalRecs) {
+        if (excess <= 0) break
+        rmRecordFile(stateRoot, x.h)
+        excess--
+      }
+      left = readdirSync(dir).filter((f) => f.endsWith(".json"))
+      if (left.length > cap) recordPersistenceDiagnostic("over_capacity_active")
+    }
+  } catch {
+    recordPersistenceDiagnostic("prune_failed")
+  }
+}
+
+function writeRecordUnderLock(stateRoot: string, rec: PersistedTaskHandleRecord, opts: { prune?: boolean } = {}): boolean {
+  try {
+    const lockDir = taskHandleLockDir(stateRoot)
+    mkdirSync(path.dirname(lockDir), { recursive: true })
+    let ok = true
+    withLock(lockDir, () => {
+      try {
+        const cur = readTaskHandleRecord(stateRoot, rec.handle)
+        const merged = cur ? mergeRecords(cur, rec) : rec
+        mkdirSync(taskHandlesDir(stateRoot), { recursive: true })
+        writeJsonAtomic(taskHandleFilePath(stateRoot, merged.handle), merged, { cleanupOnError: true })
+        if (opts.prune) pruneTaskHandleRecordsLocked(stateRoot, Date.now(), merged.handle)
+      } catch {
+        ok = false
+        recordPersistenceDiagnostic("write_record_failed")
+      }
+    })
+    return ok
+  } catch {
+    recordPersistenceDiagnostic("lock_failed")
+    return false
+  }
+}
+
+function persistTaskRecord(stateRoot: string, rec: PersistedTaskHandleRecord): boolean {
+  return writeRecordUnderLock(stateRoot, rec, { prune: true })
+}
+
+function updatePersistedTask(
+  stateRoot: string,
+  handle: string,
+  mutate: (cur: PersistedTaskHandleRecord) => PersistedTaskHandleRecord,
+): boolean {
+  try {
+    const lockDir = taskHandleLockDir(stateRoot)
+    mkdirSync(path.dirname(lockDir), { recursive: true })
+    let ok = true
+    withLock(lockDir, () => {
+      try {
+        const cur = readTaskHandleRecord(stateRoot, handle)
+        if (!cur) {
+          ok = false
+          recordPersistenceDiagnostic("update_record_failed")
+          return
+        }
+        const next = mergeRecords(cur, mutate({ ...cur }))
+        writeJsonAtomic(taskHandleFilePath(stateRoot, handle), next, { cleanupOnError: true })
+      } catch {
+        ok = false
+        recordPersistenceDiagnostic("update_record_failed")
+      }
+    })
+    return ok
+  } catch {
+    recordPersistenceDiagnostic("lock_failed")
+    return false
+  }
+}
+
+/** 测试 seams（仅测试可注入/断言持久化故障；生产不调用）。 */
+export const __taskHandleStoreForTest = {
+  updatePersistedTask,
+  readTaskHandleRecord,
+}
+
+// ── stateRoot 解析（候选集合遍历；不命中继续下一候选，全部未命中 ⇒ unknown）──
+
+async function resolveHandleStateRoots(ctx: any, frontSessionId: string, projectDirHint?: string): Promise<string[]> {
+  const roots: string[] = []
+  const push = (dir: unknown) => {
+    if (typeof dir !== "string" || dir.trim().length === 0) return
+    let sr = dir
+    try {
+      sr = canonicalRoot(dir).stateRoot || dir
+    } catch {
+      /* 非 git / 目录不存在：沿用原路径 */
+    }
+    if (!roots.includes(sr)) roots.push(sr)
+  }
+  push(projectDirHint)
+  try {
+    const list = await listDelegatedSessions(ctx)
+    for (const b of list ?? []) {
+      const md = (b as any)?.metadata ?? {}
+      if (md.front_session_id === frontSessionId) {
+        push(md.canonical_root)
+        push(md.work_root)
+      }
+    }
+  } catch {
+    /* metadata 索引可丢弃 */
+  }
+  try {
+    const info = await ctx?.session?.get?.({ sessionID: frontSessionId })
+    push((info as any)?.location?.directory)
+  } catch {
+    /* 调用方 session 不可读 ⇒ 少一个候选 */
+  }
+  return roots
+}
+
+function hydrateAndMerge(rec: PersistedTaskHandleRecord, stateRoot: string): TaskGeneration {
+  const root = rec.stateRoot || stateRoot
+  const g = buildTaskTracker.hydrate({
+    handle: rec.handle,
+    frontSessionId: rec.frontSessionId,
+    generation: rec.generation,
+    phase: rec.phase,
+    terminal: rec.terminal,
+    binding: { sessionId: rec.sessionId, workRoot: rec.workRoot, stateRoot: root, dispatchId: rec.dispatchId },
+  })!
+  if (rec.terminal) buildTaskTracker.markTerminal(rec.handle)
+  const cur = buildTaskTracker.lookup(rec.handle)!
+  if (PHASE_ORDER[rec.phase] > PHASE_ORDER[cur.phase]) cur.phase = rec.phase
+  return cur
 }
 
 export interface SubmitBuildTaskOptions {
@@ -2690,19 +3022,40 @@ export interface SubmitBuildTaskOptions {
 }
 
 export type SubmitBuildTaskResult =
-  | { result: "accepted"; task_handle: string }
+  | { result: "accepted"; task_handle: string; persistenceDegraded?: true }
   | { result: "rejected"; reason: string }
 
-const frontSessionIdOf = (toolContext: any): string => {
+const frontSessionIdOf = (toolContext: any): string | null => {
   const id = toolContext?.sessionID
-  return typeof id === "string" && id.length > 0 ? id : "unknown-front-session"
+  return typeof id === "string" && id.length > 0 ? id : null
+}
+
+export type SubmitOutcomeClass = "accepted" | "accepted_unknown" | "rejected"
+
+/**
+ * submit 最终分流（D12 前置2 安全语义）：
+ * - 已持久化且**进入 claim 且未明确拒绝**（`claimAttempted && !claimRejected`）：
+ *   即使返回 payload 缺 `session_id` 或投递/结果未知 ⇒ 仍 **accepted + handle**（不得 rejected）
+ * - 其余（首写前失败 / `claim.ok===false` 明确拒绝 / 未持久化）⇒ rejected
+ */
+export function classifySubmitOutcome(input: {
+  persisted: boolean
+  claimAttempted: boolean
+  claimRejected: boolean
+  payloadHasSession: boolean
+}): SubmitOutcomeClass {
+  if (input.persisted && input.claimAttempted && !input.claimRejected) {
+    return input.payloadHasSession ? "accepted" : "accepted_unknown"
+  }
+  return "rejected"
 }
 
 /**
  * D3 submit（`dispatch` = submit）：用户级载荷 → adapter 编译 → 既有单写者准入链路 → D3 submit 结果。
  * - accepted ⇒ `{result:"accepted", task_handle}`；rejected ⇒ `{result:"rejected", reason}`（无 handle、不排队）
- * - **post-submit 未知不得 rejected**：投递失败/结果未知时仍返回 accepted + handle（后续 status=`unknown`）
- * - 幂等：`submitIdempotencyScopeKey(frontSessionId, idempotency_key)`；同 key 异指纹 ⇒ rejected 冲突
+ * - **post-submit 未知不得 rejected**：投递失败/结果未知 / claim 结果未知时仍返回 accepted + handle（后续 status=`unknown`）
+ * - **durability point**：完整绑定在占槽/投递**之前**持久化；首写失败（未占槽/未投递）⇒ rejected
+ * - 幂等：`submitIdempotencyScopeKey(frontSessionId, idempotency_key)`；同 key 异指纹 ⇒ rejected 冲突（**仅内存**：重启不去重=已知局限）
  */
 export async function submitBuildTask(
   ctx: any,
@@ -2713,6 +3066,7 @@ export async function submitBuildTask(
   if (!compiledRes.ok) return { result: "rejected", reason: compiledRes.reason }
   const c = compiledRes.compiled
   const frontSessionId = frontSessionIdOf(opts.toolContext)
+  if (!frontSessionId) return { result: "rejected", reason: "front_session_missing" }
 
   const scopeKey = c.idempotency_key ? submitIdempotencyScopeKey(frontSessionId, c.idempotency_key) : null
   const fingerprint = JSON.stringify({
@@ -2738,7 +3092,49 @@ export async function submitBuildTask(
     stateRoot = roots.stateRoot
     workRoot = roots.workRoot
   } catch {
-    /* 非 git 目录：canonicalRoot 已返回 dir 本身（失败则沿用 project_dir） */
+    /* 非 git 目录：沿用 project_dir */
+  }
+
+  // 预留 handle + generation（handle 在 dispatch 前生成 ⇒ 可先持久化完整绑定）
+  const g = buildTaskTracker.create(frontSessionId)
+  const handle = g.handle
+  const dispatchId = `dsp_${randomUUID().replace(/-/g, "").slice(0, 16)}`
+  const createdAt = new Date().toISOString()
+  let persisted: { stateRoot: string; workRoot: string; sessionId: string } | undefined
+  let claimAttempted = false
+  let claimRejected = false
+
+  const apiToolContext = {
+    ...(opts.toolContext ?? {}),
+    [ADAPTER_SUBMIT]: {
+      persist: (sessionId: string, info: { stateRoot: string; workRoot: string }) => {
+        const rec: PersistedTaskHandleRecord = {
+          version: 1,
+          handle,
+          frontSessionId,
+          generation: g.generation,
+          phase: "pending",
+          terminal: false,
+          terminalAt: null,
+          sessionId,
+          dispatchId,
+          workRoot: info.workRoot,
+          stateRoot: info.stateRoot,
+          createdAt,
+          updatedAt: new Date().toISOString(),
+        }
+        if (!persistTaskRecord(info.stateRoot, rec)) return { ok: false }
+        persisted = { stateRoot: info.stateRoot, workRoot: info.workRoot, sessionId }
+        buildTaskTracker.bind(handle, { sessionId, workRoot: info.workRoot, stateRoot: info.stateRoot, dispatchId })
+        return { ok: true }
+      },
+      onClaimAttempted: () => {
+        claimAttempted = true
+      },
+      onClaimRejected: () => {
+        claimRejected = true
+      },
+    },
   }
 
   const dispatchInput = {
@@ -2758,21 +3154,61 @@ export async function submitBuildTask(
     goal_key: { ...c.goal_key, repo: stateRoot },
   }
 
+  const cleanupRejected = () => {
+    buildTaskTracker.remove(handle)
+    if (persisted) rmRecordFile(persisted.stateRoot, handle)
+  }
+
   let result: SubmitBuildTaskResult
+  let degraded = false
   try {
-    const r = await dispatchToolDefinition(ctx).execute(dispatchInput, opts.toolContext)
-    const payload = JSON.parse(String(r?.content ?? "{}"))
-    if (!payload || typeof payload.session_id !== "string") {
+    const r = await dispatchToolDefinition(ctx).execute(dispatchInput, apiToolContext)
+    let payload: any = null
+    try {
+      payload = JSON.parse(String(r?.content ?? "{}"))
+    } catch {
+      payload = null
+    }
+    const hasSession = !!payload && typeof payload.session_id === "string"
+    const cls = classifySubmitOutcome({
+      persisted: !!persisted,
+      claimAttempted,
+      claimRejected,
+      payloadHasSession: hasSession,
+    })
+    if (cls === "rejected") {
+      cleanupRejected()
       result = { result: "rejected", reason: "submit_failed" }
+    } else if (cls === "accepted_unknown") {
+      // 已进入 claim 且未明确拒绝，但返回 payload 缺 session_id / 损坏 ⇒ 保留记录 + accepted + handle
+      result = { result: "accepted", task_handle: handle, ...(degraded ? { persistenceDegraded: true } : {}) }
     } else {
-      const g = buildTaskTracker.create(frontSessionId)
-      buildTaskTracker.bind(g.handle, { sessionId: payload.session_id, workRoot, stateRoot })
-      if (payload.state === "active" || payload.delivery_known === true) buildTaskTracker.markRunning(g.handle)
-      // post-submit 未知（delivery_known=false / state=dispatching）⇒ 仍 accepted + handle（不得 rejected）
-      result = { result: "accepted", task_handle: g.handle }
+      const running = payload.state === "active" || payload.delivery_known === true
+      if (running) buildTaskTracker.markRunning(handle)
+      const ok = updatePersistedTask(persisted!.stateRoot, handle, (cur) => ({
+        ...cur,
+        phase: running ? "running" : cur.phase,
+        updatedAt: new Date().toISOString(),
+      }))
+      if (!ok) degraded = true
+      result = { result: "accepted", task_handle: handle, ...(degraded ? { persistenceDegraded: true } : {}) }
     }
   } catch (e: any) {
-    result = { result: "rejected", reason: userFacingReason(e?.message ?? e) }
+    const cls = classifySubmitOutcome({
+      persisted: !!persisted,
+      claimAttempted,
+      claimRejected,
+      payloadHasSession: false,
+    })
+    if (cls === "accepted_unknown") {
+      // claim 结果未知（claimSlot 抛错 / 锁超时 / writePairs 后 writeRoleSession 失败）
+      // ⇒ **保留记录**，按 post-submit unknown 返回 accepted + handle（不得 rejected，D12）
+      result = { result: "accepted", task_handle: handle }
+    } else {
+      // 可证明未占槽/未登记（首写前失败 / claim.ok===false 的明确拒绝 / 投递前失败）
+      cleanupRejected()
+      result = { result: "rejected", reason: userFacingReason(e?.message ?? e) }
+    }
   }
   if (scopeKey) submitIdempotencyStore.set(scopeKey, { fingerprint, result })
   return result
@@ -2785,56 +3221,113 @@ export interface BuildTaskSummary {
   summary: string
 }
 
-/**
- * D3 status 只读面（`sessions` 的 adapter 等价面）：
- * - 无 `task_handle` ⇒ 本 front session 任务名册；带 `task_handle` ⇒ 单任务
- * - 输出不含 build 内部标识；未知/伪造/截断 handle ⇒ `state:"unknown"`
- */
-export function queryBuildTasks(
-  _ctx: any,
-  input: { task_handle?: string } = {},
-  opts: { toolContext?: any } = {},
-): { tasks: BuildTaskSummary[] } {
-  const frontSessionId = frontSessionIdOf(opts.toolContext)
-  const observedAt = new Date().toISOString()
-  const toSummary = (g: TaskGeneration): BuildTaskSummary => {
-    let state: TaskState = "unknown"
-    let summary = ""
-    const b = g.binding
-    if (b) {
-      try {
-        const entry = lookupPair(b.stateRoot ?? b.workRoot ?? "", b.sessionId, b.workRoot)
-        if (entry) {
-          const internal = isSlotState(entry.state) ? entry.state : "unknown"
-          state = mapInternalStateToD3({ internalState: internal, generationPhase: g.phase, terminal: g.terminal })
-          const intent = entry?.goal_key?.intent
-          summary = typeof intent === "string" ? intent : typeof entry?.goal === "string" ? entry.goal : ""
-        } else if (g.terminal) {
+export interface BuildTaskQueryInput {
+  task_handle?: string
+  /** 可选工程路径提示（跨工程 / 解析 stateRoot 用；非 front 必需字段）。 */
+  project_dir?: string
+}
+
+const unknownSummary = (handle: string, observedAt: string): BuildTaskSummary => ({
+  task_handle: handle,
+  state: "unknown",
+  observed_at: observedAt,
+  summary: "",
+})
+
+/** 单任务摘要（以盘/内存合并后的 generation + `pair.json` 当前槽位态组合；terminal 优先）。 */
+function summarizeGeneration(g: TaskGeneration, observedAt: string): BuildTaskSummary {
+  const b = g.binding
+  let state: TaskState = "unknown"
+  let summary = ""
+  if (b) {
+    try {
+      const entry = lookupPair(b.stateRoot ?? b.workRoot ?? "", b.sessionId, b.workRoot)
+      if (entry) {
+        const internal = isSlotState(entry.state) ? entry.state : "unknown"
+        state = mapInternalStateToD3({ internalState: internal, generationPhase: g.phase, terminal: g.terminal })
+        const intent = entry?.goal_key?.intent
+        summary = typeof intent === "string" ? intent : typeof entry?.goal === "string" ? entry.goal : ""
+        if (internal === "tombstone" && !g.terminal) {
+          buildTaskTracker.markTerminal(g.handle)
           state = "terminal"
+          if (b.stateRoot) {
+            updatePersistedTask(b.stateRoot, g.handle, (cur) => ({
+              ...cur,
+              terminal: true,
+              terminalAt: cur.terminalAt ?? new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            }))
+          }
         }
-      } catch {
-        state = g.terminal ? "terminal" : "unknown"
       }
-    } else if (g.terminal) {
-      state = "terminal"
+    } catch {
+      state = "unknown"
     }
-    if (g.terminal) state = "terminal"
-    return { task_handle: g.handle, state, observed_at: observedAt, summary }
+  }
+  if (g.terminal) state = "terminal"
+  return { task_handle: g.handle, state, observed_at: observedAt, summary }
+}
+
+/**
+ * D3 status 只读面（`sessions` 的 adapter 等价面，**async**）：
+ * - 无 `task_handle` ⇒ 本 front session 任务名册（跨候选根聚合）；带 `task_handle` ⇒ 单任务
+ * - 盘为共享真源（每次重读并单调合并进内存缓存）；未知/伪造/截断/跨会话/过期 ⇒ `unknown`
+ * - 输出不含 build 内部标识
+ */
+export async function queryBuildTasks(
+  ctx: any,
+  input: BuildTaskQueryInput = {},
+  opts: { toolContext?: any } = {},
+): Promise<{ tasks: BuildTaskSummary[] }> {
+  const frontSessionId = frontSessionIdOf(opts.toolContext)
+  const nowMs = Date.now()
+  const observedAt = new Date(nowMs).toISOString()
+  const handle = typeof input?.task_handle === "string" && input.task_handle.length > 0 ? input.task_handle : undefined
+  if (!frontSessionId) {
+    return { tasks: handle !== undefined ? [unknownSummary(handle, observedAt)] : [] }
+  }
+  const roots = await resolveHandleStateRoots(ctx, frontSessionId, input?.project_dir)
+  const mem = handle ? buildTaskTracker.lookup(handle) : undefined
+  if (mem?.binding?.stateRoot && !roots.includes(mem.binding.stateRoot)) roots.unshift(mem.binding.stateRoot)
+
+  if (handle !== undefined) {
+    if (!isOpaqueTaskHandle(handle)) return { tasks: [unknownSummary(handle, observedAt)] }
+    for (const sr of roots) {
+      const rec = readTaskHandleRecord(sr, handle)
+      if (!rec) continue
+      if (rec.frontSessionId !== frontSessionId || recordExpired(rec, nowMs))
+        return { tasks: [unknownSummary(handle, observedAt)] }
+      const g = hydrateAndMerge(rec, sr)
+      return { tasks: [summarizeGeneration(g, observedAt)] }
+    }
+    // 候选根全部未命中 ⇒ 仅当无任何候选根可解析时回退同进程内存（不掩盖盘上缺失）
+    if (roots.length === 0 && mem && mem.frontSessionId === frontSessionId) {
+      return { tasks: [summarizeGeneration(mem, observedAt)] }
+    }
+    return { tasks: [unknownSummary(handle, observedAt)] }
   }
 
-  const handle = input?.task_handle
-  if (typeof handle === "string" && handle.length > 0) {
-    if (!isOpaqueTaskHandle(handle)) {
-      return { tasks: [{ task_handle: handle, state: "unknown", observed_at: observedAt, summary: "" }] }
+  // 名册：跨候选根聚合（按 handle 去重），再回退同进程内存（仅当无候选根）
+  const seen = new Map<string, TaskGeneration>()
+  for (const sr of roots) {
+    const dir = taskHandlesDir(sr)
+    let files: string[] = []
+    try {
+      files = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".json")) : []
+    } catch {
+      files = []
     }
-    const g = buildTaskTracker.lookup(handle)
-    if (!g || g.frontSessionId !== frontSessionId) {
-      return { tasks: [{ task_handle: handle, state: "unknown", observed_at: observedAt, summary: "" }] }
+    for (const f of files) {
+      const rec = readTaskHandleRecord(sr, f.slice(0, -5))
+      if (!rec) continue
+      if (rec.frontSessionId !== frontSessionId || recordExpired(rec, nowMs)) continue
+      if (!seen.has(rec.handle)) seen.set(rec.handle, hydrateAndMerge(rec, sr))
     }
-    return { tasks: [toSummary(g)] }
   }
-
-  return { tasks: buildTaskTracker.listByFrontSession(frontSessionId).map(toSummary) }
+  if (roots.length === 0) {
+    for (const g of buildTaskTracker.listByFrontSession(frontSessionId)) seen.set(g.handle, g)
+  }
+  return { tasks: [...seen.values()].map((g) => summarizeGeneration(g, observedAt)) }
 }
 
 export interface ControlBuildTaskInput {
@@ -2845,6 +3338,8 @@ export interface ControlBuildTaskInput {
   force?: unknown
   /** cancel 时是否同时删除 session。 */
   remove?: unknown
+  /** 可选工程路径提示（解析 stateRoot 用）。 */
+  project_dir?: string
 }
 
 export interface ControlBuildTaskResult {
@@ -2857,13 +3352,14 @@ export interface ControlBuildTaskResult {
   /** 证据不足但 force 出口可用（不暴露内部 reason 码）。 */
   forcedAvailable?: boolean
   message?: string
+  /** 状态持久化更新失败（诊断；readiness 不得据此宣称持久化正常）。 */
+  persistenceDegraded?: true
 }
 
 /**
- * D3 控制动作（`suspend` / `cancel`）：以公开 `task_handle` 为入参，adapter 解析内部标识后复用
- * 既有单写者停机/释放链路，并把结果映射到 D3 控制结果枚举（不暴露旧内部 reason 码）。
- * - 未知/伪造/截断/跨会话 handle ⇒ `unknown` / `rejected`（不崩溃）
- * - 终态后重复控制幂等 ⇒ `succeeded`
+ * D3 控制动作（`suspend` / `cancel`）：以公开 `task_handle` 为入参，adapter 经候选根解析
+ * `<stateRoot>/.rddf/state/task-handles/<handle>.json` → 内部 session → 既有单写者链路；
+ * 盘为真源（每次重读并单调合并）；结果映射到 D3 控制结果枚举（不暴露旧内部 reason 码）。
  */
 export async function controlBuildTask(
   ctx: any,
@@ -2879,12 +3375,19 @@ export async function controlBuildTask(
     return { action, result: "rejected", message: "task_handle_invalid" }
   }
   const frontSessionId = frontSessionIdOf(opts.toolContext)
+  if (!frontSessionId) return { action, result: "rejected", message: "front_session_missing" }
+  const nowMs = Date.now()
 
   // 幂等键（control 作用域）；非法 key ⇒ rejected
   let scopeKey: string | null = null
   if (input.idempotency_key !== undefined && input.idempotency_key !== null) {
     try {
-      scopeKey = controlIdempotencyScopeKey(frontSessionId, handle, action === "suspend" ? "suspend" : "cancel", input.idempotency_key as string)
+      scopeKey = controlIdempotencyScopeKey(
+        frontSessionId,
+        handle,
+        action === "suspend" ? "suspend" : "cancel",
+        input.idempotency_key as string,
+      )
     } catch {
       return { action, result: "rejected", message: "idempotency_key_invalid" }
     }
@@ -2892,15 +3395,52 @@ export async function controlBuildTask(
     if (prev) return prev
   }
 
-  const g = buildTaskTracker.lookup(handle)
-  if (!g || g.frontSessionId !== frontSessionId) {
-    return { action, result: "unknown", message: "task_handle_unknown" }
+  const roots = await resolveHandleStateRoots(ctx, frontSessionId, input.project_dir)
+  const mem = buildTaskTracker.lookup(handle)
+  if (mem?.binding?.stateRoot && !roots.includes(mem.binding.stateRoot)) roots.unshift(mem.binding.stateRoot)
+
+  let found: { rec: PersistedTaskHandleRecord; stateRoot: string } | undefined
+  for (const sr of roots) {
+    const rec = readTaskHandleRecord(sr, handle)
+    if (!rec) continue
+    if (rec.frontSessionId !== frontSessionId || recordExpired(rec, nowMs)) {
+      return { action, result: "unknown", message: "task_handle_unknown" }
+    }
+    found = { rec, stateRoot: sr }
+    break
   }
-  if (g.terminal) {
-    return { action, result: "succeeded", message: "task_already_terminal" }
+  if (!found) {
+    if (roots.length === 0 && mem && mem.frontSessionId === frontSessionId) {
+      // 无候选根（同进程测试/极简环境）⇒ 内存兜底
+      if (mem.terminal) return { action, result: "succeeded", message: "task_already_terminal" }
+      if (!mem.binding) return { action, result: "unknown", message: "task_binding_missing" }
+      found = {
+        rec: {
+          version: 1,
+          handle,
+          frontSessionId,
+          generation: mem.generation,
+          phase: mem.phase,
+          terminal: mem.terminal,
+          terminalAt: null,
+          sessionId: mem.binding.sessionId,
+          dispatchId: mem.binding.dispatchId ?? "dsp_mem",
+          workRoot: mem.binding.workRoot ?? "",
+          stateRoot: mem.binding.stateRoot ?? "",
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        },
+        stateRoot: mem.binding.stateRoot ?? "",
+      }
+    } else {
+      return { action, result: "unknown", message: "task_handle_unknown" }
+    }
   }
-  const b = g.binding
-  if (!b) return { action, result: "unknown", message: "task_binding_missing" }
+
+  const g = hydrateAndMerge(found.rec, found.stateRoot)
+  if (g.terminal) return { action, result: "succeeded", message: "task_already_terminal" }
+  const b = g.binding!
+  const stateRootForWrite = found.rec.stateRoot || found.stateRoot
 
   let out: ControlBuildTaskResult
   try {
@@ -2911,6 +3451,22 @@ export async function controlBuildTask(
       )
       const p = JSON.parse(String(r?.content ?? "{}"))
       out = mapSuspendPayload(handle, p)
+      const suspendTombstone = p?.state === "tombstone"
+      if (suspendTombstone) buildTaskTracker.markTerminal(handle)
+      if (out.result === "succeeded") {
+        if (!suspendTombstone) buildTaskTracker.markFinished(handle)
+        if (stateRootForWrite) {
+          const ok = updatePersistedTask(stateRootForWrite, handle, (cur) => ({
+            ...cur,
+            ...(suspendTombstone
+              ? { terminal: true, terminalAt: cur.terminalAt ?? new Date().toISOString() }
+              : {}),
+            phase: "finished",
+            updatedAt: new Date().toISOString(),
+          }))
+          if (!ok) out = { ...out, persistenceDegraded: true }
+        }
+      }
     } else {
       const r = await cancelToolDefinition(ctx).execute(
         {
@@ -2923,13 +3479,25 @@ export async function controlBuildTask(
       )
       const p = JSON.parse(String(r?.content ?? "{}"))
       out = mapCancelPayload(handle, p)
-      if (out.result === "succeeded" && p?.state === "tombstone") buildTaskTracker.markTerminal(handle)
+      const terminalNow = p?.state === "tombstone"
+      if (terminalNow) {
+        buildTaskTracker.markTerminal(handle)
+        if (stateRootForWrite) {
+          const ok = updatePersistedTask(stateRootForWrite, handle, (cur) => ({
+            ...cur,
+            terminal: true,
+            terminalAt: cur.terminalAt ?? new Date().toISOString(),
+            phase: "finished",
+            updatedAt: new Date().toISOString(),
+          }))
+          if (!ok) out = { ...out, persistenceDegraded: true }
+        }
+      }
     }
   } catch (e: any) {
     out = { action, result: "unknown", message: userFacingReason(e?.message ?? e) }
   }
 
-  if (out.result === "succeeded" && action === "suspend") buildTaskTracker.markFinished(handle)
   if (scopeKey) controlIdempotencyStore.set(scopeKey, out)
   return out
 }

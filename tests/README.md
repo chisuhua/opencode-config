@@ -42,6 +42,7 @@ bun test tests/delegate-tool.test.ts   # 假 ctx 端到端
 | `build-side-orchestration-contract.test.ts` | **双协议 contract test 基线 + build 特定用例**（AC-4/AC-5）：D2 `schema_version`/`as_of`/未知字段/枚举冲突/`host_observed` 写权 + D3 submit/status/control；interrupted 三夹具、task generation + terminal latch、新 adapter×旧 dispatch 争同树、两 adapter 争同树、陈旧回收、活跃写入者未排空回滚、证据不足且 force 不可用 |
 | `build-orchestration-input-compile.test.ts` | **D12 前置1 输入编译纯核 + handle 映射 + D2 信封映射**：用户级载荷（project_dir/task/goal/acceptance/idempotency_key）+ 授权面（grants/remove 透传）；内部字段不进 schema；`goal_key` 派生；overrides；`TaskGenerationTracker.bind/lookup/listByFrontSession`；`buildEnvelopeFromLegacyOutcome`（D2 信封最小映射） |
 | `build-orchestration-adapter-api.test.ts` | **D12 前置1 adapter 编排 API**：`submitBuildTask`（accepted+handle / rejected 无 handle / post-submit 未知不 rejected / 幂等）、`queryBuildTasks`（名册/单任务/未知/伪造/跨会话 ⇒ unknown；无内部标识）、`controlBuildTask`（suspend/cancel 枚举、force 风险文案 + verification=unknown、证据不足 rejected+forcedAvailable、terminal latch 幂等） |
+| `build-orchestration-task-handle-persistence.test.ts` | **D12 前置2 task_handle 持久化**：落点 `<stateRoot>/.rddf/state/task-handles/<handle>.json` v1 记录；重启水化/跨根名册单任务；terminal latch 跨重启/新任务不复活（terminalAt 不可变）；异常版本/字段/跨 front ⇒ unknown；TTL（terminalAt）/CAP 逐出最旧 terminal；明确拒绝清理记录；claim 结果未知（pair 写 dispatching 后 role 写失败）⇒ 记录保留 + accepted+handle |
 
 > **触真实仓历史的 git 访问只能经 `tests/helpers/real-repo-git.ts`**（`lastCommitShaInRepo` / `isAncestorInRepo`：
 > 用例级 20s + 每次调用 6s + 超时不吞）。在测试文件里直接以「仓根」为 `cwd` 跑 git（或干脆省略 `cwd`）会被

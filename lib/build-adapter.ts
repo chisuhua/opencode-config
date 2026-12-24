@@ -155,6 +155,50 @@ export class TaskGenerationTracker {
     return true
   }
 
+  /**
+   * 从持久记录水化（D12 前置2）：校验 handle 形态/generation/phase，已存在则返回已有条目。
+   * ⚠ generation 作用域 = `(handle, dispatchId)` 内标识一次提交（允许跨 handle 重号）；
+   *   此处 `seq = max(seq, generation)` 仅为本进程内便捷，不作跨重启单调承诺。
+   */
+  hydrate(record: {
+    handle: string
+    frontSessionId: string
+    generation: number
+    phase: GenerationPhase
+    terminal: boolean
+    binding?: TaskBinding
+  }): TaskGeneration | undefined {
+    if (!isOpaqueTaskHandle(record?.handle)) return undefined
+    if (typeof record.frontSessionId !== "string" || record.frontSessionId.length === 0) return undefined
+    if (typeof record.generation !== "number" || !Number.isInteger(record.generation) || record.generation < 0)
+      return undefined
+    if (record.phase !== "pending" && record.phase !== "running" && record.phase !== "finished") return undefined
+    const existing = this.tasks.get(record.handle)
+    if (existing) return existing
+    const g: TaskGeneration = {
+      handle: record.handle,
+      frontSessionId: record.frontSessionId,
+      generation: record.generation,
+      phase: record.phase,
+      terminal: record.terminal === true,
+      ...(record.binding ? { binding: { ...record.binding } } : {}),
+    }
+    this.tasks.set(record.handle, g)
+    if (record.generation > this.seq) this.seq = record.generation
+    return g
+  }
+
+  /** 移除条目（仅用于 submit rejected 后的清理；terminal 记录不得被正常流程移除）。 */
+  remove(handle: string): boolean {
+    return this.tasks.delete(handle)
+  }
+
+  /** 清空内存缓存（测试 / 演练重启用；不影响磁盘持久记录）。 */
+  clear(): void {
+    this.tasks.clear()
+    this.seq = 0
+  }
+
   status(handle: string, internalState: InternalSlotState | string, opts: { stale?: boolean } = {}): TaskState {
     const g = this.tasks.get(handle)
     if (!g) return "unknown"
@@ -529,7 +573,16 @@ export function buildEnvelopeFromLegacyOutcome(input: LegacyOutcomeEnvelopeInput
   })
   if (mapped.submit === "rejected") return { submit: "rejected" }
 
-  const terminal = mapped.terminal === false ? false : true
+  // D2/D12：unknown / 来源不明 interrupted **不得**生成终态信封（terminal=false）；
+  // 仅明确映射为终态（cancel/force/tombstone/vanished、succeeded/unverified/failed）才 terminal=true。
+  const terminal =
+    mapped.terminal === true
+      ? true
+      : mapped.terminal === false
+        ? false
+        : input.outcome === "unknown" || input.outcome === "interrupted"
+          ? false
+          : true
   const userOutcome = mapped.user_outcome ?? "partial"
   const verification = mapped.verification ?? "unknown"
   const risks: string[] = []

@@ -4,14 +4,22 @@
  */
 import { afterAll, describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 
 process.env.RDDF_CONSUME_TIMEOUT_MS = "200"
 process.env.RDDF_STOP_TIMEOUT_MS = "300"
 
-import { submitBuildTask, queryBuildTasks, controlBuildTask } from "../lib/delegate-async.ts"
+import {
+  submitBuildTask,
+  queryBuildTasks,
+  controlBuildTask,
+  classifySubmitOutcome,
+  getTaskHandlePersistenceDiagnostics,
+  __resetTaskHandlePersistenceDiagnosticsForTest,
+  __taskHandleStoreForTest,
+} from "../lib/delegate-async.ts"
 import { isOpaqueTaskHandle } from "../lib/front-contract.ts"
 
 const TMP = mkdtempSync(path.join(tmpdir(), "build-orch-adapter-"))
@@ -118,6 +126,10 @@ const userInput = (dir: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 })
 
+async function ctxNoopEnsureDir(dir: string): Promise<void> {
+  mkdirSync(path.join(dir, ".rddf", "state"), { recursive: true })
+}
+
 const NOT_INTERNAL = /ses_|run_id|node_id|role_class|pipeline_check|supersedes|slot_already_released|wait_no_op|cancel_pending/
 
 afterAll(() => rmSync(TMP, { recursive: true, force: true }))
@@ -159,7 +171,7 @@ describe("submitBuildTask（D3 submit）", () => {
     expect(r.result).toBe("accepted")
     if (r.result === "accepted") expect(isOpaqueTaskHandle(r.task_handle)).toBe(true)
     // status 可查（state 可为 accepted/unknown，不得崩）
-    const q = queryBuildTasks(ctx, { task_handle: r.result === "accepted" ? r.task_handle : "" }, { toolContext: { sessionID: "ses_front_4" } })
+    const q = await queryBuildTasks(ctx, { task_handle: r.result === "accepted" ? r.task_handle : "" }, { toolContext: { sessionID: "ses_front_4" } })
     expect(["accepted", "running", "unknown"]).toContain(q.tasks[0].state)
   })
 
@@ -187,7 +199,7 @@ describe("queryBuildTasks（D3 status 只读面）", () => {
     const r = await submitBuildTask(ctx, userInput(dir), { toolContext: tc })
     if (r.result !== "accepted") throw new Error("submit failed")
 
-    const roster = queryBuildTasks(ctx, {}, { toolContext: tc })
+    const roster = await queryBuildTasks(ctx, {}, { toolContext: tc })
     expect(roster.tasks.length).toBeGreaterThanOrEqual(1)
     const item = roster.tasks.find((t) => t.task_handle === r.task_handle)!
     expect(item).toBeTruthy()
@@ -196,16 +208,16 @@ describe("queryBuildTasks（D3 status 只读面）", () => {
     expect(JSON.stringify(roster)).not.toMatch(NOT_INTERNAL)
     expect(Object.keys(item).sort()).toEqual(["observed_at", "state", "summary", "task_handle"])
 
-    const single = queryBuildTasks(ctx, { task_handle: r.task_handle }, { toolContext: tc })
+    const single = await queryBuildTasks(ctx, { task_handle: r.task_handle }, { toolContext: tc })
     expect(single.tasks.length).toBe(1)
     expect(single.tasks[0].task_handle).toBe(r.task_handle)
 
     for (const bad of ["v1_forged_handle_0000000000000", "not-a-handle", "v2_aaaaaaaaaaaaaaaaaaaaaaaaaaaa"]) {
-      const q = queryBuildTasks(ctx, { task_handle: bad }, { toolContext: tc })
+      const q = await queryBuildTasks(ctx, { task_handle: bad }, { toolContext: tc })
       expect(q.tasks[0].state).toBe("unknown")
     }
     // 跨 front session ⇒ unknown
-    const other = queryBuildTasks(ctx, { task_handle: r.task_handle }, { toolContext: { sessionID: "ses_other" } })
+    const other = await queryBuildTasks(ctx, { task_handle: r.task_handle }, { toolContext: { sessionID: "ses_other" } })
     expect(other.tasks[0].state).toBe("unknown")
   })
 })
@@ -222,7 +234,7 @@ describe("controlBuildTask（D3 控制动作）", () => {
     expect(s.action).toBe("suspend")
     expect(s.result).toBe("succeeded")
     expect(JSON.stringify(s)).not.toMatch(NOT_INTERNAL)
-    expect(queryBuildTasks(ctx, { task_handle: r.task_handle }, { toolContext: tc }).tasks[0].state).toBe("suspended")
+    expect((await queryBuildTasks(ctx, { task_handle: r.task_handle }, { toolContext: tc })).tasks[0].state).toBe("suspended")
 
     // 槽位已释放 ⇒ 同 workRoot 可再 submit 一个新任务；cancel 成功 ⇒ terminal latch
     const r2 = await submitBuildTask(ctx, { ...userInput(dir), goal: "另一个目标" }, { toolContext: tc })
@@ -230,10 +242,10 @@ describe("controlBuildTask（D3 控制动作）", () => {
     const c = await controlBuildTask(ctx, { action: "cancel", task_handle: r2.task_handle }, { toolContext: tc })
     expect(c.action).toBe("cancel")
     expect(c.result).toBe("succeeded")
-    expect(queryBuildTasks(ctx, { task_handle: r2.task_handle }, { toolContext: tc }).tasks[0].state).toBe("terminal")
+    expect((await queryBuildTasks(ctx, { task_handle: r2.task_handle }, { toolContext: tc })).tasks[0].state).toBe("terminal")
     const c2 = await controlBuildTask(ctx, { action: "cancel", task_handle: r2.task_handle }, { toolContext: tc })
     expect(c2.result).toBe("succeeded")
-  })
+  }, { timeout: 30_000 })
 
   test("证据不足且 force 不可用 => rejected（带 forcedAvailable）；force 成功 => succeeded + verification=unknown + 风险文案", async () => {
     const dir = repo("control-force")
@@ -269,5 +281,59 @@ describe("controlBuildTask（D3 控制动作）", () => {
     if (r.result !== "accepted") throw new Error("submit failed")
     const cross = await controlBuildTask(ctx, { action: "cancel", task_handle: r.task_handle }, { toolContext: { sessionID: "ses_other" } })
     expect(cross.result).toBe("unknown")
+  })
+})
+
+
+describe("submit 分流 / front 身份 / 持久化诊断（治理面修复）", () => {
+  test("classifySubmitOutcome：已 claim 且未明确拒绝 ⇒ accepted/accepted_unknown；其余 rejected", () => {
+    expect(classifySubmitOutcome({ persisted: true, claimAttempted: true, claimRejected: false, payloadHasSession: true })).toBe("accepted")
+    // 占槽/投递后返回 {} 或缺 session_id ⇒ accepted_unknown（不得 rejected）
+    expect(classifySubmitOutcome({ persisted: true, claimAttempted: true, claimRejected: false, payloadHasSession: false })).toBe("accepted_unknown")
+    expect(classifySubmitOutcome({ persisted: true, claimAttempted: true, claimRejected: true, payloadHasSession: true })).toBe("rejected")
+    expect(classifySubmitOutcome({ persisted: false, claimAttempted: false, claimRejected: false, payloadHasSession: true })).toBe("rejected")
+  })
+
+  test("缺 front sessionID ⇒ fail-closed（submit rejected / control rejected / query unknown）", async () => {
+    const dir = repo("front-missing")
+    const { ctx } = createFakeCtx({ idPrefix: "ses_fm" })
+    const r = await submitBuildTask(ctx, userInput(dir), {})
+    expect(r).toEqual({ result: "rejected", reason: "front_session_missing" })
+    const c = await controlBuildTask(ctx, { action: "cancel", task_handle: "v1_forged_handle_0000000000000" }, {})
+    expect(c.result).toBe("rejected")
+    const q = await queryBuildTasks(ctx, { task_handle: "v1_forged_handle_0000000000000" }, {})
+    expect(q.tasks[0].state).toBe("unknown")
+  })
+
+  test("update 时记录缺失 ⇒ false + 诊断 update_record_failed", async () => {
+    __resetTaskHandlePersistenceDiagnosticsForTest()
+    const dir = repo("diag-missing-record")
+    await ctxNoopEnsureDir(dir)
+    const ok = __taskHandleStoreForTest.updatePersistedTask(dir, "v1_forged_handle_0000000000000", (cur) => cur)
+    expect(ok).toBe(false)
+    const diag = getTaskHandlePersistenceDiagnostics()
+    expect(diag.degraded).toBe(true)
+    expect(diag.events.join("\n")).toContain("update_record_failed")
+    __resetTaskHandlePersistenceDiagnosticsForTest()
+  })
+
+  test("持久化更新失败不静默：control 返回 persistenceDegraded + 诊断 degraded", async () => {
+    __resetTaskHandlePersistenceDiagnosticsForTest()
+    const dir = repo("diag-degraded")
+    const { ctx } = createFakeCtx({ idPrefix: "ses_dg" })
+    const tc = { sessionID: "ses_front_dg" }
+    const r = await submitBuildTask(ctx, userInput(dir), { toolContext: tc })
+    if (r.result !== "accepted") throw new Error("submit failed")
+    const storeDir = path.join(dir, ".rddf", "state", "task-handles")
+    chmodSync(storeDir, 0o500)
+    try {
+      const c = await controlBuildTask(ctx, { action: "cancel", task_handle: r.task_handle }, { toolContext: tc })
+      expect(c.result).toBe("succeeded")
+      expect(c.persistenceDegraded).toBe(true)
+      expect(getTaskHandlePersistenceDiagnostics().degraded).toBe(true)
+    } finally {
+      chmodSync(storeDir, 0o700)
+      __resetTaskHandlePersistenceDiagnosticsForTest()
+    }
   })
 })

@@ -65,3 +65,6 @@ skills.disable/
 .rddf/state/handoff-tombstone/
 .rddf/state/free-phase/
 .rddf/state/handoff-marker/
+# D12 前置2：task_handle 映射持久化（每 handle 一文件；含活的 session id，非版本化）
+# ⚠ 逐项登记（同手头 handoff 注释）：漏登记 ⇒ 工作树脏 ⇒ e2e 巡检停摆
+.rddf/state/task-handles/
