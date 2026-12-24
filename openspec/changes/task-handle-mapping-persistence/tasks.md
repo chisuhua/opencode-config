@@ -10,4 +10,4 @@
   - [x] `.gitignore` `.rddf/state/task-handles/` + `git check-ignore` 正例；`tests/build-orchestration-task-handle-persistence.test.ts`（含强制跟踪可见性反例 / linked-worktree 布局；共 11 例）
   - [x] `docs/architecture/host-write-inventory.md` W12（architect，oracle 3 轮 APPROVE）；`docs/CHANGELOG.md` v2.120（architect，oracle 3 轮 APPROVE）
   - [x] `lib/**` 治理面 oracle→critic 审查（Phase A + 前置2）→ `.rddf/reviews/build-side-orchestration-p1-p2-governance-review.md`（oracle BLOCK→PASS-WITH-NOTES；critic APPROVE_WITH_CONDITIONS 0 BLOCKER）
-  - [ ] rollback manifest/registry 更新 + drill 回填（进行中）
+  - [x] rollback manifest/registry 更新 + drill 回填（清单 `.rddf/rollback/build-side-orchestration.json` 追加前置1/2 锚点 → registry 退 `proving` → 隔离副本 drill PASS → 回填 `last_drill` 并转 `active`；commit `024c8d2` / `d5d7dc8`，证据 `.rddf/reviews/build-side-orchestration-rollback-drill.md`）
