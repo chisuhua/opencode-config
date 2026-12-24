@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "mechanism": "build-side-orchestration",
+  "adr": "docs/adr/ADR-build-side-orchestration.md",
+  "notes": "build 侧编排承接（ADR-build-side-orchestration，Accepted 2026-12-24）：build adapter 纯核 + 唯一原子准入点门面 + 双协议 contract test 基线（Task 1–3）。回滚 = 删 adapter/测试文件 + 撤 tests/config-guards.test.ts EXPECTED.lib 登记 + 撤 lib/delegate-async.ts admitBuildTask 门面 + 结构化退役本条目 + 删本清单；决策记录（ADR / change / 审稿与验收报告）保留。⚠ 回滚顺序（ADR D4/D10 / V12）：先停止新提交并排空/确认活跃写入者（无活跃写入者且无未闭合控制面证据）→ 再按本清单回退；活跃写入者未排空时不得回滚（否则同树双写者）。⚠ Task 5（front 切换批）若落地须追加其 edit 锚点并同批重跑 drill。retire 自己 + 删本清单文件。",
+  "retire": [
+    "build-side-orchestration"
+  ],
+  "delete": [
+    "lib/build-adapter.ts",
+    "tests/build-adapter.test.ts",
+    "tests/build-adapter-admission.test.ts",
+    "tests/build-side-orchestration-contract.test.ts",
+    ".rddf/rollback/build-side-orchestration.json"
+  ],
+  "edits": [
+    {
+      "path": "tests/config-guards.test.ts",
+      "find": "\n        // ADR-build-side-orchestration D3/D6（Task 1）：build 侧 adapter 纯核（内部态→D3 映射 /\n        //   task generation + terminal latch / D2 交付证据→信封映射）；无 I/O 无锁无持久\n        \"build-adapter.ts\",\n",
+      "replace": ""
+    },
+    {
+      "path": "lib/delegate-async.ts",
+      "find": "\nexport interface BuildAdapterAdmissionInput {\n  ctx: any\n  stateRoot: string\n  workRoot: string\n  sessionID: string\n  frontSessionID?: string\n  /** 默认 `build`（ADR-build-side-orchestration D4：build adapter 在 build 侧）。 */\n  agent?: string\n  /** 默认 `engineering`。 */\n  kind?: string\n  roleClass?: string\n  goalKey?: GoalKey\n}\n\n/**\n * build adapter 参与**唯一原子准入点**的单写者 API（ADR-build-side-orchestration D4/D5 过渡期）。\n *\n * 固定顺序：锁外 `planSlot` → 单次 `claimSlot` 临界区（检查与登记同一次锁内完成）。\n * **不并列第二套锁、不直写 `pair.json`/`ledger.jsonl`/`.role.lock`**；\n * 旧 `delegate`/`dispatch` 与所有 adapter 共用这一张槽位表 / 同一原子准入点。\n */\nexport async function admitBuildTask(input: BuildAdapterAdmissionInput): Promise<SlotClaim> {\n  const { busyOf } = await planSlot(input.ctx, input.stateRoot, input.workRoot)\n  return claimSlot({\n    stateRoot: input.stateRoot,\n    workRoot: input.workRoot,\n    busyOf,\n    sessionID: input.sessionID,\n    frontSessionID: input.frontSessionID,\n    agent: input.agent ?? \"build\",\n    kind: input.kind ?? \"engineering\",\n    ...(input.roleClass !== undefined ? { roleClass: input.roleClass } : {}),\n    ...(input.goalKey ? { goalKey: input.goalKey } : {}),\n  })\n}\n",
+      "replace": ""
+    }
+  ],
+  "verify": {
+    "commands": [
+      [
+        "bun",
+        "test",
+        "tests/"
+      ]
+    ]
+  },
+  "drill_env": {
+    "seed_files": [
+      {
+        "path": ".rddf/state/role.json",
+        "content": "{\n  \"current_role\": \"general\",\n  \"updated_at\": \"2026-12-24T00:00:00Z\"\n}\n"
+      }
+    ]
+  }
+}
