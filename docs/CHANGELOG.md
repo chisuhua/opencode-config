@@ -10,6 +10,17 @@
 
 ---
 
+> **v2.119 build 侧编排承接（Task 1–4）+ front 契约收口（2026-12-24）**：
+> **决策**：`ADR-build-side-orchestration`（Accepted 2026-12-24，用户签批）与 `ADR-front-contract-details`（Accepted 2026-12-24，用户签批）；审稿 `.rddf/reviews/adr-build-side-orchestration-review.md` / `.rddf/reviews/adr-front-contract-details-review.md`。
+> **契约收口**（`010deef`）：`docs/front-user-interface-contract.md` 升 `schema_version=2`、`task_handle` token v1 形态（`^v[1-9][0-9]*_[A-Za-z0-9_-]{22,}$`、总字节 ≤256、禁用子串）、D2 子项字段校验、submit/control 幂等 scope key 与 `public_correlation_id` 查找/作用域键（`lib/front-contract.ts`）。
+> **change 立项**（`1655857`）：`openspec/changes/build-side-orchestration-adr/`（`proposal.md` AC-1..AC-10 / `tasks.md`）。
+> **Task 1**（`1d39fee`）：`lib/build-adapter.ts` 纯核（token v1 签发 / 内部态→D3 状态映射 / task generation + terminal latch / `interrupted` 按控制意图分支 / 交付证据→D2 信封映射 / stop-cancel 控制结果映射 / `role_class` 失败分流；无 I/O 无锁无持久）+ `tests/build-adapter.test.ts` + `tests/config-guards.test.ts` 的 `EXPECTED.lib` 登记（治理面审稿 `.rddf/reviews/build-side-orchestration-adapter-governance-review.md`：oracle PASS-WITH-NOTES → critic APPROVE）。
+> **Task 2**（`d474f12` / `2f5bd58`）：D5 八项安全不变量 + 唯一原子准入点（过渡期复用既有 `pair`/`.role.lock` 单写者 API，不并列第二套锁）；`lib/delegate-async.ts::admitBuildTask` 单写者准入门面（锁外 `planSlot` → 单次 `claimSlot`）；`mapReleaseAuthToControl`；`tests/build-adapter-admission.test.ts`；registry `build-side-orchestration` 由 `exempt(not-implemented)` 转 `unmanifested` + 债指针（Task 4 已清）。
+> **Task 3**（`909e7e6`）：双协议 contract test 基线 + build 特定用例 `tests/build-side-orchestration-contract.test.ts`（AC-4 基线；AC-5 interrupted 三夹具 / task generation + terminal latch / 新 adapter×旧 dispatch 争同树 / 两 adapter 争同树 / 陈旧回收 / 活跃写入者未排空回滚 / 证据不足且 force 不可用）。
+> **Task 4**（`81472ff` / `d12dfb4`）：回滚清单 `.rddf/rollback/build-side-orchestration.json`（delete ×5 + edits ×2：`tests/config-guards.test.ts` EXPECTED.lib 条目 / `lib/delegate-async.ts` `admitBuildTask` 块 + `retire`）；隔离副本 drill PASS（基线 `81472ff`，回滚后 `bun test tests/` 全绿；证据 `.rddf/reviews/build-side-orchestration-rollback-drill.md`）；registry `unmanifested→proving→active`。回滚顺序 = 停止新提交 / 排空确认无活跃写入者 → 按 manifest 回滚 → 恢复旧 front 协议呈现。
+> **过渡期**：功能对等及双协议 contract test 未达，且 Task 5（front 切换批：`prompts/front.md` §八 / `opencode.jsonc` / `tests/config-guards.test.ts` 治理面，需 architect + oracle→critic）未做 ⇒ 不切换，front 行为仍按既有 Accepted ADR（旧 `delegate`/`dispatch`/`sessions`/`suspend`/`cancel` 路径未移除）。
+> **验证**：`bun test tests/` 全量绿（2136 pass / 1 skip / 0 fail，67 文件；首次全量 1 例失败，同 HEAD 复跑 0 fail，按负载/时序抖动处置）；`bash scripts/check-upstream-anchors.sh` 31/31 OK。
+
 > **v2.118 front 用户级界面边界契约 + 依赖面棘轮 + 双后端守卫（2026-12-23）**：
 > **决策**：`ADR-front-user-interface-boundary`（Accepted，2026-12-23；审稿 `.rddf/reviews/adr-front-user-interface-boundary-review.md`：oracle→metis→critic，0 未闭 BLOCKER）。
 > **实施**：change `front-user-interface-boundary` 已实现并归档（`openspec/changes/archive/2026-12-23-front-user-interface-boundary/`）；规格 `docs/front-user-interface-contract.md`（唯一权威命名处）、校验器 `lib/front-contract.ts`、依赖面棘轮 `scripts/front-contract-check.ts`、测试 `tests/front-contract.test.ts` / `tests/front-boundary-guard.test.ts`、治理面 `prompts/front.md` §八 + `tests/config-guards.test.ts` AC-B1..B4；回滚清单 `.rddf/rollback/front-user-interface-boundary.json`（drill PASS，registry active）。

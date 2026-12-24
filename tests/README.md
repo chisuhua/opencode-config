@@ -37,6 +37,9 @@ bun test tests/delegate-tool.test.ts   # 假 ctx 端到端
 | `record-discipline.test.ts`（+ `verify_record_discipline.sh`） | **记录纪律 7 条判据**（C1 判据可机判 / C2 勾选要有证据 / C3 勘误要自足 / C4 过期段要标注 / C5 活文档指针不悬空 / C6 commit 级归因要带命令 / C7 门槛已到要带取数指针）；带 `--selftest` 判别力自测（每条必须能报出反例、且不误报正例）。保鲜期 `RECORD_EPOCH=2026-11-19` |
 | `real-repo-git-budget.test.ts` | **元守卫**：触真实仓历史的 git 只能经 `tests/helpers/real-repo-git.ts`（R 形态 `cwd` 指向仓根 ⇒ 只允许在 helper 内；**缺 `cwd` ⇒ 红**）；清单项静态计数与用例超时下限（`{ timeout }` < 20s ⇒ 红）；helper 的两层预算与「超时不得被吞」的结构判据。规则文本见 `docs/test-authoring.md` §9 |
 | `subagent-contract-audit.test.ts` | **审计 CLI**（8 例）：只收集有父会话的子会话、规则按条目 agent 解析、状态继承（引用上一轮才继承 / 不引用不放行）、`--strict` exit 1 / `--agent` 过滤（临时 sqlite 夹具，不依赖真实库） |
+| `build-adapter.test.ts` | **build 侧 adapter 纯核**（ADR-build-side-orchestration D1/D3/D5/D6）：token v1 签发 / 内部态→D3 状态映射 / task generation + terminal latch / `interrupted` 按控制意图分支 / 交付证据→D2 信封映射 / stop-cancel 控制结果映射 / `role_class` 失败分流 / 无 I/O 无锁无持久边界 |
+| `build-adapter-admission.test.ts` | **D5 八项安全不变量 + 唯一原子准入点**（复用既有 `pair`/`.role.lock` 单写者 API）：准入唯一性 / 停机守卫 / `cancel_pending` 钉住 / `claim_gen` 重验 / `NotFound` 特例 / 水位线判据 / 严格模式 / 基线不可读保守 / `mapReleaseAuthToControl` |
+| `build-side-orchestration-contract.test.ts` | **双协议 contract test 基线 + build 特定用例**（AC-4/AC-5）：D2 `schema_version`/`as_of`/未知字段/枚举冲突/`host_observed` 写权 + D3 submit/status/control；interrupted 三夹具、task generation + terminal latch、新 adapter×旧 dispatch 争同树、两 adapter 争同树、陈旧回收、活跃写入者未排空回滚、证据不足且 force 不可用 |
 
 > **触真实仓历史的 git 访问只能经 `tests/helpers/real-repo-git.ts`**（`lastCommitShaInRepo` / `isAncestorInRepo`：
 > 用例级 20s + 每次调用 6s + 超时不吞）。在测试文件里直接以「仓根」为 `cwd` 跑 git（或干脆省略 `cwd`）会被
