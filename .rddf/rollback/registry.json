@@ -320,14 +320,14 @@
     {
       "mechanism": "build-side-orchestration",
       "adr_primary": "docs/adr/ADR-build-side-orchestration.md",
-      "state": "proving",
+      "state": "active",
       "watch": [
         "lib/build-adapter.ts",
         "tests/build-adapter.test.ts",
         "tests/build-adapter-admission.test.ts",
         "tests/build-side-orchestration-contract.test.ts"
       ],
-      "notes": "build 侧编排承接 ADR（ADR-build-side-orchestration，Accepted 2026-12-24）：build adapter 纯核 + 唯一原子准入点门面 + 双协议 contract test 基线（Task 1–3）已落地，回滚清单 `.rddf/rollback/build-side-orchestration.json` 已写 ⇒ proving（演练证据待回填）。隔离副本 drill PASS 后回填 last_drill 并转 active。",
+      "notes": "build 侧编排承接 ADR（ADR-build-side-orchestration，Accepted 2026-12-24）：build adapter 纯核 + 唯一原子准入点门面 + 双协议 contract test 基线（Task 1–3）+ 回滚清单/演练（Task 4）已落地 ⇒ active。隔离副本 drill PASS（基线 81472ff，回滚后 `bun test tests/` 全绿；证据 .rddf/reviews/build-side-orchestration-rollback-drill.md）。⚠ Task 5（front 切换批，治理面）落地后须追加其 edit 锚点并同批重跑 drill。",
       "manifest_ref": "build-side-orchestration"
     }
   ]
