@@ -9,11 +9,13 @@
  * 注：过渡期唯一原子准入点（pair/.role.lock 单写者 API）与 D5 八项安全不变量属 Task 2；
  * 双协议 contract test 属 Task 3。本模块不含锁/登记/持久化。
  */
-import { randomBytes } from "node:crypto"
+import { createHash, randomBytes } from "node:crypto"
 
 import {
   CONTROL_ACTIONS,
   isOpaqueTaskHandle,
+  isValidScopeId,
+  validateEnvelope,
   type ControlResult,
   type TaskState,
   type UserOutcome,
@@ -23,12 +25,24 @@ import {
 export type InternalSlotState = "dispatching" | "active" | "idle" | "suspended" | "tombstone"
 export type GenerationPhase = "pending" | "running" | "finished"
 
+export type AdapterRoleClass = "builder" | "architect" | "verifier"
+const ADAPTER_ROLE_CLASSES: readonly AdapterRoleClass[] = ["builder", "architect", "verifier"]
+
+/** task_handle ↔ (session_id, work_root, dispatch_id… / generation) 映射（仅 adapter 持有；D12 前置2 落持久化另案）。 */
+export interface TaskBinding {
+  sessionId: string
+  workRoot?: string
+  stateRoot?: string
+  dispatchId?: string
+}
+
 export interface TaskGeneration {
   readonly handle: string
   readonly frontSessionId: string
   readonly generation: number
   phase: GenerationPhase
   terminal: boolean
+  binding?: TaskBinding
 }
 
 /** 签发 v1 opaque task_handle（`v1_` + ≥22 字符 CSPRNG 随机 body；满足 front 契约 v1 形态）。 */
@@ -94,6 +108,29 @@ export class TaskGenerationTracker {
 
   get(handle: string): TaskGeneration | undefined {
     return this.tasks.get(handle)
+  }
+
+  /** handle 解析（未知/伪造/截断 handle ⇒ `undefined`）。 */
+  lookup(handle: string): TaskGeneration | undefined {
+    return this.tasks.get(handle)
+  }
+
+  /** 绑定 handle ↔ 内部 session / workRoot 映射（仅 adapter 持有；不落盘）。 */
+  bind(handle: string, binding: TaskBinding): boolean {
+    const g = this.tasks.get(handle)
+    if (!g) return false
+    if (typeof binding?.sessionId !== "string" || binding.sessionId.length === 0) return false
+    g.binding = { ...binding }
+    return true
+  }
+
+  /** 按 front session 列举该会话名下任务（创建顺序）。 */
+  listByFrontSession(frontSessionId: string): TaskGeneration[] {
+    const out: TaskGeneration[] = []
+    for (const g of this.tasks.values()) {
+      if (g.frontSessionId === frontSessionId) out.push(g)
+    }
+    return out
   }
 
   markRunning(handle: string): boolean {
@@ -301,4 +338,218 @@ export function mapRoleClassFailure(phase: RoleClassFailurePhase): {
   return phase === "pre_submit"
     ? { submit: "rejected" }
     : { user_outcome: "failed", verification: "unknown" }
+}
+
+// ───────────────────────────── D12 前置1：用户级输入编译 ─────────────────────────────
+
+/**
+ * front submit 的**用户级载荷** + **用户授权/确认面**（D12 前置1）。
+ * ⚠ build 内部字段（`agent` / `scope` / `constraints` / `role_class` / `base` / `goal_key` /
+ *   `plan_ref` / `resume_session`）**不是** front 可见输入 ⇒ 即使出现在对象里也**不读取**（未知字段忽略）。
+ */
+export interface UserSubmitInput {
+  project_dir?: unknown
+  task?: unknown
+  goal?: unknown
+  acceptance?: unknown
+  idempotency_key?: unknown
+  grants?: unknown
+  remove?: unknown
+}
+
+/** 非 front 内部通道（测试 / 非 front 调用方）可覆盖的编译结果；不进 front 可见 schema。 */
+export interface CompileOverrides {
+  role_class?: unknown
+  scope?: unknown
+  agent?: unknown
+  constraints?: unknown
+  base?: unknown
+  plan_ref?: unknown
+  resume_session?: unknown
+}
+
+export interface CompiledBuildTask {
+  project_dir: string
+  task: string
+  goal: string
+  acceptance: string
+  idempotency_key?: string
+  /** 用户授权/确认面（原样透传，**不得**由 adapter 从原话派生；语义校验在 validateGrants）。 */
+  grants?: unknown
+  remove: boolean
+  // build 内部派生字段
+  agent: string
+  kind: "engineering"
+  role_class: AdapterRoleClass
+  scope: string[]
+  constraints: string
+  goal_key: { intent: string }
+  base?: string
+  plan_ref?: string
+  resume_session?: string
+}
+
+export type CompileUserSubmitResult =
+  | { ok: true; compiled: CompiledBuildTask }
+  | { ok: false; reason: string }
+
+/** 确定性 kebab slug：小写 + 非字母数字压缩为 `-`；纯非 ASCII 时回退 `task-<sha8>`；超长截断到 64。 */
+export function slugifyKebab(text: string): string {
+  const raw = String(text ?? "").toLowerCase()
+  let slug = raw.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")
+  if (slug.length === 0) {
+    const hash = createHash("sha256").update(raw).digest("hex").slice(0, 8)
+    return `task-${hash}`
+  }
+  if (slug.length > 64) {
+    slug = slug.slice(0, 64).replace(/-+$/g, "")
+    if (slug.length === 0) slug = "task"
+  }
+  return slug
+}
+
+function nonEmptyTrimmed(v: unknown): string | null {
+  if (typeof v !== "string") return null
+  const t = v.trim()
+  return t.length > 0 ? t : null
+}
+
+/**
+ * 用户级载荷 → build 内部 brief 的**编译入口**（纯函数；无 I/O）。
+ * - 用户级载荷：`project_dir` / `task` / `goal` / `acceptance` / `idempotency_key?`
+ * - 用户授权/确认面：`grants` / `remove`（原样透传，不得派生）
+ * - build 内部派生：`agent="build"` / `kind="engineering"` / `role_class`（默认 builder）/ `scope`（默认 `["."]`）/ `goal_key.intent`（由 goal 回退 task 派生）
+ */
+export function compileUserSubmit(input: UserSubmitInput, overrides: CompileOverrides = {}): CompileUserSubmitResult {
+  const raw = (input ?? {}) as Record<string, unknown>
+  const projectDir = typeof raw.project_dir === "string" ? raw.project_dir.trim() : ""
+  if (projectDir.length === 0) return { ok: false, reason: "project_dir_required" }
+  if (!projectDir.startsWith("/")) return { ok: false, reason: "project_dir_must_be_absolute" }
+  if (projectDir.includes("\0")) return { ok: false, reason: "project_dir_invalid" }
+
+  const task = nonEmptyTrimmed(raw.task)
+  if (task === null) return { ok: false, reason: "task_required" }
+  const goal = nonEmptyTrimmed(raw.goal)
+  if (goal === null) return { ok: false, reason: "goal_required" }
+  const acceptance = nonEmptyTrimmed(raw.acceptance)
+  if (acceptance === null) return { ok: false, reason: "acceptance_required" }
+
+  let idempotencyKey: string | undefined
+  if (raw.idempotency_key !== undefined && raw.idempotency_key !== null) {
+    if (!isValidScopeId(raw.idempotency_key)) return { ok: false, reason: "idempotency_key_invalid" }
+    idempotencyKey = raw.idempotency_key as string
+  }
+
+  if (raw.remove !== undefined && typeof raw.remove !== "boolean") return { ok: false, reason: "remove_invalid" }
+  const remove = raw.remove === true
+
+  if (raw.grants !== undefined && raw.grants !== null && !Array.isArray(raw.grants))
+    return { ok: false, reason: "grants_invalid" }
+  const grants = raw.grants
+
+  // ── build 内部派生（front 不可见）──
+  let roleClass: AdapterRoleClass = "builder"
+  if (overrides.role_class !== undefined) {
+    if (!ADAPTER_ROLE_CLASSES.includes(overrides.role_class as AdapterRoleClass))
+      return { ok: false, reason: "role_class_invalid" }
+    roleClass = overrides.role_class as AdapterRoleClass
+  }
+
+  let scope: string[] = ["."]
+  if (overrides.scope !== undefined) {
+    if (!Array.isArray(overrides.scope) || overrides.scope.length === 0)
+      return { ok: false, reason: "scope_invalid" }
+    const list: string[] = []
+    for (const item of overrides.scope) {
+      const s = nonEmptyTrimmed(item)
+      if (s === null) return { ok: false, reason: "scope_invalid" }
+      list.push(s)
+    }
+    scope = list
+  }
+
+  const agent = overrides.agent !== undefined ? String(overrides.agent) : "build"
+
+  const compiled: CompiledBuildTask = {
+    project_dir: projectDir,
+    task,
+    goal,
+    acceptance,
+    ...(idempotencyKey !== undefined ? { idempotency_key: idempotencyKey } : {}),
+    ...(grants !== undefined && grants !== null ? { grants } : {}),
+    remove,
+    agent,
+    kind: "engineering",
+    role_class: roleClass,
+    scope,
+    constraints: overrides.constraints !== undefined ? String(overrides.constraints) : "",
+    goal_key: { intent: slugifyKebab(goal) || slugifyKebab(task) },
+    ...(overrides.base !== undefined ? { base: String(overrides.base) } : {}),
+    ...(overrides.plan_ref !== undefined ? { plan_ref: String(overrides.plan_ref) } : {}),
+    ...(overrides.resume_session !== undefined ? { resume_session: String(overrides.resume_session) } : {}),
+  }
+  return { ok: true, compiled }
+}
+
+
+// ───────────────────────── D12 前置1 / Task 4：legacy outcome → D2 用户级结果信封 ─────────────────────────
+
+export interface LegacyOutcomeEnvelopeInput {
+  outcome: LegacyOutcome
+  verified?: boolean
+  interruptedSource?: InterruptedSource
+  hasVerifiableEvidence?: boolean
+  /** 用户级摘要（必需字段）。 */
+  summary: string
+  /** RFC3339 观测时刻（必需；非法 ⇒ fail-closed）。 */
+  observedAt: string
+  /** 风险文案（如 force 路径「槽位已释放但未确认停机」）。 */
+  riskText?: string
+}
+
+export type LegacyOutcomeEnvelopeResult =
+  | { submit: "rejected" }
+  | { ok: true; envelope: Record<string, unknown>; d3State?: TaskState }
+  | { ok: false; errors: string[] }
+
+/**
+ * `delegate` = submit+wait 的 D2 信封最小映射（D6 / contract §3）：
+ * - `busy` ⇒ submit rejected（无 handle、不排队；**不**生成 D2 信封）
+ * - succeeded∧verified ⇒ completed/verified；unverified/no_work_evidence ⇒ partial/unverified；
+ *   failed ⇒ failed；unknown ⇒ verification=unknown（user_outcome 取 partial，不伪装完成）
+ * - interrupted 按控制意图分支：suspend ⇒ terminal=false；cancel/force/tombstone/vanished ⇒ terminal failed/unknown
+ * - provenance 恒 `backend_self_report`（adapter 不得写 `host_observed`）；observed_at 非法 ⇒ fail-closed
+ */
+export function buildEnvelopeFromLegacyOutcome(input: LegacyOutcomeEnvelopeInput): LegacyOutcomeEnvelopeResult {
+  const mapped = mapLegacyOutcome({
+    outcome: input.outcome,
+    verified: input.verified,
+    ...(input.interruptedSource ? { interruptedSource: input.interruptedSource } : {}),
+    ...(input.hasVerifiableEvidence ? { hasVerifiableEvidence: true } : {}),
+  })
+  if (mapped.submit === "rejected") return { submit: "rejected" }
+
+  const terminal = mapped.terminal === false ? false : true
+  const userOutcome = mapped.user_outcome ?? "partial"
+  const verification = mapped.verification ?? "unknown"
+  const risks: string[] = []
+  if (input.riskText) risks.push(input.riskText)
+  else if (mapped.riskText) risks.push(mapped.riskText)
+
+  const envelope: Record<string, unknown> = {
+    schema_version: 2,
+    user_outcome: userOutcome,
+    terminal,
+    summary: input.summary,
+    decisions: [],
+    open_questions: [],
+    risks,
+    needs_user_decision: [],
+    verification,
+    provenance: "backend_self_report",
+    observed_at: input.observedAt,
+  }
+  const v = validateEnvelope(envelope)
+  if (!v.ok) return { ok: false, errors: v.errors }
+  return { ok: true, envelope, ...(mapped.d3State ? { d3State: mapped.d3State } : {}) }
 }

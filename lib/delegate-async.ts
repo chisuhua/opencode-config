@@ -2648,3 +2648,337 @@ function refuseCancel(input: {
         : "⚠️ 该条目**未**被钉住（归属在停机窗口内已变更）⇒ 下一次派发的回收可能顺带释放它，请先用 sessions 确认占槽者。"),
   }
 }
+
+// ───────────────────────── D12 前置1：build adapter 编排 API（工具层接线前的 adapter 层） ─────────────────────────
+//
+// D12 口径：front submit 输入 = 用户级载荷 + 用户授权/确认面；build 内部字段由 adapter 编译；
+// 公开任务身份 = opaque `task_handle`；返回为 D2/D3 协议面。旧工具（dispatch/sessions/suspend/cancel）
+// 暂保留旧 schema/输出（Phase B 切换），本层复用其核心单写者链路（不新建锁/登记面/持久状态机）。
+// ⚠ `task_handle` 映射仅进程内存（D12 前置2 持久化另案）；重启/跨实例 ⇒ 查不到 ⇒ `unknown`。
+
+import {
+  compileUserSubmit,
+  TaskGenerationTracker,
+  mapInternalStateToD3,
+  type CompileOverrides,
+  type TaskGeneration,
+  type UserSubmitInput,
+} from "./build-adapter.ts"
+import {
+  isOpaqueTaskHandle,
+  submitIdempotencyScopeKey,
+  controlIdempotencyScopeKey,
+  type ControlResult,
+  type TaskState,
+} from "./front-contract.ts"
+
+/** 进程内 adapter 状态（D12 前置2：持久化另案；当前仅内存）。 */
+const buildTaskTracker = new TaskGenerationTracker()
+const submitIdempotencyStore = new Map<string, { fingerprint: string; result: SubmitBuildTaskResult }>()
+const controlIdempotencyStore = new Map<string, ControlBuildTaskResult>()
+
+/** 用户级错误摘要：不暴露内部 session id 等 build 标识。 */
+function userFacingReason(message: unknown): string {
+  const raw = typeof message === "string" ? message : message instanceof Error ? message.message : String(message ?? "")
+  const sanitized = raw.replace(/\bses_[A-Za-z0-9_-]+/g, "<backend>").trim()
+  return sanitized.length > 0 ? sanitized.slice(0, 300) : "submit_failed"
+}
+
+export interface SubmitBuildTaskOptions {
+  toolContext?: any
+  overrides?: CompileOverrides
+}
+
+export type SubmitBuildTaskResult =
+  | { result: "accepted"; task_handle: string }
+  | { result: "rejected"; reason: string }
+
+const frontSessionIdOf = (toolContext: any): string => {
+  const id = toolContext?.sessionID
+  return typeof id === "string" && id.length > 0 ? id : "unknown-front-session"
+}
+
+/**
+ * D3 submit（`dispatch` = submit）：用户级载荷 → adapter 编译 → 既有单写者准入链路 → D3 submit 结果。
+ * - accepted ⇒ `{result:"accepted", task_handle}`；rejected ⇒ `{result:"rejected", reason}`（无 handle、不排队）
+ * - **post-submit 未知不得 rejected**：投递失败/结果未知时仍返回 accepted + handle（后续 status=`unknown`）
+ * - 幂等：`submitIdempotencyScopeKey(frontSessionId, idempotency_key)`；同 key 异指纹 ⇒ rejected 冲突
+ */
+export async function submitBuildTask(
+  ctx: any,
+  userInput: UserSubmitInput,
+  opts: SubmitBuildTaskOptions = {},
+): Promise<SubmitBuildTaskResult> {
+  const compiledRes = compileUserSubmit(userInput ?? {}, opts.overrides ?? {})
+  if (!compiledRes.ok) return { result: "rejected", reason: compiledRes.reason }
+  const c = compiledRes.compiled
+  const frontSessionId = frontSessionIdOf(opts.toolContext)
+
+  const scopeKey = c.idempotency_key ? submitIdempotencyScopeKey(frontSessionId, c.idempotency_key) : null
+  const fingerprint = JSON.stringify({
+    project_dir: c.project_dir,
+    task: c.task,
+    goal: c.goal,
+    acceptance: c.acceptance,
+    grants: c.grants ?? null,
+    remove: c.remove,
+  })
+  if (scopeKey) {
+    const prev = submitIdempotencyStore.get(scopeKey)
+    if (prev) {
+      if (prev.fingerprint === fingerprint) return prev.result
+      return { result: "rejected", reason: "idempotency_key_conflict" }
+    }
+  }
+
+  let stateRoot = c.project_dir
+  let workRoot = c.project_dir
+  try {
+    const roots = canonicalRoot(c.project_dir)
+    stateRoot = roots.stateRoot
+    workRoot = roots.workRoot
+  } catch {
+    /* 非 git 目录：canonicalRoot 已返回 dir 本身（失败则沿用 project_dir） */
+  }
+
+  const dispatchInput = {
+    project_dir: c.project_dir,
+    agent: c.agent,
+    task: c.task,
+    goal: c.goal,
+    scope: c.scope,
+    acceptance: c.acceptance,
+    constraints: c.constraints,
+    ...(c.grants !== undefined ? { grants: c.grants } : {}),
+    ...(c.base !== undefined ? { base: c.base } : {}),
+    ...(c.plan_ref !== undefined ? { plan_ref: c.plan_ref } : {}),
+    ...(c.resume_session !== undefined ? { resume_session: c.resume_session } : {}),
+    remove: c.remove,
+    role_class: c.role_class,
+    goal_key: { ...c.goal_key, repo: stateRoot },
+  }
+
+  let result: SubmitBuildTaskResult
+  try {
+    const r = await dispatchToolDefinition(ctx).execute(dispatchInput, opts.toolContext)
+    const payload = JSON.parse(String(r?.content ?? "{}"))
+    if (!payload || typeof payload.session_id !== "string") {
+      result = { result: "rejected", reason: "submit_failed" }
+    } else {
+      const g = buildTaskTracker.create(frontSessionId)
+      buildTaskTracker.bind(g.handle, { sessionId: payload.session_id, workRoot, stateRoot })
+      if (payload.state === "active" || payload.delivery_known === true) buildTaskTracker.markRunning(g.handle)
+      // post-submit 未知（delivery_known=false / state=dispatching）⇒ 仍 accepted + handle（不得 rejected）
+      result = { result: "accepted", task_handle: g.handle }
+    }
+  } catch (e: any) {
+    result = { result: "rejected", reason: userFacingReason(e?.message ?? e) }
+  }
+  if (scopeKey) submitIdempotencyStore.set(scopeKey, { fingerprint, result })
+  return result
+}
+
+export interface BuildTaskSummary {
+  task_handle: string
+  state: TaskState
+  observed_at: string
+  summary: string
+}
+
+/**
+ * D3 status 只读面（`sessions` 的 adapter 等价面）：
+ * - 无 `task_handle` ⇒ 本 front session 任务名册；带 `task_handle` ⇒ 单任务
+ * - 输出不含 build 内部标识；未知/伪造/截断 handle ⇒ `state:"unknown"`
+ */
+export function queryBuildTasks(
+  _ctx: any,
+  input: { task_handle?: string } = {},
+  opts: { toolContext?: any } = {},
+): { tasks: BuildTaskSummary[] } {
+  const frontSessionId = frontSessionIdOf(opts.toolContext)
+  const observedAt = new Date().toISOString()
+  const toSummary = (g: TaskGeneration): BuildTaskSummary => {
+    let state: TaskState = "unknown"
+    let summary = ""
+    const b = g.binding
+    if (b) {
+      try {
+        const entry = lookupPair(b.stateRoot ?? b.workRoot ?? "", b.sessionId, b.workRoot)
+        if (entry) {
+          const internal = isSlotState(entry.state) ? entry.state : "unknown"
+          state = mapInternalStateToD3({ internalState: internal, generationPhase: g.phase, terminal: g.terminal })
+          const intent = entry?.goal_key?.intent
+          summary = typeof intent === "string" ? intent : typeof entry?.goal === "string" ? entry.goal : ""
+        } else if (g.terminal) {
+          state = "terminal"
+        }
+      } catch {
+        state = g.terminal ? "terminal" : "unknown"
+      }
+    } else if (g.terminal) {
+      state = "terminal"
+    }
+    if (g.terminal) state = "terminal"
+    return { task_handle: g.handle, state, observed_at: observedAt, summary }
+  }
+
+  const handle = input?.task_handle
+  if (typeof handle === "string" && handle.length > 0) {
+    if (!isOpaqueTaskHandle(handle)) {
+      return { tasks: [{ task_handle: handle, state: "unknown", observed_at: observedAt, summary: "" }] }
+    }
+    const g = buildTaskTracker.lookup(handle)
+    if (!g || g.frontSessionId !== frontSessionId) {
+      return { tasks: [{ task_handle: handle, state: "unknown", observed_at: observedAt, summary: "" }] }
+    }
+    return { tasks: [toSummary(g)] }
+  }
+
+  return { tasks: buildTaskTracker.listByFrontSession(frontSessionId).map(toSummary) }
+}
+
+export interface ControlBuildTaskInput {
+  action: unknown
+  task_handle?: unknown
+  idempotency_key?: unknown
+  /** cancel 的 per-call force（显式；须先向用户说明风险）。 */
+  force?: unknown
+  /** cancel 时是否同时删除 session。 */
+  remove?: unknown
+}
+
+export interface ControlBuildTaskResult {
+  action: "suspend" | "cancel"
+  result: ControlResult
+  /** force 成功：槽位已释放但未确认停机 ⇒ 对应 D2 `verification=unknown`。 */
+  envelopeVerification?: "unknown"
+  /** force 风险文案。 */
+  riskText?: string
+  /** 证据不足但 force 出口可用（不暴露内部 reason 码）。 */
+  forcedAvailable?: boolean
+  message?: string
+}
+
+/**
+ * D3 控制动作（`suspend` / `cancel`）：以公开 `task_handle` 为入参，adapter 解析内部标识后复用
+ * 既有单写者停机/释放链路，并把结果映射到 D3 控制结果枚举（不暴露旧内部 reason 码）。
+ * - 未知/伪造/截断/跨会话 handle ⇒ `unknown` / `rejected`（不崩溃）
+ * - 终态后重复控制幂等 ⇒ `succeeded`
+ */
+export async function controlBuildTask(
+  ctx: any,
+  input: ControlBuildTaskInput,
+  opts: { toolContext?: any } = {},
+): Promise<ControlBuildTaskResult> {
+  const action = String(input?.action ?? "")
+  if (action !== "suspend" && action !== "cancel") {
+    return { action: action === "cancel" ? "cancel" : "suspend", result: "rejected", message: "control_action_invalid" }
+  }
+  const handle = typeof input.task_handle === "string" ? input.task_handle : ""
+  if (!isOpaqueTaskHandle(handle)) {
+    return { action, result: "rejected", message: "task_handle_invalid" }
+  }
+  const frontSessionId = frontSessionIdOf(opts.toolContext)
+
+  // 幂等键（control 作用域）；非法 key ⇒ rejected
+  let scopeKey: string | null = null
+  if (input.idempotency_key !== undefined && input.idempotency_key !== null) {
+    try {
+      scopeKey = controlIdempotencyScopeKey(frontSessionId, handle, action === "suspend" ? "suspend" : "cancel", input.idempotency_key as string)
+    } catch {
+      return { action, result: "rejected", message: "idempotency_key_invalid" }
+    }
+    const prev = scopeKey ? controlIdempotencyStore.get(scopeKey) : undefined
+    if (prev) return prev
+  }
+
+  const g = buildTaskTracker.lookup(handle)
+  if (!g || g.frontSessionId !== frontSessionId) {
+    return { action, result: "unknown", message: "task_handle_unknown" }
+  }
+  if (g.terminal) {
+    return { action, result: "succeeded", message: "task_already_terminal" }
+  }
+  const b = g.binding
+  if (!b) return { action, result: "unknown", message: "task_binding_missing" }
+
+  let out: ControlBuildTaskResult
+  try {
+    if (action === "suspend") {
+      const r = await suspendToolDefinition(ctx).execute(
+        { session_id: b.sessionId, ...(b.workRoot ? { project_dir: b.workRoot } : {}) },
+        opts.toolContext,
+      )
+      const p = JSON.parse(String(r?.content ?? "{}"))
+      out = mapSuspendPayload(handle, p)
+    } else {
+      const r = await cancelToolDefinition(ctx).execute(
+        {
+          session_id: b.sessionId,
+          ...(b.workRoot ? { project_dir: b.workRoot } : {}),
+          ...(input.force === true ? { force: true } : {}),
+          ...(input.remove === true ? { remove: true } : {}),
+        },
+        opts.toolContext,
+      )
+      const p = JSON.parse(String(r?.content ?? "{}"))
+      out = mapCancelPayload(handle, p)
+      if (out.result === "succeeded" && p?.state === "tombstone") buildTaskTracker.markTerminal(handle)
+    }
+  } catch (e: any) {
+    out = { action, result: "unknown", message: userFacingReason(e?.message ?? e) }
+  }
+
+  if (out.result === "succeeded" && action === "suspend") buildTaskTracker.markFinished(handle)
+  if (scopeKey) controlIdempotencyStore.set(scopeKey, out)
+  return out
+}
+
+function mapSuspendPayload(handle: string, p: any): ControlBuildTaskResult {
+  void handle
+  if (!p || typeof p !== "object") return { action: "suspend", result: "unknown" }
+  if (p.suspended === true) return { action: "suspend", result: "succeeded" }
+  if (p.idempotent === true) return { action: "suspend", result: "succeeded" }
+  if (p.state === "tombstone") return { action: "suspend", result: "succeeded" }
+  if (p.reason === "slot_already_released") return { action: "suspend", result: "succeeded" }
+  if (p.foreign_instance === true) return { action: "suspend", result: "unknown" }
+  if (p.reason === "slot_state_changed" || p.reason === "slot_reclaimed" || p.reason === "slot_entry_gone") {
+    return { action: "suspend", result: "rejected", message: "suspend_not_allowed" }
+  }
+  if (typeof p.stop_judge === "string") return { action: "suspend", result: "rejected", message: "stop_evidence_insufficient" }
+  if (p.suspended === false) return { action: "suspend", result: "rejected", message: "suspend_rejected" }
+  return { action: "suspend", result: "unknown" }
+}
+
+function mapCancelPayload(handle: string, p: any): ControlBuildTaskResult {
+  void handle
+  if (!p || typeof p !== "object") return { action: "cancel", result: "unknown" }
+  const authDenied =
+    p.reason === "slot_reclaimed" ||
+    p.reason === "slot_state_changed" ||
+    p.reason === "slot_entry_gone" ||
+    p.reason === "cross_owner_kind"
+  // 成功/终态 = state === "tombstone"（`interrupted` 只是 interrupt 返回值，不代表已停机）
+  if (p.state === "tombstone") {
+    if (p.forced === true) {
+      return {
+        action: "cancel",
+        result: "succeeded",
+        envelopeVerification: "unknown",
+        riskText: "槽位已释放但未确认停机（该后端可能仍在写这个工作树）",
+      }
+    }
+    return { action: "cancel", result: "succeeded" }
+  }
+  // 终态后重复控制 / 幂等 no-op（idle / suspended）
+  if (p.idempotent === true || p.reason === "slot_already_released") return { action: "cancel", result: "succeeded" }
+  if (authDenied) return { action: "cancel", result: "rejected", message: "cancel_not_allowed" }
+  if (p.forced_available === true) {
+    return { action: "cancel", result: "rejected", forcedAvailable: true, message: "stop_evidence_insufficient" }
+  }
+  if (p.foreign_instance === true) return { action: "cancel", result: "unknown" }
+  if (typeof p.stop_judge === "string" || typeof p.reason === "string") {
+    return { action: "cancel", result: "rejected", message: "cancel_rejected" }
+  }
+  return { action: "cancel", result: "unknown" }
+}
