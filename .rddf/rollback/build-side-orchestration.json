@@ -2,7 +2,7 @@
   "version": 1,
   "mechanism": "build-side-orchestration",
   "adr": "docs/adr/ADR-build-side-orchestration.md",
-  "notes": "build 侧编排承接（ADR-build-side-orchestration，Accepted 2026-12-24）：build adapter 纯核 + 唯一原子准入点门面 + 双协议 contract test 基线（Task 1–3）+ D12 前置1 用户级输入编译/adapter 编排 API + 前置2 task_handle 映射持久化（`<stateRoot>/.rddf/state/task-handles/`）。回滚 = 删 adapter/测试文件 + 撤 tests/config-guards.test.ts EXPECTED.lib 登记 + 撤 lib/delegate-async.ts admitBuildTask 门面与 D12 前置1/2 新增段（导入/hook/Symbol/adapter API）+ 撤 .gitignore task-handles 段 + 撤 tests/README 新行 + 结构化退役本条目 + 删本清单；决策记录（ADR / change / 审稿与评估报告 / 计划）保留。⚠ 回滚顺序（ADR D4/D10 / V12）：先停止新提交并排空/确认活跃写入者 → 按本清单回退；活跃写入者未排空时不得回滚。⚠ Task 5（front 切换批）落地后须追加其锚点并同批重跑 drill。【2026-12-25 Task 6 机制面最小切片已落地】四个异步工具切到 D3 形状（`dispatch`/`sessions`/`suspend`/`cancel`）⇒ 旧形状实现改名保留为 `*LegacyToolDefinition`（回滚路径 + adapter 内部调用）；新增 D3 工具面段（含 `submitAndWaitBuildTask` = submit+wait 的 D2 信封映射，**证据通道缺口见 readiness 登记**）；`lib/build-adapter.ts` 增 `terminal` 权威终态覆盖（回滚即删）；新增 `tests/front-d3-tool-surface.test.ts`（D3 面正/负向用例，**回滚即删**）；`tests/delegate-async.test.ts` 与 `tests/probes/probe-cancel-release.ts` 改为**别名导入**旧形状实现（用例正文不动）。retire 自己 + 删本清单文件。",
+  "notes": "build 侧编排承接（ADR-build-side-orchestration，Accepted 2026-12-24）：build adapter 纯核 + 唯一原子准入点门面 + 双协议 contract test 基线（Task 1–3）+ D12 前置1 用户级输入编译/adapter 编排 API + 前置2 task_handle 映射持久化（`<stateRoot>/.rddf/state/task-handles/`）。回滚 = 删 adapter/测试文件 + 撤 tests/config-guards.test.ts EXPECTED.lib 登记 + 撤 lib/delegate-async.ts admitBuildTask 门面与 D12 前置1/2 新增段（导入/hook/Symbol/adapter API）+ 撤 .gitignore task-handles 段 + 撤 tests/README 新行 + 结构化退役本条目 + 删本清单；决策记录（ADR / change / 审稿与评估报告 / 计划）保留。⚠ 回滚顺序（ADR D4/D10 / V12）：先停止新提交并排空/确认活跃写入者 → 按本清单回退；活跃写入者未排空时不得回滚。⚠ Task 5（front 切换批）落地后须追加其锚点并同批重跑 drill。【2026-12-25 Task 6 机制面最小切片已落地】四个异步工具的 **D3 形状实现**就位（`dispatchD3ToolDefinition`/`sessionsD3ToolDefinition`/`suspendD3ToolDefinition`/`cancelD3ToolDefinition`；**切面未生效 ⇒ 注册面逐字未改**，`plugins/delegate.ts` 仍注册旧形状实现 ⇒ front 行为零变化；D3 段含 `submitAndWaitBuildTask` = submit+wait 的 D2 信封映射，**证据通道缺口见 readiness 登记**）；`lib/build-adapter.ts` 增 `terminal` 权威终态覆盖（回滚即删）；新增 `tests/front-d3-tool-surface.test.ts`（D3 面正/负向用例，**回滚即删**）。⚠ `plugins/delegate.ts` / `tests/delegate-async.test.ts` / `tests/probes/probe-cancel-release.ts` **逐字未改**（⇒ 组清单 `delegate-slot-kernel.json` 与其它清单的锚点保持有效）。retire 自己 + 删本清单文件。",
   "retire": [
     "build-side-orchestration"
   ],
@@ -195,11 +195,5 @@
         "content": "{\n  \"current_role\": \"general\",\n  \"updated_at\": \"2026-12-24T00:00:00Z\"\n}\n"
       }
     ]
-  },
-  "last_drill": {
-    "sha": "4bb993f9fe2f5530b9b5250b65ee3a25c372a189",
-    "at": "2026-12-25",
-    "result": "pass",
-    "content_hash": "a35988ab96b505313e643a6523c46ef01d7d8c053412e7cdd9b0f4b3176e51cb"
   }
 }
