@@ -3625,12 +3625,8 @@ function submitShapeOrRejected(raw: unknown): { result: "accepted"; task_handle:
   return { result: "rejected", reason: "submit_failed" }
 }
 
-/** D3 状态项的形状校验（fail-closed：状态枚举非法 ⇒ `unknown`；非对象项 ⇒ 保守占位项）。 */
+/** D3 状态项的形状校验（fail-closed：状态枚举非法 ⇒ `unknown`）。 */
 function statusShapeOrUnknown(item: any): any {
-  if (!item || typeof item !== "object") {
-    // 非对象项（不可达：数据源只产对象）⇒ 保守占位（不产出无 `task_handle` 的空壳）
-    return { task_handle: "", state: "unknown", observed_at: new Date().toISOString(), summary: "" }
-  }
   const v = validateStatus(item)
   if (v.ok) return item
   return { ...item, state: "unknown" }
@@ -3721,7 +3717,10 @@ export function sessionsD3ToolDefinition(ctx: any): any {
     async execute(input: any, toolContext: any) {
       try {
         const r = await queryBuildTasks(ctx, { task_handle: input?.task_handle }, { toolContext })
-        const tasks = (r.tasks ?? []).map(statusShapeOrUnknown)
+        // ⚠ 非对象项（不可达：数据源只产对象）⇒ **丢弃**（不产出无 `task_handle` 的幽灵条目）
+        const tasks = (r.tasks ?? [])
+          .filter((t: any) => t && typeof t === "object")
+          .map(statusShapeOrUnknown)
         return { content: JSON.stringify({ tasks }, null, 2) }
       } catch (e: any) {
         const handle = typeof input?.task_handle === "string" ? input.task_handle : ""
