@@ -5978,3 +5978,52 @@ describe("front 用户级界面契约（ADR-front-user-interface-boundary 投影
     expect(CONTRACT).toContain("busy")
   })
 })
+
+/**
+ * Task 5（D12 Phase B 治理）目标态守卫。
+ * 时态约定：§1–§7 仍是旧 runtime 的现行操作规则；§八 是 D12 目标态，
+ * 门槛未满足前不得作为调用依据。本组守卫钉住「目标态不得提前生效 + 关键安全义务不丢失」。
+ */
+describe("D12 front 目标态治理（Task 5；门槛前非执行）", () => {
+  const FRONT_MD = readFileSync(path.join(import.meta.dir, "..", "prompts", "front.md"), "utf8")
+  const S8_START = FRONT_MD.indexOf("## 八、用户级界面边界")
+  const S8 = S8_START >= 0 ? FRONT_MD.slice(S8_START) : ""
+
+  test("Task 5：§1–§7 仍声明为当前现行规则；§八 明确门槛前不得作为调用依据", () => {
+    expect(S8_START).toBeGreaterThan(0)
+    expect(S8).toContain("§1–§7 是当前现行操作规则")
+    expect(S8).toContain("不得作为当前调用依据")
+    expect(S8).toContain("不得省略 `scope/goal_key/session_id`")
+    expect(S8).toContain("旧路径不移除/不绕过")
+  })
+
+  test("Task 5：D12 关键安全义务仍在 §八（force 风险 / succeeded!=停机 / fail-closed / unverified / 决策通道）", () => {
+    expect(S8).toContain("该后端可能仍在写这个工作树")
+    expect(S8).toContain("不表示已停机")
+    expect(S8).toContain("verification=unknown")
+    expect(S8).toContain("未知 `schema_version`")
+    expect(S8).toContain("缺必需字段")
+    expect(S8).toContain("as_of` 可缺省")
+    expect(S8).toContain("未知字段忽略")
+    expect(S8).toContain("不得断言没有产出")
+    expect(S8).toContain("needs_user_decision")
+    expect(S8).toContain("仅接受用户直接消息正文")
+    expect(S8).toContain("`question` 工具返回值不构成任务内决策答复")
+  })
+
+  test("Task 5：D12 提交/控制闭集与身份边界（post-submit unknown / no resume / task_handle）", () => {
+    expect(S8).toContain("post-submit 未知不得返回 `rejected`")
+    expect(S8).toContain("`resume` 不暴露为用户可见入口")
+    expect(S8).toContain("`task_handle`")
+    expect(S8).toContain("accepted/succeeded/rejected/unsupported/unknown")
+  })
+
+  test("Task 5：判别力（内存突变）—— 删除 force 风险句或把门槛「且」改「或」⇒ 检出", () => {
+    const required = ["该后端可能仍在写这个工作树", "且", "双协议 contract test 通过"]
+    const missing = (t: string) => required.filter((x) => !t.includes(x))
+    expect(missing(S8)).toEqual([])
+    expect(missing(S8.replace("该后端可能仍在写这个工作树", "")).length).toBeGreaterThan(0)
+    expect(missing(S8.replace("且", "或")).length).toBeGreaterThan(0)
+    expect(missing(S8.replace(/双协议 contract test 通过/g, "")).length).toBeGreaterThan(0)
+  })
+})
