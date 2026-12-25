@@ -3513,13 +3513,26 @@ export async function controlBuildTask(
   return out
 }
 
+/**
+ * 旧 `suspend` 载荷 → D3 控制结果。
+ *
+ * ⚠ **不得把「动作没做」映射成 `succeeded`**（critic BLOCKER）：
+ *   `succeeded` 在 D3 里意味着「成功停机并释放」⇒ 只在**确实暂停了**（`suspended === true`）
+ *   或**任务已是终态**（`state === "tombstone"` ⇒ 终态幂等）时才成立。
+ *   - `idempotent === true` = 旧面「后端已被外部删除 + 本就不占槽」的**幂等 no-op**（**未暂停**）
+ *     ⇒ `unknown`（不可判：后端已消失，暂停与否无从确认）。
+ *   - `reason === "slot_already_released"` = 授权释放被拒（「未做处置」）⇒ `rejected`（授权类）。
+ */
 function mapSuspendPayload(handle: string, p: any): ControlBuildTaskResult {
   void handle
   if (!p || typeof p !== "object") return { action: "suspend", result: "unknown" }
   if (p.suspended === true) return { action: "suspend", result: "succeeded" }
-  if (p.idempotent === true) return { action: "suspend", result: "succeeded" }
+  // 终态幂等：已是墓碑 ⇒ 重复控制返回同结果（与首次终止一致）
   if (p.state === "tombstone") return { action: "suspend", result: "succeeded" }
-  if (p.reason === "slot_already_released") return { action: "suspend", result: "succeeded" }
+  // 幂等 no-op（后端已被外部删除、本就不占槽）⇒ **未暂停** ⇒ 不可判
+  if (p.idempotent === true) return { action: "suspend", result: "unknown", message: "backend_vanished" }
+  // 授权释放被拒 ⇒ 未做处置 ⇒ 授权类拒绝
+  if (p.reason === "slot_already_released") return { action: "suspend", result: "rejected", message: "suspend_not_allowed" }
   if (p.foreign_instance === true) return { action: "suspend", result: "unknown" }
   if (p.reason === "slot_state_changed" || p.reason === "slot_reclaimed" || p.reason === "slot_entry_gone") {
     return { action: "suspend", result: "rejected", message: "suspend_not_allowed" }
@@ -3529,6 +3542,18 @@ function mapSuspendPayload(handle: string, p: any): ControlBuildTaskResult {
   return { action: "suspend", result: "unknown" }
 }
 
+/**
+ * 旧 `cancel` 载荷 → D3 控制结果。
+ *
+ * ⚠ **不得把「没终止」映射成 `succeeded`**（critic BLOCKER）：
+ *   `succeeded` 意味着「已终止并让出工作目录」⇒ 只有 `state === "tombstone"`（真终态）才成立。
+ *   旧面的 `idempotent === true`（状态已 idle / suspended ⇒ **未终止、未墓碑**）与
+ *   `reason === "slot_already_released"`（授权释放被拒 ⇒ **未做处置**）都**没有**终止任务
+ *   ⇒ 映射为 `rejected`（动作未执行），并**如实**说明「未终止」。
+ *   ⚠ 副作用（须 architect 裁定，见 readiness §4.1 G-4）：**被暂停的任务无法被真正终止**
+ *   （墓碑只由 `active`/`dispatching` 的授权释放产生）⇒ D12「suspended 可 cancel 终止」在
+ *   现行单写者语义下**不成立** ⇒ 只能如实报 `rejected`，不得假装成功。
+ */
 function mapCancelPayload(handle: string, p: any): ControlBuildTaskResult {
   void handle
   if (!p || typeof p !== "object") return { action: "cancel", result: "unknown" }
@@ -3549,8 +3574,11 @@ function mapCancelPayload(handle: string, p: any): ControlBuildTaskResult {
     }
     return { action: "cancel", result: "succeeded" }
   }
-  // 终态后重复控制 / 幂等 no-op（idle / suspended）
-  if (p.idempotent === true || p.reason === "slot_already_released") return { action: "cancel", result: "succeeded" }
+  // 幂等 no-op（idle / suspended ⇒ **未终止、未墓碑**）或授权释放被拒（**未做处置**）
+  // ⇒ 都不是「终止成功」⇒ `rejected`（动作未执行；终态 latch 不闭合 ⇒ 状态面仍如实呈现 suspended）
+  if (p.idempotent === true || p.reason === "slot_already_released") {
+    return { action: "cancel", result: "rejected", message: "cancel_not_terminated" }
+  }
   if (authDenied) return { action: "cancel", result: "rejected", message: "cancel_not_allowed" }
   if (p.forced_available === true) {
     return { action: "cancel", result: "rejected", forcedAvailable: true, message: "stop_evidence_insufficient" }
@@ -3590,8 +3618,12 @@ function submitShapeOrRejected(raw: unknown): { result: "accepted"; task_handle:
   return { result: "rejected", reason: "submit_failed" }
 }
 
-/** D3 状态项的形状校验（fail-closed：状态枚举非法 ⇒ `unknown`）。 */
+/** D3 状态项的形状校验（fail-closed：状态枚举非法 ⇒ `unknown`；非对象项 ⇒ 保守占位项）。 */
 function statusShapeOrUnknown(item: any): any {
+  if (!item || typeof item !== "object") {
+    // 非对象项（不可达：数据源只产对象）⇒ 保守占位（不产出无 `task_handle` 的空壳）
+    return { task_handle: "", state: "unknown", observed_at: new Date().toISOString(), summary: "" }
+  }
   const v = validateStatus(item)
   if (v.ok) return item
   return { ...item, state: "unknown" }

@@ -555,6 +555,8 @@ export interface LegacyOutcomeEnvelopeInput {
    * ⚠ 只在「终态事实已由权威来源确认、但 outcome 语义不足以推导」时使用
    *   （例：D3 状态面观测到 `terminal`，但无法区分「取消」与「自然结束」⇒ 交付证据不可判）。
    *   不得用它把**非终态**说成终态。
+   * ⚠ 反向（`terminal:false` 把已推导出的真终态**下调**为非终态）只允许作 **fail-closed** 用法
+   *   （证据不足 ⇒ 不呈现终态）；不得用它把**已确认的终态**说成非终态而掩盖事实。
    */
   terminal?: boolean
 }

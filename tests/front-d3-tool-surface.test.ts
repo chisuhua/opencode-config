@@ -351,6 +351,42 @@ describe("D3 工具面 · suspend / cancel（D3 控制动作）", () => {
     const cross = await runTool(cancelToolDefinition(ctx), { task_handle: submitted.task_handle }, { sessionID: "ses_other" })
     expect(["rejected", "unknown"]).toContain(cross.result)
   })
+
+  test("控制结果与 D3 状态面**必须一致**：暂停后再终止 ⇒ 不得报 succeeded（未被真正终止）", async () => {
+    // critic BLOCKER 的负向用例：旧面把「idle/suspended 上的 cancel 幂等 no-op」映射成 succeeded，
+    // 而墓碑只在 tombstone 时闭合 ⇒ 「终止成功」与状态面（仍 suspended）自相矛盾。
+    const dir = repo("ctl-suspend-then-cancel")
+    const { ctx } = createFakeCtx({ idPrefix: "ses_d3sc" })
+    const tc = { sessionID: "ses_front_c5" }
+    const submitted = await runTool(dispatchToolDefinition(ctx), payload(dir), tc)
+    expect(submitted.result).toBe("accepted")
+
+    const s = await runTool(suspendToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
+    expect(s.result).toBe("succeeded")
+    const afterSuspend = await runTool(sessionsToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
+    expect(afterSuspend.tasks[0].state).toBe("suspended")
+
+    // 暂停态上的终止：动作**未执行**（未墓碑）⇒ 不得报 succeeded
+    const c = await runTool(cancelToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
+    expect(c.result).not.toBe("succeeded")
+    expect(["rejected", "unknown"]).toContain(c.result)
+    // 状态面与控制结果**一致**：未终止 ⇒ 仍 suspended（不是 terminal）
+    const afterCancel = await runTool(sessionsToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
+    expect(afterCancel.tasks[0].state).toBe("suspended")
+  }, { timeout: 30_000 })
+
+  test("真正终止（active 态）⇒ succeeded 且状态面转 terminal（两者一致）", async () => {
+    const dir = repo("ctl-cancel-terminal")
+    const { ctx } = createFakeCtx({ idPrefix: "ses_d3ct" })
+    const tc = { sessionID: "ses_front_c6" }
+    const submitted = await runTool(dispatchToolDefinition(ctx), payload(dir), tc)
+    expect(submitted.result).toBe("accepted")
+
+    const c = await runTool(cancelToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
+    expect(c.result).toBe("succeeded")
+    const after = await runTool(sessionsToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
+    expect(after.tasks[0].state).toBe("terminal")
+  }, { timeout: 30_000 })
 })
 
 describe("D3 工具面 · delegate = submit+wait 的 D2 信封映射（机制面能力）", () => {
