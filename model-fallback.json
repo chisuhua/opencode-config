@@ -133,6 +133,18 @@
     {
       "providerID": "opencode",
       "id": "hy4-flash-free"
+    },
+    {
+      "providerID": "commandcode",
+      "id": "recursive/flint-v1.1:free"
+    },
+    {
+      "providerID": "commandcode",
+      "id": "reflection/beam-contributor:free"
+    },
+    {
+      "providerID": "commandcode",
+      "id": "stealth/crux-alpha:free"
     }
   ],
   "handoff": {
