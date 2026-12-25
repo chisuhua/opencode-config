@@ -1203,15 +1203,17 @@ export function appendVanishedRow(
   })
 }
 
-// ───────────────────────── 工具：dispatch（旧形状 · 过渡期保留） ─────────────────────────
+// ───────────────────────────── 工具：dispatch（旧形状 · 当前注册面） ─────────────────────────
 //
-// ⚠ **这四个 `*LegacyToolDefinition` 是 D12 切换批保留的「旧 front 协议呈现」路径**：
-//   - **不再注册为 front 工具**（注册面见文件末尾的 D3 工具面段）；
-//   - 仍被 **adapter 内部调用**（`submitBuildTask` / `controlBuildTask` 走既有单写者链路）；
-//   - 仍被**回滚面**引用（`.rddf/rollback/build-side-orchestration.json` 的反向锚点）。
-//   行为**逐字不变** ⇒ 旧路径回归测试仍钉在它们身上（见 `tests/delegate-async.test.ts`）。
+// ⚠ **旧形状实现 = 当前注册面**（D12 切换批的「切面」**尚未生效**）：`prompts/front.md` §八 明文
+//   「切换门槛未满足 ⇒ front 行为仍按既有 Accepted ADR（旧路径不移除/不绕过）」，且现行 §1–§7
+//   仍要求按**旧必填字段**调用（`scope` / `goal_key` / `session_id`）⇒ **先切 runtime 会让
+//   front 的现行调用被 schema 拒绝**（D3 面 `additionalProperties:false` + 控制面只认 `task_handle`）。
+//   ⇒ 本文件末尾的 D3 形状实现（`dispatchD3ToolDefinition` 等）**已就绪并被测试钉住**，但**未注册**；
+//   **切换 = 把注册面指过去**（与治理批同批落；配方见 `.rddf/reviews/front-switch-readiness.md` §5）。
+//   这四个实现**行为逐字不变**（回滚路径 + adapter 内部调用目标：单写者准入 / 槽位 / 停机证据 / ledger 语义）。
 
-export function dispatchLegacyToolDefinition(ctx: any): any {
+export function dispatchToolDefinition(ctx: any): any {
   // ⚠ **description 的必填/选填清单必须派生**（从下方 schema 现算）——
   //   手抄清单会漂（参数增减时忘记同步），且它正是 `guard-authoring.md` §1 记的第一次复发形态。
   //   守卫：`config-guards` 的「async 工具 description 形态约束」+ 逐字比对。
@@ -1677,7 +1679,7 @@ export function dispatchLegacyToolDefinition(ctx: any): any {
 
 // ───────────────────────────── 工具：sessions（只读） ─────────────────────────────
 
-export function sessionsLegacyToolDefinition(ctx: any): any {
+export function sessionsToolDefinition(ctx: any): any {
   return {
     name: TOOL_SESSIONS,
     description:
@@ -1796,7 +1798,7 @@ export function sessionsLegacyToolDefinition(ctx: any): any {
 
 // ───────────────────────────── 工具：suspend（暂停，可续） ─────────────────────────────
 
-export function suspendLegacyToolDefinition(ctx: any): any {
+export function suspendToolDefinition(ctx: any): any {
   return {
     name: TOOL_SUSPEND,
     description:
@@ -2167,7 +2169,7 @@ export function suspendLegacyToolDefinition(ctx: any): any {
 
 // ───────────────────────────── 工具：cancel（终止，墓碑） ─────────────────────────────
 
-export function cancelLegacyToolDefinition(ctx: any): any {
+export function cancelToolDefinition(ctx: any): any {
   return {
     name: TOOL_CANCEL,
     description:
@@ -3173,7 +3175,7 @@ export async function submitBuildTask(
   let result: SubmitBuildTaskResult
   let degraded = false
   try {
-    const r = await dispatchLegacyToolDefinition(ctx).execute(dispatchInput, apiToolContext)
+    const r = await dispatchToolDefinition(ctx).execute(dispatchInput, apiToolContext)
     let payload: any = null
     try {
       payload = JSON.parse(String(r?.content ?? "{}"))
@@ -3456,7 +3458,7 @@ export async function controlBuildTask(
   let out: ControlBuildTaskResult
   try {
     if (action === "suspend") {
-      const r = await suspendLegacyToolDefinition(ctx).execute(
+      const r = await suspendToolDefinition(ctx).execute(
         { session_id: b.sessionId, ...(b.workRoot ? { project_dir: b.workRoot } : {}) },
         opts.toolContext,
       )
@@ -3479,7 +3481,7 @@ export async function controlBuildTask(
         }
       }
     } else {
-      const r = await cancelLegacyToolDefinition(ctx).execute(
+      const r = await cancelToolDefinition(ctx).execute(
         {
           session_id: b.sessionId,
           ...(b.workRoot ? { project_dir: b.workRoot } : {}),
@@ -3590,17 +3592,22 @@ function mapCancelPayload(handle: string, p: any): ControlBuildTaskResult {
   return { action: "cancel", result: "unknown" }
 }
 
-// ───────────────────── D12 front 工具面（D3 形状 · 切换批） ─────────────────────
+// ───────────────────── D12 front 工具面（D3 形状 · 待切面） ─────────────────────
 
 /**
- * D12 front 工具面：`dispatch` / `sessions` / `suspend` / `cancel` 切到 **D3 协议形状**。
+ * D12 front 工具面：`dispatch` / `sessions` / `suspend` / `cancel` 的 **D3 协议形状**实现。
+ *
+ * ⚠ **当前未注册**（切面 = 把 `plugins/delegate.ts` 的注册面指过来；与治理批同批落 —— 理由见上方
+ *   旧形状实现段的注释与 `.rddf/reviews/front-switch-readiness.md` §5）。本段被
+ *   `tests/front-d3-tool-surface.test.ts` 逐项钉住（正/负向）。
  *
  * 真源：`docs/adr/ADR-build-side-orchestration.md` D12（前置1 用户级输入编译 + 工具面口径）；
  *       命名权威：`docs/front-user-interface-contract.md`（D3 submit/status/control 枚举）。
  *
  * 与旧形状的分工（**两段并存，不删旧路径**）：
- * - **front 可见面** = 本段四个工具（用户级载荷 ↔ D3 结果）；注册面见 `plugins/delegate.ts`。
- * - **内部机制面** = 上方 `*LegacyToolDefinition`（单写者准入 / 槽位 / 停机证据 / ledger 语义**不变**）。
+ * - **旧形状实现**（上方 `dispatchToolDefinition` 等）= 当前注册面（行为逐字不变）。
+ * - **本段（D3 形状）** = 目标态实现（用户级载荷 ↔ `task_handle`）；内部机制面复用旧实现的
+ *   单写者准入 / 槽位 / 停机证据 / ledger 语义（**不变**）。
  *
  * 不变式（实现必须守）：
  * 1. **公开身份只有 `task_handle`**（opaque）⇒ 输出不得出现 `session_id` / `run_id` / `role_class` /
@@ -3636,7 +3643,7 @@ function controlShapeOrUnknown(raw: any, action: "suspend" | "cancel"): any {
   return { action, result: "unknown" }
 }
 
-export function dispatchToolDefinition(ctx: any): any {
+export function dispatchD3ToolDefinition(ctx: any): any {
   const input: any = {
     type: "object",
     properties: {
@@ -3690,7 +3697,7 @@ export function dispatchToolDefinition(ctx: any): any {
   }
 }
 
-export function sessionsToolDefinition(ctx: any): any {
+export function sessionsD3ToolDefinition(ctx: any): any {
   const input: any = {
     type: "object",
     properties: {
@@ -3730,7 +3737,7 @@ export function sessionsToolDefinition(ctx: any): any {
   }
 }
 
-export function suspendToolDefinition(ctx: any): any {
+export function suspendD3ToolDefinition(ctx: any): any {
   const input: any = {
     type: "object",
     properties: {
@@ -3768,7 +3775,7 @@ export function suspendToolDefinition(ctx: any): any {
   }
 }
 
-export function cancelToolDefinition(ctx: any): any {
+export function cancelD3ToolDefinition(ctx: any): any {
   const input: any = {
     type: "object",
     properties: {

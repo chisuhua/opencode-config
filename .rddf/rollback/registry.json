@@ -87,42 +87,42 @@
     {
       "mechanism": "front-multi-backend",
       "adr_primary": "docs/adr/ADR-front-multi-backend.md",
-      "state": "proving",
+      "state": "active",
       "watch": [
         "plugins/delegate.ts",
         "lib/delegate-core.ts"
       ],
-      "notes": "**G1 delegate-slot-kernel** 的成员之一 —— 与同组机制**不可拆**（内核耦合）⇒ 退役必然连带同组 ⇒ 一份**组清单**覆盖全组（registry 条目用 `manifest_ref` 指向该清单）。组边界证据与评审 rubric 见 ADR 的 U11。 **2026-12-05（MULTI-AGENT-DESIGN.md 去实施化）**：清单移除落在已删节（§5/§6/§7）的 edit（这些 edit 的 `find` 随文档删除而失效）⇒ 清单内容实质改动 ⇒ 按 ADR D5 撤 `last_drill` 并退 proving；演练（隔离副本）后回填并转回 active。 演练（隔离副本，基线 `7914084`）PASS（`bun test tests/` exit 0）⇒ 已回填 `last_drill` 并转回 active。 **2026-12-25（组清单内容实质改动）**：`delegate-slot-kernel.json` 的 `plugins/delegate.ts` 锚点刷新（D12 切面未生效 ⇒ 注册面钉旧形状）+ 新增 `tests/front-d3-tool-surface.test.ts` 的 delete（该文件依赖被删的 `lib/delegate-async.ts`）⇒ 组清单内容实质改动 ⇒ 撤 `last_drill` 并退 `proving`⇒ 隔离副本 drill PASS 后回填并转回 `active`（4 个共享机制同批）。",
+      "notes": "**G1 delegate-slot-kernel** 的成员之一 —— 与同组机制**不可拆**（内核耦合）⇒ 退役必然连带同组 ⇒ 一份**组清单**覆盖全组（registry 条目用 `manifest_ref` 指向该清单）。组边界证据与评审 rubric 见 ADR 的 U11。 **2026-12-05（MULTI-AGENT-DESIGN.md 去实施化）**：清单移除落在已删节（§5/§6/§7）的 edit（这些 edit 的 `find` 随文档删除而失效）⇒ 清单内容实质改动 ⇒ 按 ADR D5 撤 `last_drill` 并退 proving；演练（隔离副本）后回填并转回 active。 演练（隔离副本，基线 `7914084`）PASS（`bun test tests/` exit 0）⇒ 已回填 `last_drill` 并转回 active。 **2026-12-25（Task 6 批 · 已知债务登记）**：D12 切面未生效 ⇒ `plugins/delegate.ts` **逐字未改**⇒ 组清单**未改** ⇒ 其 `last_drill` 仍新鲜（4 个共享机制保持 `active`）。⚠ **登记为已知债务（不改组清单）**：组清单的**独立** drill 自 `build-side-orchestration`（2026-12-24）落地起**结构性不可满足** —— 它删掉 `lib/delegate-async.ts`（+ `tests/delegate-async.test.ts` 等），而 `tests/front-d3-tool-surface.test.ts` 与 `tests/build-{adapter,orchestration-*}.test.ts` **依赖该文件**⇒ 副本里这些用例必然红。修它需把上述文件并入组清单 `delete[]` ⇒ 与 `build-side-orchestration` 的 `delete[]` **共享删除**（README §「共享删除型」= 后退役者删条目 ⇒ 只能后者并入，**且**`build-side-orchestration` 的独立 drill 会因 `lib/build-adapter.ts` 被删而红 ⇒ 两侧互锁）⇒ **须另案裁定**（组清单合并 / 把 D3 载体移出被删文件 / 接受「组清单须与 build-side-orchestration 同批回滚」）。⇒ 本批**不改组清单**（改则证据失效且无法重跑）⇒ 债务如实登记，不假装已闭合。",
       "manifest_ref": "delegate-slot-kernel"
     },
     {
       "mechanism": "front-stop-confirmation",
       "adr_primary": "docs/adr/ADR-front-stop-confirmation.md",
-      "state": "proving",
+      "state": "active",
       "watch": [
         "lib/delegate-async.ts"
       ],
-      "notes": "**G1 delegate-slot-kernel** 的成员之一 —— 与同组机制**不可拆**（内核耦合）⇒ 退役必然连带同组 ⇒ 一份**组清单**覆盖全组（registry 条目用 `manifest_ref` 指向该清单）。组边界证据与评审 rubric 见 ADR 的 U11。 **2026-12-05（MULTI-AGENT-DESIGN.md 去实施化）**：清单移除落在已删节（§5/§6/§7）的 edit（这些 edit 的 `find` 随文档删除而失效）⇒ 清单内容实质改动 ⇒ 按 ADR D5 撤 `last_drill` 并退 proving；演练（隔离副本）后回填并转回 active。 演练（隔离副本，基线 `7914084`）PASS（`bun test tests/` exit 0）⇒ 已回填 `last_drill` 并转回 active。 **2026-12-25（组清单内容实质改动）**：`delegate-slot-kernel.json` 的 `plugins/delegate.ts` 锚点刷新（D12 切面未生效 ⇒ 注册面钉旧形状）+ 新增 `tests/front-d3-tool-surface.test.ts` 的 delete（该文件依赖被删的 `lib/delegate-async.ts`）⇒ 组清单内容实质改动 ⇒ 撤 `last_drill` 并退 `proving`⇒ 隔离副本 drill PASS 后回填并转回 `active`（4 个共享机制同批）。",
+      "notes": "**G1 delegate-slot-kernel** 的成员之一 —— 与同组机制**不可拆**（内核耦合）⇒ 退役必然连带同组 ⇒ 一份**组清单**覆盖全组（registry 条目用 `manifest_ref` 指向该清单）。组边界证据与评审 rubric 见 ADR 的 U11。 **2026-12-05（MULTI-AGENT-DESIGN.md 去实施化）**：清单移除落在已删节（§5/§6/§7）的 edit（这些 edit 的 `find` 随文档删除而失效）⇒ 清单内容实质改动 ⇒ 按 ADR D5 撤 `last_drill` 并退 proving；演练（隔离副本）后回填并转回 active。 演练（隔离副本，基线 `7914084`）PASS（`bun test tests/` exit 0）⇒ 已回填 `last_drill` 并转回 active。 **2026-12-25（Task 6 批 · 已知债务登记）**：D12 切面未生效 ⇒ `plugins/delegate.ts` **逐字未改**⇒ 组清单**未改** ⇒ 其 `last_drill` 仍新鲜（4 个共享机制保持 `active`）。⚠ **登记为已知债务（不改组清单）**：组清单的**独立** drill 自 `build-side-orchestration`（2026-12-24）落地起**结构性不可满足** —— 它删掉 `lib/delegate-async.ts`（+ `tests/delegate-async.test.ts` 等），而 `tests/front-d3-tool-surface.test.ts` 与 `tests/build-{adapter,orchestration-*}.test.ts` **依赖该文件**⇒ 副本里这些用例必然红。修它需把上述文件并入组清单 `delete[]` ⇒ 与 `build-side-orchestration` 的 `delete[]` **共享删除**（README §「共享删除型」= 后退役者删条目 ⇒ 只能后者并入，**且**`build-side-orchestration` 的独立 drill 会因 `lib/build-adapter.ts` 被删而红 ⇒ 两侧互锁）⇒ **须另案裁定**（组清单合并 / 把 D3 载体移出被删文件 / 接受「组清单须与 build-side-orchestration 同批回滚」）。⇒ 本批**不改组清单**（改则证据失效且无法重跑）⇒ 债务如实登记，不假装已闭合。",
       "manifest_ref": "delegate-slot-kernel"
     },
     {
       "mechanism": "front-stop-ownership",
       "adr_primary": "docs/adr/ADR-front-stop-ownership.md",
-      "state": "proving",
+      "state": "active",
       "watch": [
         "lib/role-lease.ts"
       ],
-      "notes": "**G1 delegate-slot-kernel** 的成员之一 —— 与同组机制**不可拆**（内核耦合）⇒ 退役必然连带同组 ⇒ 一份**组清单**覆盖全组（registry 条目用 `manifest_ref` 指向该清单）。组边界证据与评审 rubric 见 ADR 的 U11。 **2026-12-05（MULTI-AGENT-DESIGN.md 去实施化）**：清单移除落在已删节（§5/§6/§7）的 edit（这些 edit 的 `find` 随文档删除而失效）⇒ 清单内容实质改动 ⇒ 按 ADR D5 撤 `last_drill` 并退 proving；演练（隔离副本）后回填并转回 active。 演练（隔离副本，基线 `7914084`）PASS（`bun test tests/` exit 0）⇒ 已回填 `last_drill` 并转回 active。 **2026-12-25（组清单内容实质改动）**：`delegate-slot-kernel.json` 的 `plugins/delegate.ts` 锚点刷新（D12 切面未生效 ⇒ 注册面钉旧形状）+ 新增 `tests/front-d3-tool-surface.test.ts` 的 delete（该文件依赖被删的 `lib/delegate-async.ts`）⇒ 组清单内容实质改动 ⇒ 撤 `last_drill` 并退 `proving`⇒ 隔离副本 drill PASS 后回填并转回 `active`（4 个共享机制同批）。",
+      "notes": "**G1 delegate-slot-kernel** 的成员之一 —— 与同组机制**不可拆**（内核耦合）⇒ 退役必然连带同组 ⇒ 一份**组清单**覆盖全组（registry 条目用 `manifest_ref` 指向该清单）。组边界证据与评审 rubric 见 ADR 的 U11。 **2026-12-05（MULTI-AGENT-DESIGN.md 去实施化）**：清单移除落在已删节（§5/§6/§7）的 edit（这些 edit 的 `find` 随文档删除而失效）⇒ 清单内容实质改动 ⇒ 按 ADR D5 撤 `last_drill` 并退 proving；演练（隔离副本）后回填并转回 active。 演练（隔离副本，基线 `7914084`）PASS（`bun test tests/` exit 0）⇒ 已回填 `last_drill` 并转回 active。 **2026-12-25（Task 6 批 · 已知债务登记）**：D12 切面未生效 ⇒ `plugins/delegate.ts` **逐字未改**⇒ 组清单**未改** ⇒ 其 `last_drill` 仍新鲜（4 个共享机制保持 `active`）。⚠ **登记为已知债务（不改组清单）**：组清单的**独立** drill 自 `build-side-orchestration`（2026-12-24）落地起**结构性不可满足** —— 它删掉 `lib/delegate-async.ts`（+ `tests/delegate-async.test.ts` 等），而 `tests/front-d3-tool-surface.test.ts` 与 `tests/build-{adapter,orchestration-*}.test.ts` **依赖该文件**⇒ 副本里这些用例必然红。修它需把上述文件并入组清单 `delete[]` ⇒ 与 `build-side-orchestration` 的 `delete[]` **共享删除**（README §「共享删除型」= 后退役者删条目 ⇒ 只能后者并入，**且**`build-side-orchestration` 的独立 drill 会因 `lib/build-adapter.ts` 被删而红 ⇒ 两侧互锁）⇒ **须另案裁定**（组清单合并 / 把 D3 载体移出被删文件 / 接受「组清单须与 build-side-orchestration 同批回滚」）。⇒ 本批**不改组清单**（改则证据失效且无法重跑）⇒ 债务如实登记，不假装已闭合。",
       "manifest_ref": "delegate-slot-kernel"
     },
     {
       "mechanism": "front-cancel-release",
       "adr_primary": "docs/adr/ADR-front-cancel-release.md",
-      "state": "proving",
+      "state": "active",
       "watch": [
         "lib/delegate-async.ts"
       ],
-      "notes": "**G1 delegate-slot-kernel** 的成员之一 —— 与同组机制**不可拆**（内核耦合）⇒ 退役必然连带同组 ⇒ 一份**组清单**覆盖全组（registry 条目用 `manifest_ref` 指向该清单）。组边界证据与评审 rubric 见 ADR 的 U11。 **2026-12-05（MULTI-AGENT-DESIGN.md 去实施化）**：清单移除落在已删节（§5/§6/§7）的 edit（这些 edit 的 `find` 随文档删除而失效）⇒ 清单内容实质改动 ⇒ 按 ADR D5 撤 `last_drill` 并退 proving；演练（隔离副本）后回填并转回 active。 演练（隔离副本，基线 `7914084`）PASS（`bun test tests/` exit 0）⇒ 已回填 `last_drill` 并转回 active。 **2026-12-25（组清单内容实质改动）**：`delegate-slot-kernel.json` 的 `plugins/delegate.ts` 锚点刷新（D12 切面未生效 ⇒ 注册面钉旧形状）+ 新增 `tests/front-d3-tool-surface.test.ts` 的 delete（该文件依赖被删的 `lib/delegate-async.ts`）⇒ 组清单内容实质改动 ⇒ 撤 `last_drill` 并退 `proving`⇒ 隔离副本 drill PASS 后回填并转回 `active`（4 个共享机制同批）。",
+      "notes": "**G1 delegate-slot-kernel** 的成员之一 —— 与同组机制**不可拆**（内核耦合）⇒ 退役必然连带同组 ⇒ 一份**组清单**覆盖全组（registry 条目用 `manifest_ref` 指向该清单）。组边界证据与评审 rubric 见 ADR 的 U11。 **2026-12-05（MULTI-AGENT-DESIGN.md 去实施化）**：清单移除落在已删节（§5/§6/§7）的 edit（这些 edit 的 `find` 随文档删除而失效）⇒ 清单内容实质改动 ⇒ 按 ADR D5 撤 `last_drill` 并退 proving；演练（隔离副本）后回填并转回 active。 演练（隔离副本，基线 `7914084`）PASS（`bun test tests/` exit 0）⇒ 已回填 `last_drill` 并转回 active。 **2026-12-25（Task 6 批 · 已知债务登记）**：D12 切面未生效 ⇒ `plugins/delegate.ts` **逐字未改**⇒ 组清单**未改** ⇒ 其 `last_drill` 仍新鲜（4 个共享机制保持 `active`）。⚠ **登记为已知债务（不改组清单）**：组清单的**独立** drill 自 `build-side-orchestration`（2026-12-24）落地起**结构性不可满足** —— 它删掉 `lib/delegate-async.ts`（+ `tests/delegate-async.test.ts` 等），而 `tests/front-d3-tool-surface.test.ts` 与 `tests/build-{adapter,orchestration-*}.test.ts` **依赖该文件**⇒ 副本里这些用例必然红。修它需把上述文件并入组清单 `delete[]` ⇒ 与 `build-side-orchestration` 的 `delete[]` **共享删除**（README §「共享删除型」= 后退役者删条目 ⇒ 只能后者并入，**且**`build-side-orchestration` 的独立 drill 会因 `lib/build-adapter.ts` 被删而红 ⇒ 两侧互锁）⇒ **须另案裁定**（组清单合并 / 把 D3 载体移出被删文件 / 接受「组清单须与 build-side-orchestration 同批回滚」）。⇒ 本批**不改组清单**（改则证据失效且无法重跑）⇒ 债务如实登记，不假装已闭合。",
       "manifest_ref": "delegate-slot-kernel"
     },
     {

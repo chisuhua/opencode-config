@@ -22,12 +22,14 @@ import path from "node:path"
 process.env.RDDF_CONSUME_TIMEOUT_MS = "200"
 process.env.RDDF_STOP_TIMEOUT_MS = "300"
 
+// ⚠ 导入的是 **D3 形状**的工具定义（`dispatchD3ToolDefinition` 等）—— 它们**当前未注册**
+//   （切面未生效；见 `.rddf/reviews/front-switch-readiness.md` §5）⇒ 本文件直接调用它们来钉住契约面。
 import {
-  cancelToolDefinition,
-  dispatchToolDefinition,
-  sessionsToolDefinition,
+  cancelD3ToolDefinition,
+  dispatchD3ToolDefinition,
+  sessionsD3ToolDefinition,
   submitAndWaitBuildTask,
-  suspendToolDefinition,
+  suspendD3ToolDefinition,
 } from "../lib/delegate-async.ts"
 import { CONTROL_ACTIONS, isOpaqueTaskHandle, validateControlResult, validateEnvelope, validateStatus } from "../lib/front-contract.ts"
 
@@ -156,7 +158,7 @@ afterAll(() => rmSync(TMP, { recursive: true, force: true }))
 describe("D3 工具面 · 入参 = 用户级载荷（内部字段不进 schema、注入不被采信）", () => {
   test("四个工具的 schema 不声明 build 内部字段", () => {
     const internal = ["agent", "scope", "role_class", "base", "goal_key", "plan_ref", "resume_session", "constraints", "kind"]
-    for (const tool of [dispatchToolDefinition({} as any), sessionsToolDefinition({} as any), suspendToolDefinition({} as any), cancelToolDefinition({} as any)]) {
+    for (const tool of [dispatchD3ToolDefinition({} as any), sessionsD3ToolDefinition({} as any), suspendD3ToolDefinition({} as any), cancelD3ToolDefinition({} as any)]) {
       const props = Object.keys(tool.input?.properties ?? {})
       for (const bad of internal) expect(props, `${tool.name} 的 schema 出现了内部字段 ${bad}`).not.toContain(bad)
       expect(tool.input?.additionalProperties).toBe(false)
@@ -164,16 +166,16 @@ describe("D3 工具面 · 入参 = 用户级载荷（内部字段不进 schema�
   })
 
   test("dispatch 的入参 = 用户级载荷 + 用户授权/确认面", () => {
-    const props = dispatchToolDefinition({} as any).input?.properties ?? {}
+    const props = dispatchD3ToolDefinition({} as any).input?.properties ?? {}
     expect(Object.keys(props).sort()).toEqual(["acceptance", "goal", "grants", "idempotency_key", "project_dir", "remove", "task"])
-    expect(dispatchToolDefinition({} as any).input?.required?.sort()).toEqual(["acceptance", "goal", "project_dir", "task"])
+    expect(dispatchD3ToolDefinition({} as any).input?.required?.sort()).toEqual(["acceptance", "goal", "project_dir", "task"])
   })
 
   test("注入内部字段不被采信（role_class/scope/goal_key 一律按编译默认值）", async () => {
     const dir = repo("inject", true)
     const { ctx } = createFakeCtx({ idPrefix: "ses_inject" })
     const r = await runTool(
-      dispatchToolDefinition(ctx),
+      dispatchD3ToolDefinition(ctx),
       payload(dir, { role_class: "architect", scope: ["docs/adr"], goal_key: { intent: "injected" }, agent: "plan", base: "HEAD~1" }),
       { sessionID: "ses_front_inject" },
     )
@@ -190,6 +192,8 @@ describe("D3 工具面 · 入参 = 用户级载荷（内部字段不进 schema�
   test("注册面仍是 5 个工具（不新增 task/status 工具；resume 不进控制动作闭集）", () => {
     const source = readFileSync(path.join(import.meta.dir, "..", "plugins", "delegate.ts"), "utf8")
     const registered = [...source.matchAll(/editor\.add\((\w+)\(/g)].map((m) => m[1])
+    // ⚠ 注册面**仍是旧形状**（切面未生效）⇒ 注册的工厂名是 `*ToolDefinition`（旧实现），
+    //   而 **D3 形状**的工厂是 `*D3ToolDefinition`（当前未注册）⇒ 两者**不得**同名。
     expect(registered.sort()).toEqual([
       "cancelToolDefinition",
       "delegateToolDefinition",
@@ -197,6 +201,7 @@ describe("D3 工具面 · 入参 = 用户级载荷（内部字段不进 schema�
       "sessionsToolDefinition",
       "suspendToolDefinition",
     ])
+    expect(registered.some((n) => n.includes("D3"))).toBe(false)
     expect(CONTROL_ACTIONS).not.toContain("resume")
   })
 })
@@ -205,7 +210,7 @@ describe("D3 工具面 · dispatch（D3 submit）", () => {
   test("受理 ⇒ {result:'accepted', task_handle}（合法 opaque token）", async () => {
     const dir = repo("submit-accepted")
     const { ctx } = createFakeCtx({ idPrefix: "ses_d3s" })
-    const r = await runTool(dispatchToolDefinition(ctx), payload(dir), { sessionID: "ses_front_s1" })
+    const r = await runTool(dispatchD3ToolDefinition(ctx), payload(dir), { sessionID: "ses_front_s1" })
     expect(r.result).toBe("accepted")
     expect(isOpaqueTaskHandle(r.task_handle)).toBe(true)
     expect(Object.keys(r).sort()).toEqual(["result", "task_handle"])
@@ -215,7 +220,7 @@ describe("D3 工具面 · dispatch（D3 submit）", () => {
   test("被拒 ⇒ {result:'rejected', reason}（无 handle、不排队）", async () => {
     const dir = repo("submit-rejected")
     const { ctx } = createFakeCtx({ idPrefix: "ses_d3r" })
-    const r = await runTool(dispatchToolDefinition(ctx), { project_dir: dir, task: "t", goal: "g" }, { sessionID: "ses_front_s2" })
+    const r = await runTool(dispatchD3ToolDefinition(ctx), { project_dir: dir, task: "t", goal: "g" }, { sessionID: "ses_front_s2" })
     expect(r.result).toBe("rejected")
     expect(typeof r.reason).toBe("string")
     expect("task_handle" in r).toBe(false)
@@ -224,7 +229,7 @@ describe("D3 工具面 · dispatch（D3 submit）", () => {
   test("post-submit 未知（投递失败）⇒ 仍 accepted + handle（不得 rejected）", async () => {
     const dir = repo("submit-unknown")
     const { ctx } = createFakeCtx({ idPrefix: "ses_d3u", promptThrow: true })
-    const r = await runTool(dispatchToolDefinition(ctx), payload(dir), { sessionID: "ses_front_s3" })
+    const r = await runTool(dispatchD3ToolDefinition(ctx), payload(dir), { sessionID: "ses_front_s3" })
     expect(r.result).toBe("accepted")
     expect(isOpaqueTaskHandle(r.task_handle)).toBe(true)
   })
@@ -232,11 +237,11 @@ describe("D3 工具面 · dispatch（D3 submit）", () => {
   test("`remove` 是确认面而非删除动作：异步面**不代为删除**后端 session（如实钉住该功能差异）", async () => {
     const dir = repo("submit-remove")
     const { ctx, sessions } = createFakeCtx({ idPrefix: "ses_d3rm" })
-    const r = await runTool(dispatchToolDefinition(ctx), payload(dir, { remove: true }), { sessionID: "ses_front_s4" })
+    const r = await runTool(dispatchD3ToolDefinition(ctx), payload(dir, { remove: true }), { sessionID: "ses_front_s4" })
     expect(r.result).toBe("accepted")
     // 异步派发即返回 ⇒ 宿主侧没有「完成」钩子 ⇒ 后端 session **仍在**（清理走 cancel + remove）
     expect(sessions.size).toBe(1)
-    const d = dispatchToolDefinition({} as any)
+    const d = dispatchD3ToolDefinition({} as any)
     expect(String(d.input?.properties?.remove?.description ?? "")).toContain("不代为删除")
   })
 })
@@ -246,10 +251,10 @@ describe("D3 工具面 · sessions（D3 status 只读面）", () => {
     const dir = repo("status-roster")
     const { ctx } = createFakeCtx({ idPrefix: "ses_d3t" })
     const tc = { sessionID: "ses_front_t1" }
-    const submitted = await runTool(dispatchToolDefinition(ctx), payload(dir), tc)
+    const submitted = await runTool(dispatchD3ToolDefinition(ctx), payload(dir), tc)
     expect(submitted.result).toBe("accepted")
 
-    const roster = await runTool(sessionsToolDefinition(ctx), {}, tc)
+    const roster = await runTool(sessionsD3ToolDefinition(ctx), {}, tc)
     expect(Array.isArray(roster.tasks)).toBe(true)
     expect(roster.tasks.length).toBeGreaterThanOrEqual(1)
     const item = roster.tasks.find((t: any) => t.task_handle === submitted.task_handle)
@@ -258,7 +263,7 @@ describe("D3 工具面 · sessions（D3 status 只读面）", () => {
     expect(validateStatus(item).ok).toBe(true)
     expect(JSON.stringify(roster)).not.toMatch(INTERNAL_LEAK)
 
-    const single = await runTool(sessionsToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
+    const single = await runTool(sessionsD3ToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
     expect(single.tasks.length).toBe(1)
     expect(single.tasks[0].task_handle).toBe(submitted.task_handle)
   })
@@ -267,15 +272,15 @@ describe("D3 工具面 · sessions（D3 status 只读面）", () => {
     const dir = repo("status-unknown")
     const { ctx } = createFakeCtx({ idPrefix: "ses_d3b" })
     const tc = { sessionID: "ses_front_t2" }
-    const submitted = await runTool(dispatchToolDefinition(ctx), payload(dir), tc)
+    const submitted = await runTool(dispatchD3ToolDefinition(ctx), payload(dir), tc)
     expect(submitted.result).toBe("accepted")
 
     for (const bad of ["not-a-handle", "v1_forged_handle_0000000000000", "v2_aaaaaaaaaaaaaaaaaaaaaaaaaaaa", "v1_short"]) {
-      const q = await runTool(sessionsToolDefinition(ctx), { task_handle: bad }, tc)
+      const q = await runTool(sessionsD3ToolDefinition(ctx), { task_handle: bad }, tc)
       expect(q.tasks.length).toBe(1)
       expect(q.tasks[0].state).toBe("unknown")
     }
-    const cross = await runTool(sessionsToolDefinition(ctx), { task_handle: submitted.task_handle }, { sessionID: "ses_other" })
+    const cross = await runTool(sessionsD3ToolDefinition(ctx), { task_handle: submitted.task_handle }, { sessionID: "ses_other" })
     expect(cross.tasks[0].state).toBe("unknown")
   })
 })
@@ -285,16 +290,16 @@ describe("D3 工具面 · suspend / cancel（D3 控制动作）", () => {
     const dir = repo("ctl-suspend")
     const { ctx } = createFakeCtx({ idPrefix: "ses_d3c" })
     const tc = { sessionID: "ses_front_c1" }
-    const submitted = await runTool(dispatchToolDefinition(ctx), payload(dir), tc)
+    const submitted = await runTool(dispatchD3ToolDefinition(ctx), payload(dir), tc)
     expect(submitted.result).toBe("accepted")
 
-    const s = await runTool(suspendToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
+    const s = await runTool(suspendD3ToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
     expect(s.action).toBe("suspend")
     expect(s.result).toBe("succeeded")
     expect(validateControlResult(s).ok).toBe(true)
     expect(JSON.stringify(s)).not.toMatch(INTERNAL_LEAK)
 
-    const q = await runTool(sessionsToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
+    const q = await runTool(sessionsD3ToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
     expect(q.tasks[0].state).toBe("suspended")
   })
 
@@ -302,19 +307,19 @@ describe("D3 工具面 · suspend / cancel（D3 控制动作）", () => {
     const dir = repo("ctl-cancel")
     const { ctx } = createFakeCtx({ idPrefix: "ses_d3k" })
     const tc = { sessionID: "ses_front_c2" }
-    const submitted = await runTool(dispatchToolDefinition(ctx), payload(dir), tc)
+    const submitted = await runTool(dispatchD3ToolDefinition(ctx), payload(dir), tc)
     expect(submitted.result).toBe("accepted")
 
-    const c = await runTool(cancelToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
+    const c = await runTool(cancelD3ToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
     expect(c.action).toBe("cancel")
     expect(c.result).toBe("succeeded")
     expect(validateControlResult(c).ok).toBe(true)
     expect(JSON.stringify(c)).not.toMatch(INTERNAL_LEAK)
 
-    const q = await runTool(sessionsToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
+    const q = await runTool(sessionsD3ToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
     expect(q.tasks[0].state).toBe("terminal")
 
-    const again = await runTool(cancelToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
+    const again = await runTool(cancelD3ToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
     expect(again.result).toBe("succeeded")
   }, { timeout: 30_000 })
 
@@ -322,15 +327,15 @@ describe("D3 工具面 · suspend / cancel（D3 控制动作）", () => {
     const dir = repo("ctl-force")
     const { ctx } = createFakeCtx({ idPrefix: "ses_d3f", interruptNoop: true })
     const tc = { sessionID: "ses_front_c3" }
-    const submitted = await runTool(dispatchToolDefinition(ctx), payload(dir), tc)
+    const submitted = await runTool(dispatchD3ToolDefinition(ctx), payload(dir), tc)
     expect(submitted.result).toBe("accepted")
 
-    const refused = await runTool(cancelToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
+    const refused = await runTool(cancelD3ToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
     expect(refused.result).toBe("rejected")
     expect(refused.forcedAvailable).toBe(true)
     expect(JSON.stringify(refused)).not.toMatch(INTERNAL_LEAK)
 
-    const forced = await runTool(cancelToolDefinition(ctx), { task_handle: submitted.task_handle, force: true }, tc)
+    const forced = await runTool(cancelD3ToolDefinition(ctx), { task_handle: submitted.task_handle, force: true }, tc)
     expect(forced.result).toBe("succeeded")
     expect(forced.envelopeVerification).toBe("unknown")
     expect(typeof forced.riskText).toBe("string")
@@ -341,14 +346,14 @@ describe("D3 工具面 · suspend / cancel（D3 控制动作）", () => {
     const dir = repo("ctl-bad")
     const { ctx } = createFakeCtx({ idPrefix: "ses_d3x" })
     const tc = { sessionID: "ses_front_c4" }
-    const submitted = await runTool(dispatchToolDefinition(ctx), payload(dir), tc)
+    const submitted = await runTool(dispatchD3ToolDefinition(ctx), payload(dir), tc)
     expect(submitted.result).toBe("accepted")
 
-    const bad = await runTool(cancelToolDefinition(ctx), { task_handle: "not-a-handle" }, tc)
+    const bad = await runTool(cancelD3ToolDefinition(ctx), { task_handle: "not-a-handle" }, tc)
     expect(["rejected", "unknown"]).toContain(bad.result)
-    const forged = await runTool(cancelToolDefinition(ctx), { task_handle: "v1_forged_handle_0000000000000" }, tc)
+    const forged = await runTool(cancelD3ToolDefinition(ctx), { task_handle: "v1_forged_handle_0000000000000" }, tc)
     expect(["rejected", "unknown"]).toContain(forged.result)
-    const cross = await runTool(cancelToolDefinition(ctx), { task_handle: submitted.task_handle }, { sessionID: "ses_other" })
+    const cross = await runTool(cancelD3ToolDefinition(ctx), { task_handle: submitted.task_handle }, { sessionID: "ses_other" })
     expect(["rejected", "unknown"]).toContain(cross.result)
   })
 
@@ -358,20 +363,20 @@ describe("D3 工具面 · suspend / cancel（D3 控制动作）", () => {
     const dir = repo("ctl-suspend-then-cancel")
     const { ctx } = createFakeCtx({ idPrefix: "ses_d3sc" })
     const tc = { sessionID: "ses_front_c5" }
-    const submitted = await runTool(dispatchToolDefinition(ctx), payload(dir), tc)
+    const submitted = await runTool(dispatchD3ToolDefinition(ctx), payload(dir), tc)
     expect(submitted.result).toBe("accepted")
 
-    const s = await runTool(suspendToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
+    const s = await runTool(suspendD3ToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
     expect(s.result).toBe("succeeded")
-    const afterSuspend = await runTool(sessionsToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
+    const afterSuspend = await runTool(sessionsD3ToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
     expect(afterSuspend.tasks[0].state).toBe("suspended")
 
     // 暂停态上的终止：动作**未执行**（未墓碑）⇒ 不得报 succeeded
-    const c = await runTool(cancelToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
+    const c = await runTool(cancelD3ToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
     expect(c.result).not.toBe("succeeded")
     expect(["rejected", "unknown"]).toContain(c.result)
     // 状态面与控制结果**一致**：未终止 ⇒ 仍 suspended（不是 terminal）
-    const afterCancel = await runTool(sessionsToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
+    const afterCancel = await runTool(sessionsD3ToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
     expect(afterCancel.tasks[0].state).toBe("suspended")
   }, { timeout: 30_000 })
 
@@ -379,12 +384,12 @@ describe("D3 工具面 · suspend / cancel（D3 控制动作）", () => {
     const dir = repo("ctl-cancel-terminal")
     const { ctx } = createFakeCtx({ idPrefix: "ses_d3ct" })
     const tc = { sessionID: "ses_front_c6" }
-    const submitted = await runTool(dispatchToolDefinition(ctx), payload(dir), tc)
+    const submitted = await runTool(dispatchD3ToolDefinition(ctx), payload(dir), tc)
     expect(submitted.result).toBe("accepted")
 
-    const c = await runTool(cancelToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
+    const c = await runTool(cancelD3ToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
     expect(c.result).toBe("succeeded")
-    const after = await runTool(sessionsToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
+    const after = await runTool(sessionsD3ToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
     expect(after.tasks[0].state).toBe("terminal")
   }, { timeout: 30_000 })
 })
@@ -424,7 +429,7 @@ describe("D3 工具面 · delegate = submit+wait 的 D2 信封映射（机制面
     await new Promise((r) => setTimeout(r, 600))
     const handleFile = readdirSync(path.join(dir, ".rddf", "state", "task-handles")).find((f) => f.endsWith(".json"))!
     const handle = handleFile.replace(/\.json$/, "")
-    const c = await runTool(cancelToolDefinition(ctx), { task_handle: handle }, tc)
+    const c = await runTool(cancelD3ToolDefinition(ctx), { task_handle: handle }, tc)
     expect(c.result).toBe("succeeded")
 
     const r = await pending
