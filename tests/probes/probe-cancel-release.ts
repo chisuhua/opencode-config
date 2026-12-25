@@ -18,7 +18,8 @@ import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs"
 import { execFileSync } from "node:child_process"
 import path from "node:path"
 import { canonicalRoot, readPairs } from "../../lib/delegate-core.ts"
-import { dispatchToolDefinition, cancelToolDefinition } from "../../lib/delegate-async.ts"
+// ⚠ 别名导入 = **旧形状实现**（D12 切换批保留的回滚路径）；D3 前端工具面另见 tests/front-d3-tool-surface.test.ts
+import { dispatchLegacyToolDefinition as dispatchToolDefinition, cancelLegacyToolDefinition as cancelToolDefinition } from "../../lib/delegate-async.ts"
 
 // 停机确认窗口：生产默认 8s ⇒ 探针会等满整个窗口；这里用短窗口（判据形态不变）
 process.env.RDDF_STOP_TIMEOUT_MS = "300"

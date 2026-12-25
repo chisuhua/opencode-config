@@ -1,0 +1,391 @@
+/**
+ * front 工具面的 **D3 协议形状**（ADR-build-side-orchestration D12 · 切换批）。
+ *
+ * 钉四件事：
+ * 1. **入参面 = 用户级载荷**（`project_dir` / `task` / `goal` / `acceptance` / `idempotency_key?`
+ *    + 用户授权/确认面 `grants` / `remove`）；build 内部字段**不在 schema 里**，且**注入不被采信**。
+ * 2. **出参面 = D3**：submit `{result, task_handle}`、status `{task_handle, state, observed_at, summary}`、
+ *    control `{action, result}`；**不出现** build 内部标识与旧 reason 码。
+ * 3. **安全语义不回退**：post-submit 未知不得 `rejected`；证据不足不得假装成功；
+ *    终态后重复控制幂等；伪造/截断/跨会话 handle ⇒ `unknown`/`rejected` 不崩。
+ * 4. **注册面仍是 5 个工具**（不新增 `task`/`status` 工具；`resume` 不进控制动作闭集）。
+ *
+ * 真源：`docs/adr/ADR-build-side-orchestration.md` D12；命名权威：`docs/front-user-interface-contract.md`。
+ * 运行：bun test tests/
+ */
+import { afterAll, describe, expect, test } from "bun:test"
+import { execFileSync } from "node:child_process"
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import path from "node:path"
+
+process.env.RDDF_CONSUME_TIMEOUT_MS = "200"
+process.env.RDDF_STOP_TIMEOUT_MS = "300"
+
+import {
+  cancelToolDefinition,
+  dispatchToolDefinition,
+  sessionsToolDefinition,
+  submitAndWaitBuildTask,
+  suspendToolDefinition,
+} from "../lib/delegate-async.ts"
+import { CONTROL_ACTIONS, isOpaqueTaskHandle, validateControlResult, validateEnvelope, validateStatus } from "../lib/front-contract.ts"
+
+const TMP = mkdtempSync(path.join(tmpdir(), "front-d3-surface-"))
+
+const git = (args: string[], cwd: string) =>
+  execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
+
+function repo(name: string, withArch = false): string {
+  const dir = path.join(TMP, name)
+  mkdirSync(dir, { recursive: true })
+  git(["init", "-q"], dir)
+  git(["config", "user.email", "t@t"], dir)
+  git(["config", "user.name", "t"], dir)
+  writeFileSync(path.join(dir, "a.txt"), "a\n")
+  if (withArch) {
+    mkdirSync(path.join(dir, "docs", "adr"), { recursive: true })
+    writeFileSync(path.join(dir, "docs", "adr", "ADR-x.md"), "# ADR-x\n\nStatus: Draft\n")
+  }
+  git(["add", "-A"], dir)
+  git(["commit", "-qm", "init"], dir)
+  return dir
+}
+
+function createFakeCtx(opts: { promptThrow?: boolean; interruptNoop?: boolean; idPrefix?: string } = {}) {
+  const sessions = new Map<string, any>()
+  let counter = 0
+  const ctx: any = {
+    session: {
+      create: async (input: any) => {
+        counter++
+        const id = `${opts.idPrefix ?? "ses_fake"}_${counter}`
+        sessions.set(id, {
+          id,
+          agent: input.agent,
+          location: { directory: input.location.directory },
+          metadata: input.metadata ?? {},
+          messages: [],
+          busy: false,
+          outcome: null,
+          idle: 0,
+          updated: Date.now(),
+        })
+        return { id }
+      },
+      prompt: async (input: any) => {
+        if (opts.promptThrow) throw new Error("ECONNRESET: delivery unknown")
+        const s = sessions.get(input.sessionID)
+        if (!s) throw new Error(`未知 session: ${input.sessionID}`)
+        s.messages.push({ id: input.id ?? `msg_auto_${s.messages.length}`, type: "user", text: input.text, time: { created: Date.now() } })
+        s.busy = true
+        return { id: input.id }
+      },
+      wait: async () => ({}),
+      get: async (input: any) => {
+        const s = sessions.get(input.sessionID)
+        if (!s) {
+          const e: any = new Error(`Session.NotFoundError: session not found: ${input.sessionID}`)
+          e._tag = "Session.NotFoundError"
+          throw e
+        }
+        const time = s.time
+          ? { ...s.time, updated: s.updated }
+          : { idle: s.busy ? 0 : s.idle || Date.now(), updated: s.updated, ...(s.busy ? { busy: Date.now() } : {}) }
+        return { id: s.id, agent: s.agent, location: s.location, metadata: s.metadata, outcome: s.outcome, time }
+      },
+      context: async (input: any) => {
+        const s = sessions.get(input.sessionID)
+        if (!s) throw new Error(`未知 session: ${input.sessionID}`)
+        return s.messages
+      },
+      update: async (input: any) => {
+        const s = sessions.get(input.sessionID)
+        if (!s) throw new Error(`未知 session: ${input.sessionID}`)
+        if (input.metadata !== undefined) s.metadata = input.metadata
+        return {}
+      },
+      interrupt: async (input: any) => {
+        const s = sessions.get(input.sessionID)
+        if (!s) return { interrupted: false }
+        if (!s.busy) return { interrupted: false }
+        if (!opts.interruptNoop) {
+          s.busy = false
+          s.idle = Date.now()
+          if (s.time) s.time = { idle: s.idle }
+        }
+        return { interrupted: true }
+      },
+      remove: async (input: any) => {
+        sessions.delete(input.sessionID)
+        return {}
+      },
+      list: async () => ({ data: [...sessions.values()], cursor: undefined }),
+    },
+  }
+  return { ctx, sessions }
+}
+
+const payload = (dir: string, extra: Record<string, unknown> = {}) => ({
+  project_dir: dir,
+  task: "把 a.txt 改成 b",
+  goal: "改 a.txt",
+  acceptance: "a.txt 内容为 b",
+  ...extra,
+})
+
+async function runTool(tool: any, input: any, toolContext: any): Promise<any> {
+  const r = await tool.execute(input, toolContext)
+  return JSON.parse(String(r?.content ?? "{}"))
+}
+
+const pairOf = (dir: string): any => {
+  const p = path.join(dir, ".rddf", "state", "pair.json")
+  try {
+    return JSON.parse(readFileSync(p, "utf8")).pairs ?? {}
+  } catch {
+    return {}
+  }
+}
+
+/** 旧内部 reason 码 / build 内部标识（不得出现在 front 可见出参面）。 */
+const INTERNAL_LEAK = /ses_|run_id|node_id|role_class|pipeline_check|supersedes|slot_already_released|wait_no_op|cancel_pending|stop_judge|claim_gen|session_id|goal_key|dispatch_id/
+
+afterAll(() => rmSync(TMP, { recursive: true, force: true }))
+
+describe("D3 工具面 · 入参 = 用户级载荷（内部字段不进 schema、注入不被采信）", () => {
+  test("四个工具的 schema 不声明 build 内部字段", () => {
+    const internal = ["agent", "scope", "role_class", "base", "goal_key", "plan_ref", "resume_session", "constraints", "kind"]
+    for (const tool of [dispatchToolDefinition({} as any), sessionsToolDefinition({} as any), suspendToolDefinition({} as any), cancelToolDefinition({} as any)]) {
+      const props = Object.keys(tool.input?.properties ?? {})
+      for (const bad of internal) expect(props, `${tool.name} 的 schema 出现了内部字段 ${bad}`).not.toContain(bad)
+      expect(tool.input?.additionalProperties).toBe(false)
+    }
+  })
+
+  test("dispatch 的入参 = 用户级载荷 + 用户授权/确认面", () => {
+    const props = dispatchToolDefinition({} as any).input?.properties ?? {}
+    expect(Object.keys(props).sort()).toEqual(["acceptance", "goal", "grants", "idempotency_key", "project_dir", "remove", "task"])
+    expect(dispatchToolDefinition({} as any).input?.required?.sort()).toEqual(["acceptance", "goal", "project_dir", "task"])
+  })
+
+  test("注入内部字段不被采信（role_class/scope/goal_key 一律按编译默认值）", async () => {
+    const dir = repo("inject", true)
+    const { ctx } = createFakeCtx({ idPrefix: "ses_inject" })
+    const r = await runTool(
+      dispatchToolDefinition(ctx),
+      payload(dir, { role_class: "architect", scope: ["docs/adr"], goal_key: { intent: "injected" }, agent: "plan", base: "HEAD~1" }),
+      { sessionID: "ses_front_inject" },
+    )
+    expect(r.result).toBe("accepted")
+    const pairs = pairOf(dir)
+    const entry = Object.values(pairs)[0] as any
+    // 注入的 role_class 未被采信 ⇒ 仍是默认 builder
+    expect(entry?.role_class ?? "builder").toBe("builder")
+    // 注入的 goal_key 未被采信 ⇒ intent 由 goal 派生（kebab slug）
+    expect(entry?.goal_key?.intent).toBe("a-txt")
+    expect(entry?.goal_key?.intent).not.toBe("injected")
+  })
+
+  test("注册面仍是 5 个工具（不新增 task/status 工具；resume 不进控制动作闭集）", () => {
+    const source = readFileSync(path.join(import.meta.dir, "..", "plugins", "delegate.ts"), "utf8")
+    const registered = [...source.matchAll(/editor\.add\((\w+)\(/g)].map((m) => m[1])
+    expect(registered.sort()).toEqual([
+      "cancelToolDefinition",
+      "delegateToolDefinition",
+      "dispatchToolDefinition",
+      "sessionsToolDefinition",
+      "suspendToolDefinition",
+    ])
+    expect(CONTROL_ACTIONS).not.toContain("resume")
+  })
+})
+
+describe("D3 工具面 · dispatch（D3 submit）", () => {
+  test("受理 ⇒ {result:'accepted', task_handle}（合法 opaque token）", async () => {
+    const dir = repo("submit-accepted")
+    const { ctx } = createFakeCtx({ idPrefix: "ses_d3s" })
+    const r = await runTool(dispatchToolDefinition(ctx), payload(dir), { sessionID: "ses_front_s1" })
+    expect(r.result).toBe("accepted")
+    expect(isOpaqueTaskHandle(r.task_handle)).toBe(true)
+    expect(Object.keys(r).sort()).toEqual(["result", "task_handle"])
+    expect(JSON.stringify(r)).not.toMatch(INTERNAL_LEAK)
+  })
+
+  test("被拒 ⇒ {result:'rejected', reason}（无 handle、不排队）", async () => {
+    const dir = repo("submit-rejected")
+    const { ctx } = createFakeCtx({ idPrefix: "ses_d3r" })
+    const r = await runTool(dispatchToolDefinition(ctx), { project_dir: dir, task: "t", goal: "g" }, { sessionID: "ses_front_s2" })
+    expect(r.result).toBe("rejected")
+    expect(typeof r.reason).toBe("string")
+    expect("task_handle" in r).toBe(false)
+  })
+
+  test("post-submit 未知（投递失败）⇒ 仍 accepted + handle（不得 rejected）", async () => {
+    const dir = repo("submit-unknown")
+    const { ctx } = createFakeCtx({ idPrefix: "ses_d3u", promptThrow: true })
+    const r = await runTool(dispatchToolDefinition(ctx), payload(dir), { sessionID: "ses_front_s3" })
+    expect(r.result).toBe("accepted")
+    expect(isOpaqueTaskHandle(r.task_handle)).toBe(true)
+  })
+})
+
+describe("D3 工具面 · sessions（D3 status 只读面）", () => {
+  test("无参 = 名册；带标识 = 单任务；出参键集固定且不含内部标识", async () => {
+    const dir = repo("status-roster")
+    const { ctx } = createFakeCtx({ idPrefix: "ses_d3t" })
+    const tc = { sessionID: "ses_front_t1" }
+    const submitted = await runTool(dispatchToolDefinition(ctx), payload(dir), tc)
+    expect(submitted.result).toBe("accepted")
+
+    const roster = await runTool(sessionsToolDefinition(ctx), {}, tc)
+    expect(Array.isArray(roster.tasks)).toBe(true)
+    expect(roster.tasks.length).toBeGreaterThanOrEqual(1)
+    const item = roster.tasks.find((t: any) => t.task_handle === submitted.task_handle)
+    expect(item).toBeTruthy()
+    expect(Object.keys(item).sort()).toEqual(["observed_at", "state", "summary", "task_handle"])
+    expect(validateStatus(item).ok).toBe(true)
+    expect(JSON.stringify(roster)).not.toMatch(INTERNAL_LEAK)
+
+    const single = await runTool(sessionsToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
+    expect(single.tasks.length).toBe(1)
+    expect(single.tasks[0].task_handle).toBe(submitted.task_handle)
+  })
+
+  test("伪造 / 截断 / 未知版本 / 跨会话标识 ⇒ unknown（不崩）", async () => {
+    const dir = repo("status-unknown")
+    const { ctx } = createFakeCtx({ idPrefix: "ses_d3b" })
+    const tc = { sessionID: "ses_front_t2" }
+    const submitted = await runTool(dispatchToolDefinition(ctx), payload(dir), tc)
+    expect(submitted.result).toBe("accepted")
+
+    for (const bad of ["not-a-handle", "v1_forged_handle_0000000000000", "v2_aaaaaaaaaaaaaaaaaaaaaaaaaaaa", "v1_short"]) {
+      const q = await runTool(sessionsToolDefinition(ctx), { task_handle: bad }, tc)
+      expect(q.tasks.length).toBe(1)
+      expect(q.tasks[0].state).toBe("unknown")
+    }
+    const cross = await runTool(sessionsToolDefinition(ctx), { task_handle: submitted.task_handle }, { sessionID: "ses_other" })
+    expect(cross.tasks[0].state).toBe("unknown")
+  })
+})
+
+describe("D3 工具面 · suspend / cancel（D3 控制动作）", () => {
+  test("暂停成功 ⇒ {action:'suspend', result:'succeeded'}；出参不含旧 reason 码", async () => {
+    const dir = repo("ctl-suspend")
+    const { ctx } = createFakeCtx({ idPrefix: "ses_d3c" })
+    const tc = { sessionID: "ses_front_c1" }
+    const submitted = await runTool(dispatchToolDefinition(ctx), payload(dir), tc)
+    expect(submitted.result).toBe("accepted")
+
+    const s = await runTool(suspendToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
+    expect(s.action).toBe("suspend")
+    expect(s.result).toBe("succeeded")
+    expect(validateControlResult(s).ok).toBe(true)
+    expect(JSON.stringify(s)).not.toMatch(INTERNAL_LEAK)
+
+    const q = await runTool(sessionsToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
+    expect(q.tasks[0].state).toBe("suspended")
+  })
+
+  test("终止成功 ⇒ succeeded；终态后重复控制幂等", async () => {
+    const dir = repo("ctl-cancel")
+    const { ctx } = createFakeCtx({ idPrefix: "ses_d3k" })
+    const tc = { sessionID: "ses_front_c2" }
+    const submitted = await runTool(dispatchToolDefinition(ctx), payload(dir), tc)
+    expect(submitted.result).toBe("accepted")
+
+    const c = await runTool(cancelToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
+    expect(c.action).toBe("cancel")
+    expect(c.result).toBe("succeeded")
+    expect(validateControlResult(c).ok).toBe(true)
+    expect(JSON.stringify(c)).not.toMatch(INTERNAL_LEAK)
+
+    const q = await runTool(sessionsToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
+    expect(q.tasks[0].state).toBe("terminal")
+
+    const again = await runTool(cancelToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
+    expect(again.result).toBe("succeeded")
+  }, { timeout: 30_000 })
+
+  test("证据不足且 force 不可用 ⇒ rejected（带 force 出口提示）；force ⇒ succeeded + 风险文案 + verification=unknown", async () => {
+    const dir = repo("ctl-force")
+    const { ctx } = createFakeCtx({ idPrefix: "ses_d3f", interruptNoop: true })
+    const tc = { sessionID: "ses_front_c3" }
+    const submitted = await runTool(dispatchToolDefinition(ctx), payload(dir), tc)
+    expect(submitted.result).toBe("accepted")
+
+    const refused = await runTool(cancelToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
+    expect(refused.result).toBe("rejected")
+    expect(refused.forcedAvailable).toBe(true)
+    expect(JSON.stringify(refused)).not.toMatch(INTERNAL_LEAK)
+
+    const forced = await runTool(cancelToolDefinition(ctx), { task_handle: submitted.task_handle, force: true }, tc)
+    expect(forced.result).toBe("succeeded")
+    expect(forced.envelopeVerification).toBe("unknown")
+    expect(typeof forced.riskText).toBe("string")
+    expect(forced.riskText.length).toBeGreaterThan(0)
+  }, { timeout: 30_000 })
+
+  test("伪造 / 跨会话标识 ⇒ rejected/unknown（不崩、不放槽）", async () => {
+    const dir = repo("ctl-bad")
+    const { ctx } = createFakeCtx({ idPrefix: "ses_d3x" })
+    const tc = { sessionID: "ses_front_c4" }
+    const submitted = await runTool(dispatchToolDefinition(ctx), payload(dir), tc)
+    expect(submitted.result).toBe("accepted")
+
+    const bad = await runTool(cancelToolDefinition(ctx), { task_handle: "not-a-handle" }, tc)
+    expect(["rejected", "unknown"]).toContain(bad.result)
+    const forged = await runTool(cancelToolDefinition(ctx), { task_handle: "v1_forged_handle_0000000000000" }, tc)
+    expect(["rejected", "unknown"]).toContain(forged.result)
+    const cross = await runTool(cancelToolDefinition(ctx), { task_handle: submitted.task_handle }, { sessionID: "ses_other" })
+    expect(["rejected", "unknown"]).toContain(cross.result)
+  })
+})
+
+describe("D3 工具面 · delegate = submit+wait 的 D2 信封映射（机制面能力）", () => {
+  test("submit 被拒 ⇒ {result:'rejected', reason}（不伪造信封）", async () => {
+    const dir = repo("sw-rejected")
+    const { ctx } = createFakeCtx({ idPrefix: "ses_sw" })
+    const r = await submitAndWaitBuildTask(ctx, { project_dir: dir, task: "t", goal: "g" } as any, { toolContext: { sessionID: "ses_front_sw1" } })
+    expect(r.result).toBe("rejected")
+    expect("envelope" in r).toBe(false)
+  })
+
+  test("受理后未达终态 ⇒ 信封 terminal=false + verification=unknown（不伪装完成）", async () => {
+    const dir = repo("sw-timeout")
+    const { ctx } = createFakeCtx({ idPrefix: "ses_sw2" })
+    const r = await submitAndWaitBuildTask(
+      ctx,
+      payload(dir) as any,
+      { toolContext: { sessionID: "ses_front_sw2" }, waitTimeoutMs: 300, pollIntervalMs: 100 },
+    )
+    expect(r.result).toBe("accepted")
+    if (r.result !== "accepted") return
+    expect(validateEnvelope(r.envelope).ok).toBe(true)
+    expect(r.envelope.terminal).toBe(false)
+    expect(r.envelope.verification).toBe("unknown")
+    expect(r.envelope.user_outcome).toBe("partial")
+    expect(r.envelope.provenance).toBe("backend_self_report")
+  })
+
+  test("受理后达终态 ⇒ 信封 terminal=true（仍不得宣称 completed/verified：状态面无证据通道）", async () => {
+    const dir = repo("sw-terminal")
+    const { ctx } = createFakeCtx({ idPrefix: "ses_sw3" })
+    const tc = { sessionID: "ses_front_sw3" }
+    // 先起 submit+wait（不 await）⇒ 待其进入轮询后再从外部终止 ⇒ 状态面观测到 terminal
+    const pending = submitAndWaitBuildTask(ctx, payload(dir) as any, { toolContext: tc, waitTimeoutMs: 8000, pollIntervalMs: 100 })
+    await new Promise((r) => setTimeout(r, 600))
+    const handleFile = readdirSync(path.join(dir, ".rddf", "state", "task-handles")).find((f) => f.endsWith(".json"))!
+    const handle = handleFile.replace(/\.json$/, "")
+    const c = await runTool(cancelToolDefinition(ctx), { task_handle: handle }, tc)
+    expect(c.result).toBe("succeeded")
+
+    const r = await pending
+    expect(r.result).toBe("accepted")
+    if (r.result !== "accepted") return
+    expect(validateEnvelope(r.envelope).ok).toBe(true)
+    expect(r.envelope.terminal).toBe(true)
+    expect(r.envelope.verification).toBe("unknown")
+    expect(r.envelope.user_outcome).toBe("partial")
+  }, { timeout: 30_000 })
+})

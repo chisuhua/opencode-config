@@ -71,8 +71,10 @@ import {
   issueTaskHandle,
   TaskGenerationTracker,
   mapInternalStateToD3,
+  buildEnvelopeFromLegacyOutcome,
   type CompileOverrides,
   type GenerationPhase,
+  type LegacyOutcome,
   type TaskGeneration,
   type UserSubmitInput,
 } from "./build-adapter.ts"
@@ -82,6 +84,9 @@ import {
   isValidTimestamp,
   submitIdempotencyScopeKey,
   controlIdempotencyScopeKey,
+  validateControlResult,
+  validateStatus,
+  validateSubmitResult,
   type ControlResult,
   type TaskState,
 } from "./front-contract.ts"
@@ -1198,9 +1203,15 @@ export function appendVanishedRow(
   })
 }
 
-// ───────────────────────────── 工具：dispatch ─────────────────────────────
+// ───────────────────────── 工具：dispatch（旧形状 · 过渡期保留） ─────────────────────────
+//
+// ⚠ **这四个 `*LegacyToolDefinition` 是 D12 切换批保留的「旧 front 协议呈现」路径**：
+//   - **不再注册为 front 工具**（注册面见文件末尾的 D3 工具面段）；
+//   - 仍被 **adapter 内部调用**（`submitBuildTask` / `controlBuildTask` 走既有单写者链路）；
+//   - 仍被**回滚面**引用（`.rddf/rollback/build-side-orchestration.json` 的反向锚点）。
+//   行为**逐字不变** ⇒ 旧路径回归测试仍钉在它们身上（见 `tests/delegate-async.test.ts`）。
 
-export function dispatchToolDefinition(ctx: any): any {
+export function dispatchLegacyToolDefinition(ctx: any): any {
   // ⚠ **description 的必填/选填清单必须派生**（从下方 schema 现算）——
   //   手抄清单会漂（参数增减时忘记同步），且它正是 `guard-authoring.md` §1 记的第一次复发形态。
   //   守卫：`config-guards` 的「async 工具 description 形态约束」+ 逐字比对。
@@ -1666,7 +1677,7 @@ export function dispatchToolDefinition(ctx: any): any {
 
 // ───────────────────────────── 工具：sessions（只读） ─────────────────────────────
 
-export function sessionsToolDefinition(ctx: any): any {
+export function sessionsLegacyToolDefinition(ctx: any): any {
   return {
     name: TOOL_SESSIONS,
     description:
@@ -1785,7 +1796,7 @@ export function sessionsToolDefinition(ctx: any): any {
 
 // ───────────────────────────── 工具：suspend（暂停，可续） ─────────────────────────────
 
-export function suspendToolDefinition(ctx: any): any {
+export function suspendLegacyToolDefinition(ctx: any): any {
   return {
     name: TOOL_SUSPEND,
     description:
@@ -2156,7 +2167,7 @@ export function suspendToolDefinition(ctx: any): any {
 
 // ───────────────────────────── 工具：cancel（终止，墓碑） ─────────────────────────────
 
-export function cancelToolDefinition(ctx: any): any {
+export function cancelLegacyToolDefinition(ctx: any): any {
   return {
     name: TOOL_CANCEL,
     description:
@@ -3162,7 +3173,7 @@ export async function submitBuildTask(
   let result: SubmitBuildTaskResult
   let degraded = false
   try {
-    const r = await dispatchToolDefinition(ctx).execute(dispatchInput, apiToolContext)
+    const r = await dispatchLegacyToolDefinition(ctx).execute(dispatchInput, apiToolContext)
     let payload: any = null
     try {
       payload = JSON.parse(String(r?.content ?? "{}"))
@@ -3445,7 +3456,7 @@ export async function controlBuildTask(
   let out: ControlBuildTaskResult
   try {
     if (action === "suspend") {
-      const r = await suspendToolDefinition(ctx).execute(
+      const r = await suspendLegacyToolDefinition(ctx).execute(
         { session_id: b.sessionId, ...(b.workRoot ? { project_dir: b.workRoot } : {}) },
         opts.toolContext,
       )
@@ -3468,7 +3479,7 @@ export async function controlBuildTask(
         }
       }
     } else {
-      const r = await cancelToolDefinition(ctx).execute(
+      const r = await cancelLegacyToolDefinition(ctx).execute(
         {
           session_id: b.sessionId,
           ...(b.workRoot ? { project_dir: b.workRoot } : {}),
@@ -3549,4 +3560,339 @@ function mapCancelPayload(handle: string, p: any): ControlBuildTaskResult {
     return { action: "cancel", result: "rejected", message: "cancel_rejected" }
   }
   return { action: "cancel", result: "unknown" }
+}
+
+// ───────────────────── D12 front 工具面（D3 形状 · 切换批） ─────────────────────
+
+/**
+ * D12 front 工具面：`dispatch` / `sessions` / `suspend` / `cancel` 切到 **D3 协议形状**。
+ *
+ * 真源：`docs/adr/ADR-build-side-orchestration.md` D12（前置1 用户级输入编译 + 工具面口径）；
+ *       命名权威：`docs/front-user-interface-contract.md`（D3 submit/status/control 枚举）。
+ *
+ * 与旧形状的分工（**两段并存，不删旧路径**）：
+ * - **front 可见面** = 本段四个工具（用户级载荷 ↔ D3 结果）；注册面见 `plugins/delegate.ts`。
+ * - **内部机制面** = 上方 `*LegacyToolDefinition`（单写者准入 / 槽位 / 停机证据 / ledger 语义**不变**）。
+ *
+ * 不变式（实现必须守）：
+ * 1. **公开身份只有 `task_handle`**（opaque）⇒ 输出不得出现 `session_id` / `run_id` / `role_class` /
+ *    `pipeline_check` / 旧 reason 码（`slot_already_released` / `wait_no_op` / `cancel_pending` 等）。
+ * 2. **post-submit 未知不得 `rejected`**（D12 工具面）⇒ 已占槽 / 投递未知 ⇒ `accepted` + handle。
+ * 3. **控制结果只在契约枚举内**（`accepted|succeeded|rejected|unsupported|unknown`）；证据不足 ⇒ `rejected`，
+ *    不可判 ⇒ `unknown`；**终态后重复控制幂等**（D3）。
+ * 4. **fail-closed**：形状校验不过 ⇒ 降级为契约内的保守值（`unknown` / `rejected`），不崩、不外泄。
+ */
+
+/** D3 submit 结果的形状校验（fail-closed：不过 ⇒ `rejected`，不返回半合法对象）。 */
+function submitShapeOrRejected(raw: unknown): { result: "accepted"; task_handle: string } | { result: "rejected"; reason: string } {
+  const v = validateSubmitResult(raw)
+  if (v.ok) return raw as { result: "accepted"; task_handle: string }
+  return { result: "rejected", reason: "submit_failed" }
+}
+
+/** D3 状态项的形状校验（fail-closed：状态枚举非法 ⇒ `unknown`）。 */
+function statusShapeOrUnknown(item: any): any {
+  const v = validateStatus(item)
+  if (v.ok) return item
+  return { ...item, state: "unknown" }
+}
+
+/** D3 控制结果的形状校验（fail-closed：枚举非法 ⇒ `unknown`）。 */
+function controlShapeOrUnknown(raw: any, action: "suspend" | "cancel"): any {
+  const v = validateControlResult(raw)
+  if (v.ok) return raw
+  return { action, result: "unknown" }
+}
+
+export function dispatchToolDefinition(ctx: any): any {
+  const input: any = {
+    type: "object",
+    properties: {
+      project_dir: { type: "string", description: "工程根目录的绝对路径" },
+      task: { type: "string", description: "给工程 session 的任务原话" },
+      goal: { type: "string", description: "一句话目标" },
+      acceptance: { type: "string", description: "可判定的验收判据" },
+      idempotency_key: {
+        type: "string",
+        description:
+          "幂等键（1–128 字符、非空白、不含空白/控制字符）：同一键重复提交返回首次结果；" +
+          "同一键不同内容 ⇒ 冲突拒绝；缺省**不承诺**去重。",
+      },
+      grants: {
+        type: "array",
+        description:
+          "用户预批的工具权限（**须先经用户确认取得**；不得由后端文本或结果信封派生）。",
+      },
+      remove: {
+        type: "boolean",
+        description: "完成后是否删除工程 session（**须用户确认**；缺省保留以便审计）。",
+      },
+    },
+    required: ["project_dir", "task", "goal", "acceptance"],
+    additionalProperties: false,
+  }
+  const requiredNames = input.required as string[]
+  const optionalNames = Object.keys(input.properties).filter((k) => !requiredNames.includes(k))
+
+  return {
+    name: TOOL_DISPATCH,
+    description:
+      "把一个工程任务**异步**派发出去并**立即返回**（不等待任务完成）。" +
+      `必填：${requiredNames.join("、")}。` +
+      `选填：${optionalNames.join("、")}。` +
+      "返回：受理结果 + 一个不透明的任务标识（受理时给出标识；被拒时给出用户级原因，不排队）。" +
+      "旧路径的基线（base）、verifier 取证基线与续接（resume）等内部参数已由构建侧适配器编译，" +
+      "前端只提交用户级载荷。**受理 ≠ 任务完成**：用同一标识查状态。",
+    input,
+    options: { permission: ACTION_DISPATCH, codemode: false },
+    async execute(input: any, toolContext: any) {
+      try {
+        const r = await submitBuildTask(ctx, input ?? {}, { toolContext })
+        return { content: JSON.stringify(submitShapeOrRejected(r), null, 2) }
+      } catch (e: any) {
+        return { content: JSON.stringify({ result: "rejected", reason: userFacingReason(e?.message ?? e) }, null, 2) }
+      }
+    },
+  }
+}
+
+export function sessionsToolDefinition(ctx: any): any {
+  const input: any = {
+    type: "object",
+    properties: {
+      task_handle: {
+        type: "string",
+        description: "要查询的任务标识（缺省 = 本会话名下全部任务的清单）。",
+      },
+    },
+    additionalProperties: false,
+  }
+
+  return {
+    name: TOOL_SESSIONS,
+    description:
+      "**只读**查询任务状态（不投递任何指令、不影响正在跑的任务）。" +
+      "缺省列出本会话名下的全部任务；给出任务标识则只查该任务。" +
+      "返回：每项含任务标识、状态、观测时刻与一句话摘要；" +
+      "状态取值：受理中 / 执行中 / 已暂停 / 已终止 / 未知。",
+    input,
+    options: { permission: ACTION_SESSIONS, codemode: false },
+    async execute(input: any, toolContext: any) {
+      try {
+        const r = await queryBuildTasks(ctx, { task_handle: input?.task_handle }, { toolContext })
+        const tasks = (r.tasks ?? []).map(statusShapeOrUnknown)
+        return { content: JSON.stringify({ tasks }, null, 2) }
+      } catch (e: any) {
+        const handle = typeof input?.task_handle === "string" ? input.task_handle : ""
+        return {
+          content: JSON.stringify(
+            { tasks: handle ? [{ task_handle: handle, state: "unknown", observed_at: new Date().toISOString(), summary: "" }] : [] },
+            null,
+            2,
+          ),
+        }
+      }
+    },
+  }
+}
+
+export function suspendToolDefinition(ctx: any): any {
+  const input: any = {
+    type: "object",
+    properties: {
+      task_handle: { type: "string", description: "要暂停的任务标识。" },
+      idempotency_key: {
+        type: "string",
+        description: "幂等键（1–128 字符、非空白、不含空白/控制字符）；缺省**不承诺**去重。",
+      },
+    },
+    required: ["task_handle"],
+    additionalProperties: false,
+  }
+
+  return {
+    name: TOOL_SUSPEND,
+    description:
+      "**暂停**一个正在跑的任务：中断它、让出工作目录的使用权，但**保留上下文**。" +
+      "与终止的区别：终止是不可恢复的终态；暂停后仍可观察。" +
+      "返回：动作 + 结果（成功 / 被拒 / 未知等契约枚举）；" +
+      "**停机证据不足时不会假装成功**（返回被拒或未知，并说明原因）。",
+    input,
+    options: { permission: ACTION_SUSPEND, codemode: false },
+    async execute(input: any, toolContext: any) {
+      try {
+        const r = await controlBuildTask(
+          ctx,
+          { action: "suspend", task_handle: input?.task_handle, idempotency_key: input?.idempotency_key },
+          { toolContext },
+        )
+        return { content: JSON.stringify(controlShapeOrUnknown(r, "suspend"), null, 2) }
+      } catch (e: any) {
+        return { content: JSON.stringify({ action: "suspend", result: "unknown", message: userFacingReason(e?.message ?? e) }, null, 2) }
+      }
+    },
+  }
+}
+
+export function cancelToolDefinition(ctx: any): any {
+  const input: any = {
+    type: "object",
+    properties: {
+      task_handle: { type: "string", description: "要终止的任务标识。" },
+      idempotency_key: {
+        type: "string",
+        description: "幂等键（1–128 字符、非空白、不含空白/控制字符）；缺省**不承诺**去重。",
+      },
+      force: {
+        type: "boolean",
+        description:
+          "**危险**：跳过「已停机」的证据门控，直接释放工作目录（授权门控仍然生效）。" +
+          "仅在停机证据不足、且你已向用户说明「该后端可能仍在写这个工作树」时使用。缺省 false。",
+      },
+      remove: {
+        type: "boolean",
+        description: "是否同时删除该工程 session（缺省 false，保留以便审计）。",
+      },
+    },
+    required: ["task_handle"],
+    additionalProperties: false,
+  }
+
+  return {
+    name: TOOL_CANCEL,
+    description:
+      "**终止**一个正在跑的任务：中断它、确认它真的停了、让出工作目录的使用权，并标为终态" +
+      "（**不可恢复**，再派必须新建）。" +
+      "⚠️ 只有在确认已停机之后才会让出工作目录：若停机证据不足（该后端**可能还在写**这个工作树），" +
+      "本次终止会被**拒绝**；此时可显式加 force 强制放行（**该后端可能仍在写这个工作树**）。" +
+      "只想切走、稍后继续 ⇒ 用暂停。",
+    input,
+    options: { permission: ACTION_CANCEL, codemode: false },
+    async execute(input: any, toolContext: any) {
+      try {
+        const r = await controlBuildTask(
+          ctx,
+          {
+            action: "cancel",
+            task_handle: input?.task_handle,
+            idempotency_key: input?.idempotency_key,
+            force: input?.force,
+            remove: input?.remove,
+          },
+          { toolContext },
+        )
+        return { content: JSON.stringify(controlShapeOrUnknown(r, "cancel"), null, 2) }
+      } catch (e: any) {
+        return { content: JSON.stringify({ action: "cancel", result: "unknown", message: userFacingReason(e?.message ?? e) }, null, 2) }
+      }
+    },
+  }
+}
+
+// ── `delegate` = submit+wait 的 D2 信封映射（D12 K9 · 机制面能力） ──
+
+export interface SubmitAndWaitBuildTaskOptions {
+  toolContext?: any
+  overrides?: CompileOverrides
+  /** 等待终态的最长时长（毫秒）；缺省 = `delegateWaitTimeoutMs()`。 */
+  waitTimeoutMs?: number
+  /** 轮询间隔（毫秒）；缺省 = `DEFAULT_DELEGATE_POLL_INTERVAL_MS`。 */
+  pollIntervalMs?: number
+}
+
+export type SubmitAndWaitBuildTaskResult =
+  | { result: "rejected"; reason: string }
+  | { result: "accepted"; task_handle: string; envelope: Record<string, unknown> }
+
+/** 等待终态的默认上限（`delegate` = submit+wait 的等待窗）。 */
+export const DEFAULT_DELEGATE_WAIT_TIMEOUT_MS = 120_000
+/** 轮询间隔（状态面只读 ⇒ 轮询观测）。 */
+export const DEFAULT_DELEGATE_POLL_INTERVAL_MS = 500
+
+/** 运行时取值（测试可用 `RDDF_DELEGATE_WAIT_TIMEOUT_MS` 缩短）。 */
+export function delegateWaitTimeoutMs(): number {
+  const v = Number(process.env.RDDF_DELEGATE_WAIT_TIMEOUT_MS)
+  return Number.isFinite(v) && v > 0 ? v : DEFAULT_DELEGATE_WAIT_TIMEOUT_MS
+}
+
+/**
+ * `delegate` = submit+wait 的 D2 信封映射（D12 K9）。
+ *
+ * - submit 被拒 ⇒ `{result:"rejected", reason}`（**不**伪造 D2 信封；无 handle、不排队）。
+ * - submit 受理 ⇒ 轮询 D3 状态面直到终态或超时 ⇒ D2 信封（必需字段齐、`validateEnvelope` 通过）。
+ * - 等待超时 / 状态不可判 ⇒ 信封 `terminal=false`、`verification="unknown"`（fail-closed，不伪装完成）。
+ *
+ * ⚠ **交付证据通道缺口（须 architect 裁定）**：D3 状态面只带
+ *   `{task_handle, state, observed_at, summary}`，**不携带交付证据**（归因变更 / 证据范围 / 终止成因）
+ *   ⇒ 本映射**只能**给出 `user_outcome="partial"` + `verification="unknown"`，
+ *   **不得**给出 `completed`/`verified`（ADR-build-side-orchestration D6 的 A/U 归因口径与
+ *   `ADR-delegate-committed-change-evidence` 的证据字段无处承载）。
+ *   ⇒ `delegate` 工具面的 D2 信封切换在证据通道落地前**不得**宣称功能对等。
+ */
+export async function submitAndWaitBuildTask(
+  ctx: any,
+  userInput: UserSubmitInput,
+  opts: SubmitAndWaitBuildTaskOptions = {},
+): Promise<SubmitAndWaitBuildTaskResult> {
+  const submitted = await submitBuildTask(ctx, userInput, {
+    toolContext: opts.toolContext,
+    ...(opts.overrides ? { overrides: opts.overrides } : {}),
+  })
+  if (submitted.result === "rejected") return { result: "rejected", reason: submitted.reason }
+  const handle = submitted.task_handle
+
+  const timeoutMs = opts.waitTimeoutMs ?? delegateWaitTimeoutMs()
+  const pollMs = Math.max(50, opts.pollIntervalMs ?? DEFAULT_DELEGATE_POLL_INTERVAL_MS)
+  const deadline = Date.now() + timeoutMs
+
+  let state: TaskState = "unknown"
+  for (;;) {
+    let items: Array<{ task_handle: string; state: TaskState }> = []
+    try {
+      const q = await queryBuildTasks(ctx, { task_handle: handle }, { toolContext: opts.toolContext })
+      items = q.tasks ?? []
+    } catch {
+      items = []
+    }
+    if (items.length === 0) break // 状态面不可解析 ⇒ 不可判（不无限等）
+    state = items.find((t) => t.task_handle === handle)?.state ?? "unknown"
+    if (state === "terminal") break
+    if (Date.now() >= deadline) break
+    await new Promise<void>((resolve) => setTimeout(resolve, pollMs))
+  }
+
+  const observedAt = new Date().toISOString()
+  const terminal = state === "terminal"
+  const summary = terminal
+    ? "任务已到达终态；但状态面不携带交付证据与终止成因 ⇒ 不据此宣称完成。"
+    : state === "unknown"
+      ? "等待超时或状态不可判：任务未确认到达终态（不伪装完成）。"
+      : "任务尚未到达终态（等待超时）：不伪装完成。"
+  const built = buildEnvelopeFromLegacyOutcome({
+    outcome: "unknown",
+    summary,
+    observedAt,
+    terminal,
+  })
+  if (!built.ok) {
+    // fail-closed：信封形状不合法 ⇒ 不返回半合法信封（构造等价的最小合法信封并标 unknown）
+    return {
+      result: "accepted",
+      task_handle: handle,
+      envelope: {
+        schema_version: 2,
+        user_outcome: "partial",
+        terminal: false,
+        summary,
+        decisions: [],
+        open_questions: [],
+        risks: [],
+        needs_user_decision: [],
+        verification: "unknown",
+        provenance: "backend_self_report",
+        observed_at: observedAt,
+      },
+    }
+  }
+  return { result: "accepted", task_handle: handle, envelope: built.envelope }
 }

@@ -25,15 +25,18 @@ import {
   isDangling,
   isStalled,
   stalledThresholdMs,
-  cancelToolDefinition,
+  // ⚠ **别名导入 = 旧形状实现**（D12 切换批保留的回滚路径）：本文件钉的是**旧 front 协议呈现**
+  //   的机制语义（槽位 / ledger / 停机证据 / 单写者），**不是** D3 前端工具面
+  //   （D3 面见 `tests/front-d3-tool-surface.test.ts`）。
+  cancelLegacyToolDefinition as cancelToolDefinition,
   contextMessageIds,
-  dispatchToolDefinition,
+  dispatchLegacyToolDefinition as dispatchToolDefinition,
   exceedsLimit,
   isRunning,
   listDelegatedSessions,
   maxActiveBackends,
-  sessionsToolDefinition,
-  suspendToolDefinition,
+  sessionsLegacyToolDefinition as sessionsToolDefinition,
+  suspendLegacyToolDefinition as suspendToolDefinition,
   waitBriefConsumed,
 } from "../lib/delegate-async.ts"
 import { __pendingStops, backfillPairEntry, canonicalRoot, detectForeignInstances, ensureInstanceStamp, enterStopGuard, leaveStopGuard, readPairs, registerSession, slotOccupants, slotBusyHolders, stillRunning, writePairs } from "../lib/delegate-core.ts"

@@ -549,6 +549,14 @@ export interface LegacyOutcomeEnvelopeInput {
   observedAt: string
   /** 风险文案（如 force 路径「槽位已释放但未确认停机」）。 */
   riskText?: string
+  /**
+   * 调用方的**权威终态判定**（覆盖由 outcome 推导的默认值）。
+   *
+   * ⚠ 只在「终态事实已由权威来源确认、但 outcome 语义不足以推导」时使用
+   *   （例：D3 状态面观测到 `terminal`，但无法区分「取消」与「自然结束」⇒ 交付证据不可判）。
+   *   不得用它把**非终态**说成终态。
+   */
+  terminal?: boolean
 }
 
 export type LegacyOutcomeEnvelopeResult =
@@ -575,7 +583,8 @@ export function buildEnvelopeFromLegacyOutcome(input: LegacyOutcomeEnvelopeInput
 
   // D2/D12：unknown / 来源不明 interrupted **不得**生成终态信封（terminal=false）；
   // 仅明确映射为终态（cancel/force/tombstone/vanished、succeeded/unverified/failed）才 terminal=true。
-  const terminal =
+  // ⚠ 调用方给出的权威终态判定（`terminal`）优先于推导值 —— 但只允许「确认是终态」方向的覆盖。
+  const derivedTerminal =
     mapped.terminal === true
       ? true
       : mapped.terminal === false
@@ -583,6 +592,7 @@ export function buildEnvelopeFromLegacyOutcome(input: LegacyOutcomeEnvelopeInput
         : input.outcome === "unknown" || input.outcome === "interrupted"
           ? false
           : true
+  const terminal = input.terminal === true ? true : input.terminal === false ? false : derivedTerminal
   const userOutcome = mapped.user_outcome ?? "partial"
   const verification = mapped.verification ?? "unknown"
   const risks: string[] = []
