@@ -3625,7 +3625,9 @@ export function dispatchToolDefinition(ctx: any): any {
       },
       remove: {
         type: "boolean",
-        description: "完成后是否删除工程 session（**须用户确认**；缺省保留以便审计）。",
+        description:
+          "完成后是否删除工程 session（**须用户确认**）。" +
+          "⚠ **异步派发面不代为删除**（派发即返回，没有「完成」钩子）—— 需清理请用终止动作（可带 remove）。",
       },
     },
     required: ["project_dir", "task", "goal", "acceptance"],

@@ -102,6 +102,9 @@
 
 | 项 | 归属 | 说明 |
 |---|---|---|
+| **旧形状断言的「迁移」方式（本批偏离字面口径）** | builder（本批已做，登记口径） | handoff 原文要求「迁移 `tests/delegate-async.test.ts` 中钉旧形状/reason 码的断言」。本批**未逐条改写**那 162 条用例，而是：① 该文件**继续**钉旧形状实现（**别名导入** `*LegacyToolDefinition`）⇒ 单写者 / ledger / 槽位 / 停机证据的**安全语义覆盖不减**；② 新增 `tests/front-d3-tool-surface.test.ts`（16 例）**正面**钉 D3 面（入参去内部化 + 注入不被采信 + 三种结果枚举 + 终态幂等 + force 风险文案 + 旧码不外泄）。**理由**：逐条改写 162 条用例会**丢掉**旧形状的机制覆盖（那些用例断言的是 ledger 行 / pair 态 / 停机证据，而 D3 面**看不到**这些），且回滚清单要求「find 恰好命中 1 次」⇒ 285 处改名无法用分块锚点表达（故改用别名导入）。⇒ **口径差异已显式登记**，不冒充「已按原文迁移」。 |
+| **异步面 `resume` 入口撤回（本批的功能差异）** | architect（恢复语义另案） | 新 `dispatch` 的 schema **不含** `resume_session`（D12：build 内部字段不进 front 可见 schema；`resume` 不进 D3 控制动作闭集）⇒ **异步面无 resume 入口**：被暂停的任务现在只能 `sessions` 观察或 `cancel` 终止。**同步面 `delegate` 仍保留 `resume_session`**（本批未切其工具面）⇒ 恢复能力**当前仍可达**，但只在同步面。⇒ 登记为**功能差异**（非缺陷），恢复语义入口按 ADR D12 另案。 |
+| **异步面 `remove` 字段当前是空操作（功能差异）** | architect（另案补宿主侧删除） | D12 要求 `remove`（"完成后删除工程 session，须用户确认"）进 front submit 面 ⇒ 本批**保留**该字段（与契约一致）；但**异步派发即返回，没有「完成」钩子** ⇒ 宿主侧**不**执行删除（旧 `dispatch` 同样只把 `brief.remove` 传下去、无人消费）⇒ 工具 description 已**如实**写明「异步派发面不代为删除」并指向终止动作。**同步面 `delegate` 已实现**（`brief.remove` ⇒ wait 结束后 `ctx.session.remove`）⇒ 异步面的清理能力**当前可达**（用 `cancel` + `remove`），但不是「提交时声明、完成后自动删」。⇒ 登记为**功能差异**（非缺陷）。 |
 | 旧 ADR 消费面修订（D10 逐份） | architect（Task 7） | 本批**未**改旧 ADR 正文（ADR 明确「不本批顺手改」）。 |
 | 双协议 contract test（build adapter × 非 build mock 同构） | architect + builder | 本批**未**新增非 build mock 夹具。 |
 | `delegate` 工具面 D2 信封切换 | architect（受 G-1 阻塞） | 见 §4.1。 |

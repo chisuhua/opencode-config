@@ -228,6 +228,17 @@ describe("D3 工具面 · dispatch（D3 submit）", () => {
     expect(r.result).toBe("accepted")
     expect(isOpaqueTaskHandle(r.task_handle)).toBe(true)
   })
+
+  test("`remove` 是确认面而非删除动作：异步面**不代为删除**后端 session（如实钉住该功能差异）", async () => {
+    const dir = repo("submit-remove")
+    const { ctx, sessions } = createFakeCtx({ idPrefix: "ses_d3rm" })
+    const r = await runTool(dispatchToolDefinition(ctx), payload(dir, { remove: true }), { sessionID: "ses_front_s4" })
+    expect(r.result).toBe("accepted")
+    // 异步派发即返回 ⇒ 宿主侧没有「完成」钩子 ⇒ 后端 session **仍在**（清理走 cancel + remove）
+    expect(sessions.size).toBe(1)
+    const d = dispatchToolDefinition({} as any)
+    expect(String(d.input?.properties?.remove?.description ?? "")).toContain("不代为删除")
+  })
 })
 
 describe("D3 工具面 · sessions（D3 status 只读面）", () => {
