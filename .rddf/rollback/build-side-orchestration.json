@@ -195,5 +195,11 @@
         "content": "{\n  \"current_role\": \"general\",\n  \"updated_at\": \"2026-12-24T00:00:00Z\"\n}\n"
       }
     ]
+  },
+  "last_drill": {
+    "sha": "8662fbd39909b0da3f206ea4bdcb2aff6556bf42",
+    "at": "2026-12-25",
+    "result": "pass",
+    "content_hash": "5850d211477211da0550cf2643a449a62824b1a1b24146c2aed3880706d39873"
   }
 }
