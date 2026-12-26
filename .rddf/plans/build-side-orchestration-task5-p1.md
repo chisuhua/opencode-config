@@ -34,6 +34,7 @@
   - 需改既有测试（`tests/delegate-async.test.ts` / `delegate-tool.test.ts` 等）到新契约（builder）+ readiness 证据（`.rddf/reviews/front-switch-readiness.md`）。
   - 依赖：**前置 2**（`task_handle` 持久化另案，必过 `ADR-host-control-state-evidence-isolation` 证据隔离评估）结论落地。
 - **不做**：不新建 lib 文件（避免 `EXPECTED.lib` 治理面闸门）；不改 `pair.json`/`ledger.jsonl`/`.role.lock` 写面；不引入持久 run 状态机；不把 `resume` 加进 `CONTROL_ACTIONS`；不升 `schema_version`；不改旧 ADR 消费面（D10 切换后）。
+  ⚠ **历史口径标注（不改写历史决策）**：「不升 `schema_version`」已被 **D13.2** 取代 ⇒ 契约现已升 **`schema_version=3`**（+ 可选 `delivery_evidence`）；「不改旧 ADR 消费面」仍成立（按 D10 于**切换之后**逐份修订）。
 
 ---
 
@@ -110,6 +111,7 @@
   - accepted + wait 终态（succeeded∧verified / unverified / failed / unknown）⇒ D2 信封，`validateEnvelope` ok；
   - wait 未知/超时 ⇒ 信封 `terminal=false`、`verification="unknown"`；
   - 信封必需字段齐（schema_version=2 / provenance=`backend_self_report` / observed_at RFC3339）；枚举冲突 fail-closed；`unverified` 措辞义务（不宣称完成）。
+    ⚠ **历史口径标注（不改写历史决策）**：`schema_version=2` 已被 **D13.2** 取代 ⇒ 现为 **`schema_version=3`**（+ 可选 `delivery_evidence`；落地提交 `71bc615`）。
 - [x] **Step 2** → 红；**Step 3（绿）**实现；**Step 4** 跑绿。
 
 ### Task 5（Phase B — 工具层接线 / 切换；需 architect + 前置 2，另批）

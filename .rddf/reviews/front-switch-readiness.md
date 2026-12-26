@@ -1,18 +1,21 @@
 # front 切换 readiness 证据（ADR-build-side-orchestration D12）
 
-> **日期**：2026-12-25｜**起草**：builder（handoff Task 6 机制面切片）｜**状态**：**机制面最小切片已落地；D12 切换整体未达标；切面（注册面）仍钉旧形状**
+> **日期**：2026-12-25（2026-12-27 接手会话更新切面状态）｜**起草**：builder（handoff Task 6 机制面切片）｜**状态**：**机制面最小切片已落地；D12 切换整体未达标；切面（注册面）仍钉旧形状；治理面已重写（未提交）**
 > **真源**：`docs/adr/ADR-build-side-orchestration.md` D12（前置1 / 前置2 / 工具面 / 切换门槛与证据）；命名权威：`docs/front-user-interface-contract.md`（D2/D3）
 > **计划**：`.rddf/plans/build-side-orchestration-task5-p1.md` Phase B（任务 5 = 工具层接线/切换）
 
 ## 0. 一句话结论（先说不夸大）
 
-**四个异步工具的 D3 协议形状实现已落地并有正/负向用例钉住；但 D12「切面」**尚未生效** —— 注册面**逐字未改**
-（`plugins/delegate.ts` 与切面前完全一致 ⇒ front 行为零变化；`prompts/front.md` §八：切换门槛未满足 ⇒ front 行为仍按既有 Accepted ADR）；① `delegate`（submit+wait）的工具面尚未切
-（D2 信封的**交付证据通道缺口已裁定** = D13.2，2026-12-26 用户取选项 ① ⇒ 契约升 `schema_version=3` + 新增 `delivery_evidence`；**实现待 builder 切换批**）；
-④ `cancel` 对 `suspended` 条目的授权缺口**已裁定** = D13.1（同日同选项 ① ⇒ 授权状态集扩到含 `suspended`；**实现待 builder**，且须与目标态 D3 控制路径**行为隔离** ⇒ legacy `cancel` 保持 S5；另须先落地「墓碑无出边」写面守卫）；
-② 治理面（`prompts/front.md` 时态翻转 / `opencode.jsonc` 能力投影 /
-`tests/config-guards.test.ts` 守卫对照表）未动（architect 批）；③ 双协议 contract test 与 **D12 收口**的 oracle→critic 审 + 用户签批未做
+**四个异步工具的 D3 协议形状实现已落地并有正/负向用例钉住；D13.1（G-4）与 D13.2（G-1）的**机制面**也已落地（`d620369` / `71bc615`）；但 D12「切面」**尚未生效** —— 注册面**逐字未改**
+（`plugins/delegate.ts` 与切面前完全一致 ⇒ front 行为零变化）；① `delegate`（submit+wait）的工具面**尚未切**
+（D2 信封的交付证据通道 = D13.2，2026-12-26 用户取选项 ① ⇒ 契约升 `schema_version=3` + 新增 `delivery_evidence`；**机制已落地** `71bc615` ⇒ 只剩「工具面切换」一步）；
+④ `cancel` 对 `suspended` 条目的授权缺口 = D13.1（同日同选项 ① ⇒ 授权状态集扩到含 `suspended` + legacy 行为隔离 + 墓碑无出边写面守卫；**机制已落地** `d620369`）；
+② 治理面（`prompts/front.md` 分面现行态重写 / `prompts/plan.md` 分面读法 / `tests/config-guards.test.ts` 守卫对照表）**已改（2026-12-27，architect；未提交）**
+—— 口径 = 「异步面 D3 现行 / 同步 `delegate` 面未切」；critic 第 3 轮（用户批准）的 3 SHOULD_FIX + 3 NITS **已全部闭合**（证据见 `.rddf/reviews/front-switch-governance-review.md` §3.3）；`opencode.jsonc` 能力投影**逐字不变**（工具名与权限动作名未变 ⇒ AC23 守卫仍绿 ⇒ 本批无需 diff）；
+③ 双协议 contract test 与 **D12 收口**的 oracle→critic 审 + 用户签批**未做**
 （D13 增量审稿见 `.rddf/reviews/adr-build-side-orchestration-d13-review.md`）。**
+⇒ **剩余缺口 = 切面注册面（`plugins/delegate.ts`）+ 消费面（`docs/front-delegate-*.md`）+ 回滚清单锚点重切（6 份）+ D12 收口**（builder 机制批 → architect Task 7 → 审 + 签批）。
+⚠ **中间态窗口（治理面已改 / 注册面未切）**：`opencode.jsonc` 的 front agent 以 `{file:./prompts/front.md}` **实时读工作树** ⇒ **切面同批提交前不得新开 front 会话**（新治理面 + 旧 runtime ⇒ 照新载荷调旧工具 ⇒ 被 schema 拒）。
 ⇒ **AC-1 / AC-2 / AC-3、V02 / V04、V20–V27 保持未勾**；本文件**不**宣称 D12 readiness。
 
 ---
@@ -89,19 +92,17 @@
   ⇒ **真源**：`docs/adr/ADR-build-side-orchestration.md` D13.2（判据 V27）；审稿留档 `.rddf/reviews/adr-build-side-orchestration-d13-review.md`。
 - **本批（builder 机制面）处置不变**：只交付**机制面能力**（`submitAndWaitBuildTask`）+ 保守映射（fail-closed：`verification=unknown`）；
   **不切 `delegate` 工具面**，**不**宣称 `delegate` 功能对等。
-- **实现待做（builder 切换批）**：契约文档升 `schema_version=3` + 增 `delivery_evidence`；校验器 `lib/front-contract.ts` 的 `SCHEMA_VERSION` 2→3；
-  adapter 产出 `delivery_evidence`；既有 `schema_version:2` 测试夹具迁移；`delegate` 工具面切 D2 信封。
+- **实现状态（2026-12-27 更新）**：契约文档升 `schema_version=3` + 增 `delivery_evidence`；校验器 `lib/front-contract.ts` 的 `SCHEMA_VERSION` 2→3（**现值 3**）+ `validateDeliveryEvidence`；adapter 产出 `delivery_evidence`；既有 `schema_version:2` 测试夹具迁移；`submitAndWaitBuildTask` 的窗口归因 / 落定判据 ⇒ **已落地**（`71bc615`，2026-12-26）。**剩余** = `delegate` 工具面切 D2 信封（切面批，builder）。
   ⚠ **原子性边界（ADR D13 后果段「真实原子性边界」）**：G-1 的**内部**必须同一提交（契约文档 + 校验器 + 全部 D2 生产者 + 消费方 + 夹具）⇒ 旧注册路径不调 `validateEnvelope` ⇒ **可先于切面落地**；⚠ 但「只升版本 + 加字段」**不能**闭合 G-1 —— 证据生产链与完成判据**另属新增工作量**（正常完成到不了 D3 终态 ⇒ 完成判据须另立；归因窗口游标须在异步链路上建立）⇒ 判据必须含**行为判据**（ADR V27 ③「假绿防线」），否则「恒 `delivery_evidence: null` + `partial/unknown`」的实现也能满足旧判据。
 
-### 4.2 G-2 治理面未动 —— architect 批
+### 4.2 G-2 治理面 —— ✅ **已改（2026-12-27，architect；未提交）** ⇒ 缺 **切面同批落** 与 **机制面清话术**
 
-- `prompts/front.md` §八 时态翻转与 §1–§7 条款迁移（当前 §八仍是 D12 目标态 + 「门槛未满足前不生效」）。
-- `opencode.jsonc`（真源 `opencode.jsonc.opencode-go`）能力投影。
-- `tests/config-guards.test.ts` 守卫对照表：旧守卫 `AC10-⑤`（dispatch 的 description 必须写明
-  「verifier 必填」与「resume 重填」）在本批**仍绿**（新 dispatch 的 description 保留了过渡说明），
-  但其**语义已陈旧**（front 已不再传这些参数）⇒ 须 architect 改写为 D3 口径，
-  并**同时清掉** D3 description 里那段「旧路径的基线（base）、verifier 取证基线与续接（resume）等内部参数已由构建侧适配器编译」
-  的过渡话术（它**只**为保住陈旧守卫而存在；切面时它会误导读者以为 `resume` 仍可用 —— 而异步面已撤回该入口）。
+- `prompts/front.md`：§八 时态已改为**分面现行态**（异步面 = D3 现行 / 同步 `delegate` 面 = 未切目标态），§1–§7 已迁到分面口径（§2.2 四步控制 / §3.1 表 A（异步 D3 载荷）+ 表 B（同步旧口径）/ §3.3 A + B / §六 分面排障表）⇒ **已改**。
+- `prompts/plan.md`：分面读法（工具表带「面」列 + 硬规则 1–4 分面）⇒ **已改**。
+- `tests/config-guards.test.ts`：守卫对照表已改（旧守卫退役 + 新增「D12 front 分面现行态治理」组：分面时态 / 旧 reason 码不得作为现行 / §3.1 表 A ≡ `dispatchD3ToolDefinition` schema 派生守卫）⇒ **已改**。
+- `opencode.jsonc`（真源 `opencode.jsonc.opencode-go`）能力投影：**逐字不变**（工具名与权限动作名未变 ⇒ AC23 守卫仍绿 ⇒ 本批无需 diff）。
+- ⚠ **仍缺（builder 机制面，同批落）**：旧守卫 `AC10-⑤` 要求的「清掉 D3 description 里那段『旧路径的基线（base）、verifier 取证基线与续接（resume）…已由构建侧适配器编译』的过渡话术」**尚未清**（⇒ 该守卫**当前红**，机制面 M-1b 的交接地）—— 该话术会误导读者以为 `resume` 仍可用（异步面已撤回该入口）。
+- ⚠ **治理面批与机制面必须同批提交**：治理面已改而注册面未切 ⇒ `prompts/front.md` 实时生效 ⇒ **窗口期不得新开 front 会话**（见 §0）。
 
 ### 4.3 G-3 幂等 / 恢复的已知局限（依 Task 4 裁决「选 B」登记）
 
@@ -115,7 +116,7 @@
 - **不宣称**：本 readiness **不得**被解读为「完整恢复」或「幂等已兑现」。
   （依据：`.rddf/reviews/task-4-idempotency-persistence-decision.md` §3-B；`.rddf/reviews/task-handle-persistence-evidence-isolation.md` §9）
 
-### 4.4 G-4「被暂停的任务无法被真正终止」—— **✅ 已裁定（architect D13.1，2026-12-26 用户取选项 ①）** ⇒ 目标态能力缺口已闭合，**实现待 builder**
+### 4.4 G-4「被暂停的任务无法被真正终止」—— **✅ 已裁定（architect D13.1，2026-12-26 用户取选项 ①）** ⇒ 目标态能力缺口已闭合，**机制已落地（`d620369`）**
 
 - **事实（仍成立）**：旧 `cancel` 的授权释放只接受 `expectedStates: ["active","dispatching"]`
   （`lib/delegate-async.ts` 的 `releaseSlotAuthorized` 调用点）⇒ 墓碑只对**正在跑 / 投递中**的任务产生。
@@ -136,9 +137,10 @@
   ⇒ **该模式下「暂停后可终止」的**非 force** 路径仍不可达**（⚠ `force` 只跳证据门、不跳授权门 ⇒ `cancel({force:true})` **仍可达墓碑**；保守侧；闭合需另案裁定，**不得**放松严格模式；单实例下 `running0=false` 无附加要求 ⇒ 证据门可通过）。
   ⇒ **取代** `ADR-front-stop-ownership` D1/S5 的 `suspended` 分支（`idle` 一支不变 ⇒ backlog `cancel-idle-tombstone` **未闭合**）；过渡期旧 S5 仍是行为真源。
   ⇒ **真源**：`docs/adr/ADR-build-side-orchestration.md` D13.1（判据 V26）；审稿留档 `.rddf/reviews/adr-build-side-orchestration-d13-review.md`。
-- **实现待做（builder 切换批）**：**三处门同时**处理（`lib/delegate-async.ts`）：① `cancel` 入口预检（`idle`/`suspended` 早退，在证据门之前）② `releaseSlotAuthorized` 的非占槽早退（在 `claim_gen`/`expectedStates` 判定之前 ⇒ **只扩 `expectedStates` 不生效**）③ 映射层判定（`slot_already_released` → 目标态「真终止 ⇒ `succeeded`」）+ 与 legacy 路径的**隔离开关**；
+- **实现状态（2026-12-27 更新）**：**已落地**（`d620369`，2026-12-26）—— `lib/delegate-async.ts`：**三处门同时**处理（`lib/delegate-async.ts`）：① `cancel` 入口预检（`idle`/`suspended` 早退，在证据门之前）② `releaseSlotAuthorized` 的非占槽早退（在 `claim_gen`/`expectedStates` 判定之前 ⇒ **只扩 `expectedStates` 不生效**）③ 映射层判定（`slot_already_released` → 目标态「真终止 ⇒ `succeeded`」）+ 与 legacy 路径的**隔离开关**；
   墓碑行 + `claim_gen` bump；`cancel` 映射层把「对 `suspended` 真终止」如实映射（不再是 `cancel_not_terminated`）；
   迁移说明（用户暂停后原打算 resume ⇒ 将得到「已终止」）。
+  **剩余** = 切面注册面（`plugins/delegate.ts`）+ 消费面 + 锚点重切（builder 切换批）。
   ⚠ **原子性边界**：G-4 的**机制**必须同一提交（隔离开关 + 三处门 + 映射层 + 写面守卫）⇒ **可先于切面落地**；⚠ 真正拦路的门是**写面守卫**（墓碑无出边）—— 守卫未落地 ⇒ 旧 resume 仍可复活墓碑 ⇒ 幽灵写入者。
 
 ### 4.5 其它未完成项
@@ -172,6 +174,12 @@
    `opencode.jsonc` 能力投影；`tests/config-guards.test.ts` 守卫对照表（旧守卫改写/退役 → 新守卫，含清掉 D3 description 里的过渡话术）。
 3. **证据**：`front-switch-readiness.md` 更新切面状态 + 用户签批。
 
+**当前进度（2026-12-27，architect 接手会话登记）**：① **治理面 = 已改（未提交）** —— `prompts/front.md` / `prompts/plan.md` / `tests/config-guards.test.ts` 三件套按「异步面 D3 现行 / 同步 `delegate` 面未切」重写（critic 第 3 轮的 3 SHOULD_FIX + 3 NITS 已闭合，见 `.rddf/reviews/front-switch-governance-review.md` §3.3）；`opencode.jsonc` 能力投影**逐字不变**（无需 diff）；
+② **注册面 = 未切**（`plugins/delegate.ts` 仍导入 legacy 工厂）—— 属 builder 机制批（M-1a）；
+③ **消费面 + 回滚清单锚点重切 = 待 builder**（M-3 / M-4；⚠ **锚点必须对「治理面已改」的最终内容重切**，否则 `find` 命中数会再漂一次）；
+④ **证据与签批 = 待 D12 收口**（AC-1/2/3、V02/V04、V20–V27 + 用户签批）。
+⇒ **切面同批落（治理面 + 机制面 + 消费面 + 锚点）尚未发生** ⇒ **本文件不宣称 D12 readiness**；且 **窗口期不得新开 front 会话**（见 §0）。
+
 ⚠ **切面（Task 5 注册面 + 治理面）同批落**：G-4 / G-1 两项裁定均已给出（2026-12-26 用户取选项 ①）⇒ 切面时两项**机制**须已就位。⚠ **但「G-4 与 G-1 必须同批」不是正确性硬约束**（两者正交，只落一面不产生契约/ADR 矛盾，只是另一面维持原未实现状态）⇒ 真实原子性边界 = ① G-1 v3 内部原子（契约文档 + 校验器 + 生产者 + 消费方 + 夹具同一提交）② G-4 机制原子（隔离开关 + 三处门 + 映射层 + 写面守卫同一提交）③ **切面**（注册面 + `prompts/front.md` §八 + `opencode.jsonc` + 守卫对照表同批翻转）。⇒ ①② **可先于切面落地**（旧注册路径不调 `validateEnvelope` ⇒ 升版不改变 front 行为 ⇒ 切换前的 readiness 举证不被阻塞）。
 
 ---
@@ -204,4 +212,7 @@
   ⇒ 按 README「共享删除型 = 后退役者删条目」只能后者并入，**且** `build-side-orchestration` 的独立 drill 会因 `lib/build-adapter.ts` 被删而红
   ⇒ 两侧互锁 ⇒ **须另案裁定**（组清单合并 / 把 D3 载体移出被删文件 / 接受「两者同批回滚」）。⇒ 本批**不改组清单**（改则证据失效且无法重跑）。
 - 演练：本清单的隔离副本 drill **ok: true**（回滚后副本内 `bun test tests/` exit 0）；基线 sha / content_hash 见清单的 `last_drill` 字段（避免正文与回填互指）。
+- ⚠ **锚点重切与 drill 回填 = 待 builder（切面批 M-4）**：治理面已改（2026-12-27）⇒ **实测 6 份清单 `find` 命中 0 次**（`delegate-knowledge-delivery` / `delegate-slot-kernel` / `front-user-interface-boundary` / `governance-paths-config` / `plan-delegate` / `role-class-write-set`；证据 = `bun test tests/rollback-manifests.test.ts` 的 `find_count` 报错）；`build-side-orchestration.json` 的 `find` **逐字包含** `lib/delegate-async.ts` 的 D3 dispatch 过渡话术与「当前未注册」注释块 ⇒ **机制面 M-1b/M-1d 落地后**它同样会漂 ⇒ **同批重切 + 新增 `plugins/delegate.ts` 回滚 edit**（否则回滚会留下悬空 import）。
+  ⇒ **V8 流程**（清单内容实质改动 ⇒ 必须）：撤 `last_drill` 退 `proving` → 隔离副本 drill PASS → 回填 `last_drill{sha, at, result, content_hash}` 转回 `active`（两提交模式）；⚠ `delegate-slot-kernel.json` 的**独立 drill 结构性互锁**（它删 `lib/delegate-async.ts`，而幸存的 D3 面测试仍 import 它 ⇒ 副本必红）⇒ 按 `.rddf/reviews/front-switch-governance-review.md` §6-1 的裁定处理：**不得改锚点却保留旧 `last_drill`**。
+  ⇒ **锚点重切必须对「治理面已改 + 机制面已改」的最终内容做**（治理面本轮已改 ⇒ M-4 不能沿用旧 `find` 文本）。
 - ⚠ **回滚顺序**（ADR D4/D10 / V12）：先停止新提交并**排空/确认无活跃写入者** → 再按清单回退 → 恢复旧 front 协议呈现。

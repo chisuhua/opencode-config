@@ -126,6 +126,16 @@ export default Plugin.define({
 - **`setup()` 只做注册**：location 销毁会中止未 settle 的 setup（见 §7.3），耗时工作必须放工具 `execute`；
 - **`setup()` 里禁止写盘**：全局插件目录对每个 location 各加载一次（同进程多实例）。
 
+⚠ **注册面 = D3 形状（切面已生效，2026-12-27）**：`plugins/delegate.ts` 注册的是
+`delegateToolDefinition`（**同步面**，语义逐字不变）+ `dispatchD3ToolDefinition` / `sessionsD3ToolDefinition` /
+`suspendD3ToolDefinition` / `cancelD3ToolDefinition`（**异步面 = D3 协议形状**）。
+旧形状实现（`dispatchToolDefinition` / `sessionsToolDefinition` / `suspendToolDefinition` /
+`cancelToolDefinition`）**不再注册**，降为**回滚路径**（行为逐字不变，仍被 adapter 内部调用
+⇒ 单写者准入 / 槽位 / 停机证据 / ledger 语义**不回退**）。
+⚠ **对外身份随之改变**：异步面的公开身份**只有 `task_handle`**（opaque）⇒ 出参不再出现
+`session_id` / `role_class` / 旧 reason 码；控制结果只取契约枚举
+（`accepted` / `succeeded` / `rejected` / `unsupported` / `unknown`）。
+
 插件 ctx 能力面（实测枚举）：`agent aisdk app command credential event experimental generate integration
 location mcp model options permission plugin provider reference rpc session shell skill storage tool vcs
 websearch worktree`。本项目的插件**只用** `tool`（注册工具）与 `session`（建/驱动/读取工程 session）；
@@ -199,13 +209,18 @@ agent：  agent.front / agent.plan 各五项 = "allow"              → 仅这�
 `dispatch` / `sessions` / `suspend` / `cancel` 与既有 `delegate` **共用同一张槽位表**
 （落 `pair.json`，键 = **`workRoot`**）。要点：
 
+⚠ **对外身份 vs 内部台账是两回事**：切面后**对外**只暴露 `task_handle`（opaque）与 D3 状态枚举；
+下表的 `dispatching` / `active` / `idle` / `suspended` / `tombstone` 是**内部台账态**（`pair.json`），
+由适配器翻译成对外的 `accepted` / `running` / `suspended` / `terminal` / `unknown`
+⇒ ⚠ **正常跑完一轮不会自动变 `terminal`**（只有终止 / 墓碑才是）；对外**不暴露**占槽者身份。
+
 | 概念 | 规则 |
 |---|---|
 | **槽位键** | `workRoot`（`abs(git rev-parse --show-toplevel)`）⇒ 同一仓的不同 linked worktree **各自一槽**；同一工作树内一次一个 |
 | **占槽态** | `dispatching`（简报已投递但**未确认消费**）/ `active`（已确认消费）。两种都占槽 |
 | **非占槽态** | `idle`（已登记未占槽）/ `suspended`（被暂停、可续）/ `tombstone`（终态） |
 | **常驻 vs 活跃** | 同一工作树可**常驻多个**后端（`idle`/`suspended`），同一时刻只有一个占槽 |
-| **切换** | **四步由 front 编排**（`ADR-front-cancel-release` D5）：`sessions` 找占槽者 → `suspend`（优雅，可续）→ 失败则 `cancel`（**证据门控**）→ 仍失败则 `cancel(force:true)`（**须先向用户说明该后端可能仍在写这个工作树**）→ `dispatch/resume`（跨 session 的 interrupt+prompt 无法与上游投递原子化） |
+| **切换** | **四步由 front 编排**（`ADR-front-cancel-release` D5）：`sessions` 找目标任务的 `task_handle` → `suspend`（优雅，**保留上下文、非终态**）→ 失败则 `cancel`（**证据门控**）→ 仍失败则 `cancel(force:true)`（**须先向用户说明该后端可能仍在写这个工作树**）→ 再 `dispatch`。⚠ **异步面内没有恢复入口**（`dispatch` 不收 `resume_session`）；未终止的已暂停任务仍可经**同步面**旧入口续接；**对已暂停任务 `cancel` 才是永久不可逆** |
 | **停机证据门控** | `suspend` 与 `cancel` **共用同一条**判据（`wait` + 判活为假 +（基线在跑时）终态水位线前移）；`interrupt` 的返回值**只作诊断字段**，**不决定**是否放槽。证据不足 ⇒ `cancel` **整单拒绝**（不墓碑、不放槽）+ 落 `event:"cancel_refused"`；`cancel_pending` 钉住该条目 ⇒ **reconcile 不得自动放行** |
 | **投递 ≠ 消费** | `prompt()` 返回 = **已入队**；消费 = 该简报的 `message.id` 出现在 `session.context()` 的消息 id 集合里。`dispatching` 只可 `cancel`（旧简报会抢先跑） |
 | **翻转执行者** | 同步 `delegate` 在 `wait` 返回时自翻转 `idle`；`dispatch` 派发的后端靠**每次派发时的 reconcile**（锁外查活体 → 锁内重验 → 锁内翻转）。⚠️ **例外**：被 `cancel_pending` 钉住的条目**不得**被 reconcile 自动放行（刚被拒绝释放的后端可能还在写） |
@@ -312,7 +327,7 @@ front 用 `cat /etc/passwd` **成功执行**（泄漏内容）。
 | 时刻 | 发生什么 | 可观测证据 |
 |---|---|---|
 | t0 | 用户说话 → front 判类为"实施性" | front 文本 |
-| t1 | front 组 brief（必填 5 项；`dispatch` 另 `goal_key`） | front 文本里的字段 |
+| t1 | front 组 brief（**同步面**：必填 5 项；**异步面 D3**：只收用户级载荷 `project_dir`/`task`/`goal`/`acceptance` + 可选 `idempotency_key`/`grants`/`remove`） | front 文本里的字段 |
 | t2 | front 调 `delegate` 工具 | 工具调用记录（`delegate {...}`） |
 | t3 | 插件校验 brief + canonical_root + resume | 工具返回 / 抛错 |
 | t4 | 组 permissions、create 工程 session | 服务端 `session` 记录（agent=build、目录=工程根） |
@@ -422,6 +437,14 @@ await ctx.tool.transform((editor: any) => {
 
 漏任一处 → 模型填了但插件拒、或插件收了但模型不填。**第 3 项有单测兜底**（schema 断言），
 第 4 项没有 → 改完必须实跑一次真实委托。
+
+⚠ **两面两套契约**（切面后，2026-12-27）：上表是**同步面 `delegate`**（旧 brief 契约，13 字段 / 必填 5）。
+**异步面 `dispatch`（D3）** 只收**用户级载荷**（`project_dir` / `task` / `goal` / `acceptance` + 可选
+`idempotency_key` / `grants` / `remove`）⇒ 改异步面字段要联动的是
+`lib/delegate-async.ts::dispatchD3ToolDefinition` 的 schema + `compileUserSubmit`（适配器编译）
++ `prompts/front.md` §3.1 **表 A** + `tests/config-guards.test.ts` 的「表 A ≡ D3 schema」派生守卫。
+⚠ **内部编排字段**（`scope` / `role_class` / `base` / `goal_key` / `plan_ref` / `agent` / `constraints` /
+`resume_session`）**不进异步面 schema** ⇒ 异步面只能派 `builder`、也无法收窄后端可改范围。
 
 ### 6.5 扩展权限模型
 
@@ -679,7 +702,8 @@ python3 -c "import json,re;json.loads(re.sub(r'^\s*//.*$','',open('opencode.json
 | **front** | 用户交互内核 agent；只对话 + 委托 |
 | **工程 session** | agent=build 的工程 session，跨目录存在于目标工程 |
 | **delegate** | 唯一的委托插件工具 |
-| **brief** | front → 工程 session 的结构化交接单（13 字段，其中必填 5；`dispatch` 另必填 `goal_key`） |
+| **brief** | front → 工程 session 的结构化交接单（**同步面**：13 字段，其中必填 5；**异步面 D3**：只 4 项用户级载荷 + 3 项选填，内部编排字段由适配器派生） |
+| **task_handle** | **异步面**的唯一公开身份（opaque）；跨会话 / 未知 / 过期 ⇒ 不可判 |
 | **grants** | 用户预批的特殊操作，随 session permissions 一次性定型 |
 | **pair** | front session ↔ 工程 session 的登记（pair.json） |
 | **scope 强制点** | scope → edit 规则，使 scope 外改不动（权限层） |

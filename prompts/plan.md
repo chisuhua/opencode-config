@@ -47,15 +47,17 @@
 
 工程实施**只有一条通道**：`delegate` 插件的五个工具（`delegate` / `dispatch` / `sessions` / `suspend` / `cancel`）。`subagent` **不能**用来拉可写 agent 干实施（它没有登记、台账、单槽、scope 检测、停机证据门控）。
 
-| 你要什么 | 用哪个 |
-|---|---|
-| 派一个任务、当场拿结果 | `delegate`（同步：建/复用 → 投递 → 等 → 返回） |
-| 并发多任务、先不等 | `dispatch`（异步：投递后立即返回） |
-| 查后端状态（只读） | `sessions` |
-| 先切走、稍后继续 | `suspend` |
-| 目标作废 | `cancel` |
+⚠ **分面现行态（2026-12-26 切换批后）**：`dispatch` / `sessions` / `suspend` / `cancel` = **异步面（D3，已切、现行）**；`delegate` = **同步面（未切，仍按旧口径）**。两面入参 / 出参**不通用**（详见 `prompts/front.md` §2.2 / §3.1）。
 
-**选类：本次派发是哪一个角色类的工作**（`role_class`，缺省 `builder`）：
+| 你要什么 | 用哪个 | 面 |
+|---|---|---|
+| 派一个任务、当场拿结果 | `delegate`（同步：建/复用 → 投递 → 等 → 返回；**旧 outcome 字段**） | 同步 |
+| 并发多任务、先不等 | `dispatch`（异步 D3 submit：**只收用户级载荷** → 受理即返回 `{result, task_handle}`） | 异步 |
+| 查任务状态（只读） | `sessions`（异步 D3 状态面：`{task_handle, state, observed_at, summary}`） | 异步 |
+| 先切走 | `suspend`（异步 D3 控制；⚠ **异步面内**不再保留「之后可 resume」语义） | 异步 |
+| 目标作废 | `cancel`（异步 D3 控制；⚠ 对 `suspended` 也是**真终止**） | 异步 |
+
+**选类：本次派发是哪一个角色类的工作**（`role_class`，缺省 `builder`）—— ⚠ **仅同步面 `delegate` 适用**；异步面 `dispatch` 恒为 `builder`（见上表）：
 
 | 任务形态 | `role_class` | 后端能写什么 |
 |---|---|---|
@@ -96,7 +98,7 @@ owns: .rddf/state/verifier/<name>.json, .rddf/state/verifier/<name>.audit.jsonl,
 - 该字段现在**始终生效**：缺省 `builder`；非法值（`null` / 空串 / 其它）直接抛；`kind=knowledge` 与它互斥。
 - 你自己**不写** ADR / 验收报告：`architect` / `verifier` 类也是**派发**出去的（写动作只发生在后端 session 内）。
 
-**派发参数**：必填 `project_dir`（工程根绝对路径）、`task`（任务原话）、`goal`（一句话目标）、
+**派发参数**（同步面 `delegate` · 旧口径 · 现行）：必填 `project_dir`（工程根绝对路径）、`task`（任务原话）、`goal`（一句话目标）、
 `scope`（允许变更的路径前缀数组）、`acceptance`（可判定的验收判据）。选填参数的语义见
 `prompts/front.md` 的参数表与工具 description（两处均已由守卫钉住，**不在此复制**）。
 其中 `base`（本次派发的基线）**对 `role_class=verifier` 是必填**（不填 ⇒ 派发被拒）。
@@ -104,9 +106,12 @@ owns: .rddf/state/verifier/<name>.json, .rddf/state/verifier/<name>.audit.jsonl,
 `git rev-parse <ref>^{commit}` 解析出 sha 并记下**，把**这个 sha** 填进 `base`（40 位 sha 是合法 ref）
 ⇒ 派发与后续 `resume` 用**同一个 sha** ⇒ 基线不漂；跨会话只需把这个 sha 传下去。
 
+**派发参数（异步面 `dispatch` · D3 · 现行）**：**只收用户级载荷** —— 必填 `project_dir` / `task` / `goal` / `acceptance`，
+选填 `idempotency_key` / `grants` / `remove`。⚠ **没有** `scope` / `role_class` / `base` / `goal_key` / `plan_ref` / `agent` / `constraints` / `resume_session`（build 内部字段，由 adapter 派生）⇒ 发过去会被 schema 拒绝。⇒ **需要收窄范围 / 需要 architect·verifier 类 / 需要 `base` ⇒ 走同步面 `delegate`**。
+
 **五条硬规则**：
 
-1. **派可写实施必须带 `plan_ref`**：引用一个**已存在**的计划文件（accepted roots：`.rddf/plans/**`、`.rddf/improvements/**`、`.rddf/roadmap/**`、`openspec/changes/*/proposal.md`）。没有计划就不要派 —— 先写计划。知识类（只读）后端不带 `plan_ref`。
+1. **派可写实施必须带 `plan_ref`**（**仅同步面**）：引用一个**已存在**的计划文件（accepted roots：`.rddf/plans/**`、`.rddf/improvements/**`、`.rddf/roadmap/**`、`openspec/changes/*/proposal.md`）。没有计划就不要派 —— 先写计划。知识类（只读）后端不带 `plan_ref`。⚠ **异步面 `dispatch` 不收 `plan_ref`** ⇒ 异步派发无法携带计划引用 ⇒ **要带计划引用就必须走同步面**。
 
 <!-- 机读投影：下面这块是 `lib/delegate-core.ts::PLAN_REF_ROOTS` 的**逐字副本** ——
      守卫按**精确比对**校验（多一个根 / 少一个根 / 改一个字符 ⇒ 红）。
@@ -118,10 +123,11 @@ owns: .rddf/state/verifier/<name>.json, .rddf/state/verifier/<name>.audit.jsonl,
 .rddf/roadmap/**
 openspec/changes/*/proposal.md
 -->
-2. **同一工作树同时只允许一个后端在跑**（单槽，与谁派发无关）。派发被拒时错误信息会给出**占槽者 session id** —— 那不是你派的后端，别去动它。
-   - **plan 优先**（`ADR-plan-delegate-engineering-session` D7）：若占槽者是 **front** 的后端，plan **不自动抢占**（不替 front 决定何时停）—— 按拒绝信息里的 `owner=front` 提示走：① 请 front 侧 release；② 由用户协调；③ 等它自己跑完。若占槽者也是 plan 的（你自己的另一个会话），照常 `suspend` 它再派。
-3. **`dispatch` 返回 ≠ 任务完成**：它只证明简报已投递并被确认消费。要结论：用 `sessions` 查，或改用 `delegate` 同步等。
-4. **切换是四步**：`sessions` 找占槽者 → `suspend(X)`（保留上下文，之后可 resume）→ 失败才 `cancel(X)`（终止，永久不可 resume）→ 再派。
+2. **同一工作树同时只允许一个后端在跑**（单槽，同步/异步共用同一张槽位表）。**拒绝信号分面读**：
+   - **同步面 `delegate`**：占槽被拒以**报错**返回，错误信息含占槽者信息与 owner 提示 —— 那不是你派的后端，别去动它。按 D7（plan 不自动抢占 front）走：① 请 front 侧 release；② 由用户协调；③ 等它自己跑完。
+   - **异步面 `dispatch`（D3）**：被拒**不抛错**，返回 `{result:"rejected", reason}`，**不含占槽者 session id 或 owner 提示**。`sessions` **只列你的会话名下的任务**：名册里有目标 ⇒ 按硬规则 4 处理；名册里没有 ⇒ 占槽者属于别的会话（front 或其它 plan 会话）⇒ 你拿不到它的 `task_handle`，跨会话 `suspend`/`cancel` 只会回 `unknown`（**格式非法**才回 `rejected`）⇒ **不要盲试 `suspend`，交用户协调**。
+3. **`dispatch` 返回 ≠ 任务完成**：它只证明简报已投递并被确认消费。**已用异步面派出的任务 ⇒ 以 `sessions` 的 `state`/`summary` 与 `rddf feedback`、工程侧证据判进展（完成判据以 `rddf feedback list` 为准）；今后要当场拿交付结论的任务 ⇒ 派发时就走同步面 `delegate`（B）**。
+4. **切换是四步（异步面 D3 读法）**：`sessions` 找目标 `task_handle` → `suspend(handle)` → 失败才 `cancel(handle)`（**真终止**）→ 再派。⚠ 异步面**内**没有恢复入口，但 `suspend` **保留上下文、非终态** ⇒ 未终止的已暂停任务仍可经**同步面**旧入口带上下文续接（须用户知情同意）；⚠ **对已暂停任务 `cancel` 才是永久不可逆**（之后连同步续接也会被拒）。⚠ 异步面**看不到**占槽者身份（出参只有 `task_handle`）⇒ 名册里没有该任务时**交用户协调**，不要盲操作。⚠ **`cancel` 对任何状态皆**终态、不可逆**（D13.1 新增的是「**已暂停态同样可被终止**」——此前暂停态无法真正终止）。
 5. **`HANDOFF:` 首行 = 交回，不是完成** ⇒ 走下方「交回后的收尾三问」小节（证据优先级 + 三条 resume 禁令）。
 
 **派不出去 / 被拒时**：把约束写回计划（补不变量、补 acceptance），并告诉用户卡在哪；**不要**改用 `subagent` 拉可写 agent 绕过门控。
@@ -193,9 +199,10 @@ openspec/changes/*/proposal.md
 | ③ 续接还是重派 | 见下方三条禁令 | `last_assistant_text` 首行 → `outcome` / `state`（`sessions` 佐证） |
 
 **证据优先级（有序，不得并列）**：`rddf feedback` 新增条目 **>** `last_assistant_text` 首行 **>** `outcome` / `state`。
+- ⚠ **分面**：证据②的 `last_assistant_text` 首行 `HANDOFF` **仅同步面可得**（异步面工具返回不含后端汇报文本）⇒ 异步面判定交回与否，以证据①的 `rddf feedback` 新增条目与工程证据为准。
 
-- **`outcome=succeeded` + `state=idle` 不等于完成** —— `idle` 只证明回合结束、槽已释放。
-- 异步面**没有**完成信号：触发点是「用户回来」或「你下次读 `sessions` 看到 `running=false`）—— 完成判据以 `rddf feedback list` 为准；**不必等 `state=idle`**（槽位释放是惰性 reconcile，见 ADR D5）。
+- **同步面的 `outcome` / `state` 不等于完成** —— 槽位释放只证明回合结束。
+- 异步面**没有**完成信号：D3 `sessions` 出参**没有** `running` 布尔字段、状态枚举里也没有「空闲」这一档（跑完一轮会呈现为受理态，正常跑完一轮也**不会**自动到终态）⇒ **不要**按布尔值或某一档状态判完成；完成判据以 `rddf feedback list` 为准。
 - **增量记账**：派发时记 `last_feedback_id`（`rddf feedback list <proposal>` 的输出里带该字段），收尾只认 `created_at` 晚于派发时刻的条目；**新增为空且首行为 `HANDOFF:` ⇒ 以文本 5 项正文为准**（`rddf` 写不进时的兜底，不是异常）。
   - ⚠ **派发时刻 / 记账缺失**（历史派发、上下文丢失、并发多后端）⇒ **退到优先级链 ②**（首行 + 文本 5 项正文），**不得凭猜测取条目**、不得把上一轮的记录当本轮的。
 - **5 项模板**（缺一即无效）：① `kind`；② 阻塞点；③ 需要什么决策；④ 已完成 / 未完成；⑤ 建议的下一步指令草案。

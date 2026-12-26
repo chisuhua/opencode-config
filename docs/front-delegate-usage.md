@@ -9,7 +9,10 @@
 - **front session**：跟你对话的前台。它不碰代码，只做三件事——判意图、读状态、组委托。
 - **工程 session**：真正干活的 session（agent=`build`，跑完整角色矩阵），在目标工程目录里改文件、跑测试。
 - **delegate 插件的五个工具**：front → 工程 session 的**唯一门控出口**（`~/.config/opencode/plugins/delegate.ts`）：
-  `delegate`（同步等结果）/ `dispatch`（异步派发）/ `sessions`（只读看进度）/ `suspend`（暂停可续）/ `cancel`（终止）。
+  `delegate`（**同步面**：派发并当场等结果）/ `dispatch`（**异步面**：受理即返回）/ `sessions`（**异步面**：只读看进度）/
+  `suspend`（**异步面**：暂停，保留上下文）/ `cancel`（**异步面**：终止，终态不可逆）。
+  ⚠ **两面不通用**：异步面四个工具走 **D3 协议形状**（入参 = **用户级载荷**；出参 = `task_handle` / `state` / `result` 枚举）；
+  同步面 `delegate` 仍是**旧口径**（收完整简报；返回 `outcome` 等旧字段）。
 
 ```
 你 ──对话──▶ front ──delegate 工具──▶ 工程 session（build）──▶ 改文件 / 跑测试
@@ -73,8 +76,13 @@ opencode run --agent front "把 tests/ 下缺的那几个用例补上"
 
 front 组 brief 时用下面这张表（**你只提供素材，front 负责填**）。
 
-**必填恰 5 个**（`lib/delegate-core.ts` 的 `required`）：`project_dir` / `task` / `goal` / `scope` / `acceptance`；
-`dispatch` 另多一个 `goal_key`（也是必填）。其余为选填 —— 但 `role_class` 是 **front 派发前必读**（决定后端能写什么），
+⚠ **两面字段不通用**（切面后）：**同步面 `delegate`** 收**完整简报**（下表 A）；**异步面 `dispatch`** 只收**用户级载荷**（下表 B）——
+把 A 的字段发给 `dispatch` 会被**直接拒绝**（schema 不接受额外字段）。
+
+**A. 同步面 `delegate`（旧口径 · 现行）**
+
+**必填恰 5 个**（`lib/delegate-core.ts` 的 `required`）：`project_dir` / `task` / `goal` / `scope` / `acceptance`。
+其余为选填 —— 但 `role_class` 是 **front 派发前必读**（决定后端能写什么），
 `base` / `plan_ref` 在特定 `role_class` / 派发方下**转为必填**。
 
 | 字段 | 必填 | 含义 | 缺了会怎样 |
@@ -84,17 +92,34 @@ front 组 brief 时用下面这张表（**你只提供素材，front 负责填**
 | `goal` | ✅ | 一句话目标（产物是什么） | front 问你 |
 | `scope` | ✅ | **允许改动的路径**（相对工程根或绝对） | 校验拒绝（知识 session 可传空数组；宁可窄不可宽） |
 | `acceptance` | ✅ | **怎么算完成**（能跑的命令 / 能勾的条目） | front 问你 |
-| `goal_key` | **仅 `dispatch`** | 幂等键（同 key 复用同一后端） | `dispatch` 校验拒绝 |
+| `goal_key` | **仅旧 `dispatch`（已退役）** | 幂等键（同 key 复用同一后端） | 旧 `dispatch` 校验拒绝 |
 | `agent` | 选填 | 会话类型：`build`（默认，工程）或只读 agent（知识） | 默认 `build`；知识类任务 front 会显式指定 |
 | `role_class` | 选填（**front 必读**） | 本次派发的**能力类**：`builder`（缺省）/ `architect` / `verifier`——决定后端能写什么，`scope` 越出该类上限即被拒 | 缺省 `builder` |
 | `base` | 选填（**`role_class=verifier` 必填**） | 取证基线（git ref）；相对 ref 会随 HEAD 漂移 ⇒ 填解析后的 sha | verifier 类校验拒绝 |
 | `plan_ref` | 选填（**plan 派可写实施时必填**） | 计划文件引用（accepted roots 是闭集，见 §6） | 校验拒绝 |
-| `resume_session` | 选填 | 续接既有后端 session（**同 session 内不能换 `role_class`**；新增 `grants` 不生效，见 §7 救援） | 新建 session |
+| `resume_session` | 选填 | 续接既有后端 session（**同 session 内不能换 `role_class`**；新增 `grants` 不生效，见 §7 救援）⚠ **只有同步面能续接**（异步面无恢复入口） | 新建 session |
 | `remove` | 选填 | 完成后删除工程 session（默认 `false`，否则与 pair 一起累积） | 保留 session |
 | `constraints` | 选填 | 额外禁止（"不要 commit""别动 X"） | — |
 | `grants` | 选填 | 你已批准的特殊操作（见 §5）；知识 session 一律不接受 | — |
 
-### `scope` 是硬边界（会被权限层强制）
+**B. 异步面 `dispatch`（D3 · 现行）**
+
+| 字段 | 必填 | 含义 | 缺了会怎样 |
+|---|---|---|---|
+| `project_dir` | ✅ | 工程根绝对路径 | front 问你 |
+| `task` | ✅ | 你的原话 | 校验拒绝 |
+| `goal` | ✅ | 一句话目标（产物是什么） | front 问你 |
+| `acceptance` | ✅ | **怎么算完成**（能跑的命令 / 能勾的条目） | front 问你 |
+| `idempotency_key` | 选填 | 幂等键（1–128 字符、**不含任何空白 / 控制字符**）：同一键重复提交返回首次结果；同一键不同内容 ⇒ 冲突拒绝；缺省**不承诺**去重 | — |
+| `grants` | 选填 | 你已批准的特殊操作（见 §5） | — |
+| `remove` | 选填 | 完成后是否删除工程 session（**须用户确认**）⚠ **异步派发面不代为删除**（派发即返回，没有「完成」钩子） | 问用户 |
+
+⚠ **异步面没有** `scope` / `role_class` / `base` / `goal_key` / `plan_ref` / `agent` / `constraints` / `resume_session`
+（构建内部编排字段，由适配器派生）⇒ 两条直接后果：
+① **异步面只能派 `builder`**（类选择由适配器决定）⇒ 要派 architect / verifier **走同步面 `delegate`**；
+② **异步面无法收窄后端的可改范围**（派生范围 = 整个 `project_dir`）⇒ 范围敏感的任务**走同步面**。
+
+### `scope` 是硬边界（**仅同步面 `delegate`**；会被权限层强制）
 
 `scope` 不是建议：工程 session 的 `edit` 权限在建立时就被定成「scope 内 allow、scope 外 deny」。
 **scope 外的文件它改不动**——实测中它试图改 scope 外的 `README.md` 时被权限层拒绝，并主动停下上报
@@ -134,6 +159,26 @@ grant `edit` 会让 `scope` 的强制点失效）。
 
 ## 6. 结果怎么读
 
+⚠ **两面读法不同**：**异步面**（`dispatch` / `sessions` / `suspend` / `cancel`）只返回 **D3 形状**；
+**同步面**（`delegate`）仍返回**旧 `outcome` 等字段**。
+
+### 6.1 异步面（D3 · 现行）
+
+| 工具 | 返回 | 你该怎么理解 |
+|---|---|---|
+| `dispatch` | `{result:"accepted", task_handle}` 或 `{result:"rejected", reason}` | **受理 ≠ 任务完成**。`task_handle` 是**不透明标识**（唯一能认任务的凭据）；被拒时**没有**标识、**不排队**，`reason` 是用户级粗粒度原因串（**不含**占槽者身份），**不作为分支判据** |
+| `sessions` | `{tasks:[{task_handle, state, observed_at, summary}]}`（不传参 = 名册；传 `task_handle` = 查单任务） | 只读状态。`state` ∈ 受理中 / 执行中 / 已暂停 / 已终止 / 未知。⚠ **正常跑完一轮不会自动变「已终止」** ⇒ **不要**等它变终态才判完成；「受理中」是「已受理但还没在跑」的合集，**不要**一律说成「还在排队」 |
+| `suspend` / `cancel` | `{action, result, ...}` | `result` ∈ 成功 / 被拒 / 未知（契约枚举）。⚠ **旧 reason 码已退役**（`wait_no_op` / `slot_already_released` / `degraded_no_evidence` / `foreign_instance` / `pinned` 等**不再出现在出参里**）⇒ **不按码分支**，按 `result` + `forcedAvailable` + `sessions` 的 `state` 判读（`message` 是给你看的原因文本，不是分支键） |
+
+- **`unknown` ≠ 成功也 ≠ 失败**（不可判）⇒ 明说「没拿到可信结果」，可重试一次；**不得**当成完成。
+- **停机证据不足** ⇒ `rejected` **且带 `forcedAvailable: true`** ⇒ 这**唯一**一种才是「证据不足、force 出口可用」⇒ 要么等 + 重试，要么**先向用户说明「该后端可能仍在写这个工作树」并取得同意**后 `force`。
+- **其它 `rejected`**（没有 `forcedAvailable`）⇒ **不是**证据不足（已不占槽 / 授权或归属被拒 / 标识格式非法）⇒ **不要 force**（force 只跳证据门、**不跳授权门**）。
+- **force 放行返回的「成功」** ⇒ **不表示已停机**（带风险文案）⇒ 不得说「已安全终止」。
+- **`cancel_pending` 是台账字段**，不在出参面 ⇒ 异步面看不到它，只能从台账读。
+- ⚠ **异步面拿不到交付结论**（没有 `outcome` / `last_assistant_text` 等旧字段）⇒ 已异步派出的任务只能靠 `sessions` 的状态、委托台账与工程侧证据判进展；**要当场拿结论的任务 ⇒ 派发时就走同步面 `delegate`**。
+
+### 6.2 同步面 `delegate`（旧口径 · 现行）
+
 `delegate` 返回一段 JSON，front 会转述给你。看这几个字段：
 
 | 字段 | 你该关心什么 |
@@ -169,63 +214,54 @@ grant `edit` 会让 `scope` 的强制点失效）。
 | `outcome: unknown` | 让 front 重试一次；两次都 unknown 就是环境问题，看排障表 |
 | 工程 session 说"任务没做完" | 追问它卡在哪一步；不要直接换个 session 重来（会丢上下文） |
 
-### `suspend` 失败时的三种形态（看 `reason`，不要一律重试）
+### `suspend` / `cancel` 失败时怎么看（D3 口径：按 `result` 分支，不按旧码分支）
 
-`suspend` 返回 `suspended:false` 时，**`reason` 决定下一步**：
+⚠ **旧 reason 码已退役**（`wait_no_op` / `slot_already_released` / `degraded_no_evidence` / `foreign_instance` /
+`pinned` / `slot_reclaimed` … **不再出现在 D3 出参里**）⇒ **不要按码分支**，按 `result` + `forcedAvailable` + `sessions` 的 `state` 判读：
 
-| `reason` | 含义 | 该做什么 |
+| `result` | 含义 | 该做什么 |
 |---|---|---|
-| `slot_already_released`（常带 `idempotent:true`） | 该后端**已不在占槽**（此前已释放过） | **不用再 `suspend`、也不必 `cancel`** |
-| `wait_no_op` | 停机确认已返回、但仍判定**可能仍在跑**（可能被再次唤起） | **不要反复重试 `suspend`**；先停下其它派发，确认它确实在跑再走「切换四步」的第 3 步（`cancel`） |
-| `degraded_no_evidence` | 该运行时的 `session.wait` 不可用 ⇒ 无正面证据 | 走「切换四步」的第 3 步（`cancel`）（有意的保守侧，不是故障） |
+| 成功（非 force） | 动作真的做了（暂停 = 已暂停；终止 = 已确认停机 + 让出工作目录 + 置终态） | 可进入下一步 |
+| 成功（**force 放行**） | **不表示已停机**（带风险文案） | 向用户呈现「该后端可能仍在写这个工作树」；**不得**说「已安全终止」 |
+| **被拒 + `forcedAvailable: true`** | **停机证据不足**（该后端**可能还在写**这个工作树） | 等 + 重试，或**先向用户说明风险并取得同意**后 `force` |
+| 被拒（**没有** `forcedAvailable`） | 不是证据不足（已不占槽 / 幂等未处置、授权或归属被拒、标识格式非法） | **不要 force**；用 `sessions` 查 `state`（已不占槽 ⇒ 可直接重派）；授权 / 归属问题 ⇒ 交用户协调 |
+| **未知** | **不可判**（可能已发生部分取消动作 ⇒ **不等于「确定没终止」**） | 先只读 `sessions` 复查 `state`；仍不可判 ⇒ 交用户决策；未明前**不**派新任务、**不** force |
 
-另有 `slot_reclaimed` / `slot_state_changed`：槽位归属在停机窗口内已被别的派发改动 ⇒
-本次**未释放**槽位 ⇒ 用 `sessions` 确认当前占槽者再决定。
+- `force` **只跳过停机证据门控**，**不跳过授权门控**（归属不对时仍然拒绝）。
+- 台账留痕：`ledger.jsonl` 落 `event:"cancel_refused"` / `event:"cancel_forced"` / `event:"cancelled"` 行；
+  `cancel_pending` 是**台账字段**（不在出参面）。
 
-### 切换工作树：四步（`cancel` 有停机证据门控）
+### 切换工作树：四步（D3 口径 · 异步面按 `task_handle` 操作）
 
 `cancel` **不是**「按一下就放槽」：它会先**确认该后端真的停了**（与 `suspend` 同一条判据），
 证据不足 ⇒ **整单拒绝**（不终止、不释放槽位）⇒ 该后端**可能仍在写**这个工作树。
 
 ```
-0. sessions            ⇒ 找占着这个工作树的后端 X（占槽者以台账为准，不看 metadata）
-1. suspend(X)          ⇒ 优雅路径；成功 ⇒ 槽已释放 ⇒ 跳 4
-2. suspend(X) 失败     ⇒ 进 3
-3. cancel(X)           ⇒ 证据门控
+0. sessions            ⇒ 找目标任务的 task_handle 与 state（只列本 front session 名下的任务）
+1. suspend(handle)     ⇒ 优雅路径；成功 ⇒ 状态面转「已暂停」⇒ 跳 4
+2. suspend(handle) 失败 ⇒ 先用 sessions 复核 state（已是已暂停/已终止 ⇒ 跳 4）；否则进 3
+3. cancel(handle)      ⇒ 证据门控
      成功 ⇒ 跳 4
-     被拒 ⇒ 工作树被「正确地」占着（X 可能还在写）⇒ 二选一：
-       3a 等 + 重试：过几秒重试 cancel(X)
-       3b cancel(X, {force:true}) ⇒ 强制放行
+     被拒（带 forcedAvailable）⇒ 该后端可能还在写 ⇒ 二选一：
+       3a 等 + 重试：过几秒重试 cancel(handle)
+       3b cancel(handle, {force:true}) ⇒ 强制放行
            ⇒ 必须先向用户说明「该后端可能仍在写这个工作树」
 4. dispatch(Y)         ⇒ 同一工作树
 ```
 
-`cancel` 被拒时 `reason` 的含义：
+⚠ **异步面看不到占槽者身份**（出参只有 `task_handle`）⇒ 名册里没有目标任务时 ⇒ 可能是别的会话或 plan 的任务
+⇒ **交用户协调**，不要盲试 `suspend` / `cancel`（跨会话标识 ⇒ 只会回「未知」）。
+⚠ **「暂停」≠「立刻不可恢复」**：异步面**内**没有恢复入口，但 `suspend` **保留上下文、非终态**
+⇒ **未终止**的已暂停任务仍可经**同步面 `delegate`** 带上下文续接（须用户知情同意）；
+⚠ **对已暂停任务 `cancel` 才是永久不可逆**（之后连同步续接也会被拒）。
 
-| `reason` | 含义 | 该做什么 |
-|---|---|---|
-| `wait_no_op` / `still_running` | 停机确认后仍判定**可能仍在跑** | 等 + 重试，或 `force:true`（先向用户说明风险） |
-| `wait_timeout` | 停机确认窗口内没拿到终态证据 | 等 + 重试，或 `force:true`（先向用户说明风险） |
-| `degraded_no_evidence` / `unreadable` | 无正面证据 / 读失败 | 等 + 重试，或 `force:true`（先向用户说明风险） |
-| `slot_already_released`（常带 `idempotent:true`） | 该后端**当前不占槽** | 幂等 no-op，**不必**再 `cancel` |
-| `slot_reclaimed` / `slot_state_changed` / `slot_entry_gone` | 台账状态与你的判断不一致 | 用 `sessions` 确认当前占槽者，**不要**硬来 |
+### 多实例部署（D3 口径：不可按部署形态预判结果）
 
-- 返回里带 `pinned:true` ⇒ 该条目已被**钉住**（`pair.json` 的 `cancel_pending`）⇒
-  下一次派发的自动回收**不会**放掉它 ⇒ 必须显式处理（重试 `cancel` 或 `force:true`）。
-  `pinned:false` 且带 `pin_reason` ⇒ 钉不住（归属在窗口内已变）⇒ 先用 `sessions` 确认占槽者。
-- `force:true` **只跳过停机证据门控**，**不跳过授权门控**（槽位已被别人认领时仍然拒绝）。
-- 台账留痕：`ledger.jsonl` 落 `event:"cancel_refused"` 行（被拒，带 `reason`）或
-  `event:"cancel_forced"` 行（强制放行）；成功终止落 `event:"cancelled"` 行。
-- 对**当前不占槽**的后端（台账 `state` 为 `idle`/`suspended`），`cancel` 是**幂等 no-op**
-  （不终止、不墓碑）—— 槽位本就不占，无需释放。
+若本 state dir 里**有 ≥2 个存活实例**（另一个 opencode 进程也在用这个仓），本实例**看不到**别的实例上的 execution
+⇒ 无法确认该后端已停。⚠ **这种情形可能表现为「未知」（不可判），也可能表现为「被拒 + `forcedAvailable`」（证据不足）**
+⇒ **一律按上表的 `result` 分支判读**，不要按「是不是多实例」预判结果。
 
-### 多实例部署（`foreign_instance:true`）
-
-若 `suspend` / `cancel` 的返回里带 `foreign_instance:true`，说明本 state dir 里**有 ≥2 个存活实例**
-（另一个 opencode 进程也在用这个仓）。此时本实例**看不到**别的实例上的 execution ⇒
-无法确认该后端已停 ⇒ 保守地**不释放槽位**。
-
-- 想终止它：走「切换四步」的第 3 步（`cancel`）；证据不足时唯一的出口是 `cancel(X, {force:true})`
+- 想终止它：走「切换四步」的第 3 步（`cancel`）；证据不足时唯一的出口是 `cancel(handle, {force:true})`
   （**先向用户说明「该后端可能仍在写这个工作树」**）。
 - 这是有意的保守侧（宁可占着槽，也不误放）。
 
@@ -253,8 +289,9 @@ grant `edit` 会让 `scope` 的强制点失效）。
 2. **角色登记**：建立后**立刻**写 `<工程>/.rddf/state/pair.json`（pair-v2）与 `role.json` 的
    `sessions` 分区——所以工程 session 开局就拿到自己的角色（`builder`），不会退化成 `general`。
 3. **scope 强制**：scope 外的 `edit` 被拒（权限层）。
-4. **续接**：再次委托时，front 用 `resume_session` 续接**同一个**工程 session（不新建、不丢上下文）。
+4. **续接（仅同步面）**：再次委托时，front 用 `resume_session` 续接**同一个**工程 session（不新建、不丢上下文）。
    访问控制 = 该工程 `pair.json` 里的登记表 + `canonical_root` 一致。
+   ⚠ **异步面没有恢复入口**（`dispatch` 不收 `resume_session`）⇒ 异步派出的任务要续接 ⇒ 走同步面 `delegate`。
 
 ## 9. 常见场景
 
@@ -305,6 +342,7 @@ front 会用 **`dispatch`**（异步派发）分别派出去，每个后端**立
 
 ⚠️ **`dispatch` 返回 ≠ 任务完成**——它只证明"简报已投递并被确认取走"，**不证明活儿干完了**。
 要结论必须问进度（场景 H）或用 `delegate` 同步等。
+⚠️ **异步面拿不到交付结论**（没有 `outcome` / `last_assistant_text` 等旧字段）⇒ 要当场拿结论的任务 ⇒ **派发时就走同步面 `delegate`**。
 
 ⚠️ **同一个工作树仍是一次一个**（单槽）。三个模块在同一仓的同一工作树里 ⇒ 只能串行；
 要真并行，先给每个后端准备独立工作树（`git worktree add`），再分别 `dispatch` 到各自目录。
@@ -315,18 +353,20 @@ front 会用 **`dispatch`**（异步派发）分别派出去，每个后端**立
 
 front 用 **`sessions`** 查看。它是**只读**的——只看不动，**不会**给后端投递任何消息（所以查多少次都不会污染后端上下文）。
 
-返回里会给出整体结论（进行中 / 已终结 / 无可验证交付）以及**每个后端的明细**。
-`无可验证交付` 的意思是"跑完了但没找到可验证的产物"，**不等于**"没有产出"（产物可能落在 git 视野外）。
+返回 `{tasks:[{task_handle, state, observed_at, summary}]}`：`state` ∈ 受理中 / 执行中 / 已暂停 / 已终止 / 未知。
+⚠ **正常跑完一轮不会自动变「已终止」**（只有终止 / 墓碑才是）⇒ **不要**等它变终态才判完成；
+「受理中」是「已受理但还没在跑」的合集（也含「本轮已结束但未终止」），**不要**一律说成「还在排队」。
+⚠ **异步面看不到后端汇报文本**（`summary` 是任务目标摘要，不是后端结论）⇒ 判进展要结合委托台账与工程侧证据。
 
 ### 场景 I：临时切走，稍后再回来
 
 > "先停下 A，让 B 跑；A 那个别丢，晚点接着做。"
 
 front 会用 **`suspend`** 暂停 A（**保留上下文**，不是杀掉），再 `dispatch`/`delegate` 让 B 上。
-之后想回到 A，用**同一个目标**续接即可，A 的历史还在。
 
-⚠️ 如果 A 刚派发、简报还没被确认取走（状态 `dispatching`），front **不能** suspend 它——
-这时只能用 `cancel`（因为那份没被取走的简报会在恢复时抢先执行）。
+⚠ **异步面内没有恢复入口** —— 暂停后**没法在异步面里直接恢复**。但 `suspend` **保留上下文、不是终态**
+⇒ **未终止**的已暂停任务仍可经**同步面 `delegate`** 带上下文续接（front 会先告知你，并让你在「带上下文续接」与「另派新任务」之间选）。
+⚠ 若 A 已被 **`cancel`** 终止（终态）⇒ **不可再续接**，只能新建。
 
 ### 场景 J：这个任务不要了
 
@@ -337,9 +377,9 @@ front 用 **`cancel`**。这是**终止**：后端被标为墓碑，**永久不�
 
 ⚠️ `cancel` 会**先确认该后端真的停了**（与 `suspend` 同一条判据）：
 - 确认停机 ⇒ 墓碑 + 释放槽位（可立刻在同一工作树重派）；
-- **证据不足 ⇒ 整单拒绝**（不终止、不释放槽位）⇒ 返回里带 `reason` ⇒ 该后端**可能仍在写**这个工作树
-  ⇒ 要么等几秒重试，要么 `cancel(X, {force:true})` 强制放行（**先向用户说明「该后端可能仍在写这个工作树」**）；
-- 对**当前不占槽**的后端（台账 `state` 为 `idle`/`suspended`）⇒ 幂等 no-op（不终止、不墓碑）。
+- **证据不足 ⇒ 整单拒绝**（不终止、不释放槽位）⇒ 返回「被拒」且带 `forcedAvailable` ⇒ 该后端**可能仍在写**这个工作树
+  ⇒ 要么等几秒重试，要么 `cancel(handle, {force:true})` 强制放行（**先向用户说明「该后端可能仍在写这个工作树」**）；
+- 对**已暂停**的任务 ⇒ 同样是**真终止**（终态）⇒ **不可再续接**。
 
 ## 10. 排障
 
@@ -348,9 +388,9 @@ front 用 **`cancel`**。这是**终止**：后端被标为墓碑，**永久不�
 | 现象 | 原因 | 处理 |
 |---|---|---|
 | front 工具列表里没有 `delegate` / `dispatch` / `sessions` / `suspend` / `cancel` | 插件没加载 / 服务没重启 | `opencode service restart`，再 `opencode plugin list` 看 `front-delegate` 在不在 |
-| 派发被拒，错误里有个后端 id | 同一工作树已有活跃后端（单槽） | 让 front 先 `suspend` 那个后端再派；或换到另一个 git worktree |
-| `dispatch` 返回 `state: "dispatching"` | 简报已入队但**未被确认消费** | 该后端暂不可 `suspend`；让 front 稍后用 `sessions` 复查，或 `cancel` 后重派 |
-| `sessions` 报「槽位疑似悬挂」 | 登记说占槽、实际已不在跑且超出阈值 | 让 front `suspend` 回收（幂等），之后可重新派发 |
+| 派发被拒（同步面报错 / 异步面返回 `rejected`） | 同一工作树已有活跃后端（单槽） | 异步面**不抛错**、也不给占槽者身份 ⇒ 用 `sessions` 看名册；名册里没有 ⇒ **交用户协调**（可能是别的会话）；同步面报错里会给出占槽者 id ⇒ 走「切换四步」 |
+| 异步面 `dispatch` 返回 `{result:"rejected", reason}` | 不可受理（容量 / 已被占用 / 入参不合 / 投递前失败）⇒ **无标识、不排队** | `reason` 是用户级粗粒度串，**不作为分支判据**；查 `sessions` 确认是否已有在跑的任务 |
+| 异步面 `sessions` 某项 `state:"unknown"` | 状态不可判（可能仍在跑，也可能已结束 / 记录过期） | 明说「没拿到可信状态」；用 `task_handle` 复查一次；**不得**当完成 |
 | front 改了配置没生效 | 后台服务缓存了配置 | `opencode service restart` |
 | front 读某个目录被拒 | `external_directory` 路径白名单 | 正常行为；需要就授权 |
 | `outcome: busy` | 目标工程 session 还在跑 | 等一会儿重试 |

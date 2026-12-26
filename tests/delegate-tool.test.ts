@@ -950,12 +950,13 @@ describe("role_class：同步派发面（AC4 / AC5 / AC8 / AC11 / resume 一致�
   test("AC11：无换类工具入口（注册面只有五个委托工具，无 set_class 一类）", async () => {
     const source = readFileSync(path.join(import.meta.dir, "..", "plugins", "delegate.ts"), "utf8")
     const registered = [...source.matchAll(/editor\.add\((\w+)\(/g)].map((m) => m[1])
+    // ⚠ 切面已生效（2026-12-27）⇒ 异步四个工具注册的是 **D3 形状**工厂；同步 `delegate` 不变。
     expect(registered.sort()).toEqual([
-      "cancelToolDefinition",
+      "cancelD3ToolDefinition",
       "delegateToolDefinition",
-      "dispatchToolDefinition",
-      "sessionsToolDefinition",
-      "suspendToolDefinition",
+      "dispatchD3ToolDefinition",
+      "sessionsD3ToolDefinition",
+      "suspendD3ToolDefinition",
     ])
     expect(registered.some((name) => /class/i.test(name))).toBe(false)
   })

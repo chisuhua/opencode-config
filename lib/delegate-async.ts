@@ -1245,15 +1245,13 @@ export function appendVanishedRow(
   })
 }
 
-// ───────────────────────────── 工具：dispatch（旧形状 · 当前注册面） ─────────────────────────
+// ───────────────────────────── 工具：dispatch（旧形状 · 回滚路径） ─────────────────────────
 //
-// ⚠ **旧形状实现 = 当前注册面**（D12 切换批的「切面」**尚未生效**）：`prompts/front.md` §八 明文
-//   「切换门槛未满足 ⇒ front 行为仍按既有 Accepted ADR（旧路径不移除/不绕过）」，且现行 §1–§7
-//   仍要求按**旧必填字段**调用（`scope` / `goal_key` / `session_id`）⇒ **先切 runtime 会让
-//   front 的现行调用被 schema 拒绝**（D3 面 `additionalProperties:false` + 控制面只认 `task_handle`）。
-//   ⇒ 本文件末尾的 D3 形状实现（`dispatchD3ToolDefinition` 等）**已就绪并被测试钉住**，但**未注册**；
-//   **切换 = 把注册面指过去**（与治理批同批落；配方见 `.rddf/reviews/front-switch-readiness.md` §5）。
-//   这四个实现**行为逐字不变**（回滚路径 + adapter 内部调用目标：单写者准入 / 槽位 / 停机证据 / ledger 语义）。
+// ⚠ **旧形状实现 = 回滚路径**（D12 切换批的「切面」**已生效**，2026-12-27）：注册面已指向本文件末尾的
+//   D3 形状实现（`dispatchD3ToolDefinition` 等）⇒ front 现在看到的是 **D3 协议形状**（用户级载荷 ↔
+//   `task_handle`）。这四个旧形状实现**行为逐字不变**、**不再注册**，但仍被 adapter 内部调用
+//   （单写者准入 / 槽位 / 停机证据 / ledger 语义**不回退**），并作**回滚锚点**
+//   （回滚 = 把注册面指回这四个实现；配方见 `.rddf/reviews/front-switch-readiness.md` §5）。
 
 export function dispatchToolDefinition(ctx: any): any {
   // ⚠ **description 的必填/选填清单必须派生**（从下方 schema 现算）——
@@ -3679,22 +3677,21 @@ function mapCancelPayload(handle: string, p: any): ControlBuildTaskResult {
   return { action: "cancel", result: "unknown" }
 }
 
-// ───────────────────── D12 front 工具面（D3 形状 · 待切面） ─────────────────────
+// ───────────────────── D12 front 工具面（D3 形状 · 当前注册面） ─────────────────────
 
 /**
  * D12 front 工具面：`dispatch` / `sessions` / `suspend` / `cancel` 的 **D3 协议形状**实现。
  *
- * ⚠ **当前未注册**（切面 = 把 `plugins/delegate.ts` 的注册面指过来；与治理批同批落 —— 理由见上方
- *   旧形状实现段的注释与 `.rddf/reviews/front-switch-readiness.md` §5）。本段被
- *   `tests/front-d3-tool-surface.test.ts` 逐项钉住（正/负向）。
+ * ✅ **当前注册面**（切面已生效，2026-12-27）：`plugins/delegate.ts` 注册的即本段四个实现
+ *   （工具名仍是 5 个不变）；本段被 `tests/front-d3-tool-surface.test.ts` 逐项钉住（正/负向）。
  *
  * 真源：`docs/adr/ADR-build-side-orchestration.md` D12（前置1 用户级输入编译 + 工具面口径）；
  *       命名权威：`docs/front-user-interface-contract.md`（D3 submit/status/control 枚举）。
  *
  * 与旧形状的分工（**两段并存，不删旧路径**）：
- * - **旧形状实现**（上方 `dispatchToolDefinition` 等）= 当前注册面（行为逐字不变）。
- * - **本段（D3 形状）** = 目标态实现（用户级载荷 ↔ `task_handle`）；内部机制面复用旧实现的
+ * - **本段（D3 形状）** = 当前注册面（用户级载荷 ↔ `task_handle`）；内部机制面复用旧实现的
  *   单写者准入 / 槽位 / 停机证据 / ledger 语义（**不变**）。
+ * - **旧形状实现**（上方 `dispatchToolDefinition` 等）= 回滚路径（行为逐字不变，仍被 adapter 内部调用）。
  *
  * 不变式（实现必须守）：
  * 1. **公开身份只有 `task_handle`**（opaque）⇒ 输出不得出现 `session_id` / `run_id` / `role_class` /
@@ -3765,8 +3762,8 @@ export function dispatchD3ToolDefinition(ctx: any): any {
       `必填：${requiredNames.join("、")}。` +
       `选填：${optionalNames.join("、")}。` +
       "返回：受理结果 + 一个不透明的任务标识（受理时给出标识；被拒时给出用户级原因，不排队）。" +
-      "旧路径的基线（base）、verifier 取证基线与续接（resume）等内部参数已由构建侧适配器编译，" +
-      "前端只提交用户级载荷。**受理 ≠ 任务完成**：用同一标识查状态。",
+      "只接受用户级载荷；构建侧内部编排参数由适配器派生，**不接受传入**。" +
+      "**受理 ≠ 任务完成**：用同一标识查状态。",
     input,
     options: { permission: ACTION_DISPATCH, codemode: false },
     async execute(input: any, toolContext: any) {
@@ -3842,6 +3839,7 @@ export function suspendD3ToolDefinition(ctx: any): any {
     description:
       "**暂停**一个正在跑的任务：中断它、让出工作目录的使用权，但**保留上下文**。" +
       "与终止的区别：终止是不可恢复的终态；暂停后仍可观察。" +
+      "⚠ **异步面不含恢复入口**（本面无法把已暂停的任务恢复成运行态）。" +
       "返回：动作 + 结果（成功 / 被拒 / 未知等契约枚举）；" +
       "**停机证据不足时不会假装成功**（返回被拒或未知，并说明原因）。",
     input,
@@ -3892,7 +3890,7 @@ export function cancelD3ToolDefinition(ctx: any): any {
       "（**不可恢复**，再派必须新建）。" +
       "⚠️ 只有在确认已停机之后才会让出工作目录：若停机证据不足（该后端**可能还在写**这个工作树），" +
       "本次终止会被**拒绝**；此时可显式加 force 强制放行（**该后端可能仍在写这个工作树**）。" +
-      "只想切走、稍后继续 ⇒ 用暂停。",
+      "⚠ 对**已暂停**的任务终止同样是真终止：**不可再续接**。",
     input,
     options: { permission: ACTION_CANCEL, codemode: false },
     async execute(input: any, toolContext: any) {

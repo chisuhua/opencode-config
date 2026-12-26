@@ -189,19 +189,18 @@ describe("D3 工具面 · 入参 = 用户级载荷（内部字段不进 schema�
     expect(entry?.goal_key?.intent).not.toBe("injected")
   })
 
-  test("注册面仍是 5 个工具（不新增 task/status 工具；resume 不进控制动作闭集）", () => {
+  test("注册面 = 5 个工具（4 个 D3 形状 + 同步 delegate；不新增 task/status 工具；resume 不进控制动作闭集）", () => {
     const source = readFileSync(path.join(import.meta.dir, "..", "plugins", "delegate.ts"), "utf8")
     const registered = [...source.matchAll(/editor\.add\((\w+)\(/g)].map((m) => m[1])
-    // ⚠ 注册面**仍是旧形状**（切面未生效）⇒ 注册的工厂名是 `*ToolDefinition`（旧实现），
-    //   而 **D3 形状**的工厂是 `*D3ToolDefinition`（当前未注册）⇒ 两者**不得**同名。
+    // ⚠ **切面已生效**（D12 切换批，2026-12-27）⇒ 注册面 = 4 个 `*D3ToolDefinition` + 同步 `delegateToolDefinition`
+    //   （旧形状实现 `*ToolDefinition` 降为**回滚路径**，不再注册）。
     expect(registered.sort()).toEqual([
-      "cancelToolDefinition",
+      "cancelD3ToolDefinition",
       "delegateToolDefinition",
-      "dispatchToolDefinition",
-      "sessionsToolDefinition",
-      "suspendToolDefinition",
+      "dispatchD3ToolDefinition",
+      "sessionsD3ToolDefinition",
+      "suspendD3ToolDefinition",
     ])
-    expect(registered.some((n) => n.includes("D3"))).toBe(false)
     expect(CONTROL_ACTIONS).not.toContain("resume")
   })
 })
