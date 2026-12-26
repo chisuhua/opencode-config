@@ -11,7 +11,7 @@ revision_count: 0
 > 登记来源：`ADR-front-user-interface-boundary` D5 / V06；`openspec/changes/archive/2026-12-23-front-user-interface-boundary/design.md` 另案。
 > **本稿性质**：ADR 起草 backlog / 决策输入，**非批准实施计划**；不得据此提前移除过渡期旧路径。立项前置：metis 1 轮 gap 分析完成并回填（已完成，见下）；owner 确认 ADR slug/编号与范围。
 
-> **实施状态**：立项（`openspec/changes/build-side-orchestration-adr/`；proposal 已立；tasks 已落；`ADR-build-side-orchestration` Status=Proposed 待用户签批，签批前不得进入 front 切换）
+> **实施状态**：立项（`openspec/changes/build-side-orchestration-adr/`；proposal 已立；tasks 已落；`ADR-build-side-orchestration` Status=**Accepted**（2026-12-24 用户签批）⇒ 「签批前不得进入 front 切换」这一道门槛**已解除**；⚠ 其余切换门槛（adapter 功能对等 + 双协议 contract test 全绿 + D12 前置）**仍未满足** ⇒ front 切换仍未达标）
 
 ## metis 结论（2026-12-23，planner 侧固定审稿人；批量 1 轮覆盖两份 backlog）
 
