@@ -114,7 +114,7 @@ const OK_HANDLE = `v1_${"o".repeat(22)}`
 
 function baseEnvelope(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    schema_version: 2,
+    schema_version: 3,
     user_outcome: "completed",
     terminal: true,
     summary: "done",

@@ -406,7 +406,7 @@ describe("D3 工具面 · delegate = submit+wait 的 D2 信封映射（机制面
     expect("envelope" in r).toBe(false)
   })
 
-  test("受理后未达终态 ⇒ 信封 terminal=false + verification=unknown（不伪装完成）", async () => {
+  test("受理后未达终态 ⇒ 信封 terminal=false + verification=unknown（不伪装完成）＋ V27 超时分支 delivery_evidence", async () => {
     const dir = repo("sw-timeout")
     const { ctx } = createFakeCtx({ idPrefix: "ses_sw2" })
     const r = await submitAndWaitBuildTask(
@@ -421,9 +421,16 @@ describe("D3 工具面 · delegate = submit+wait 的 D2 信封映射（机制面
     expect(r.envelope.verification).toBe("unknown")
     expect(r.envelope.user_outcome).toBe("partial")
     expect(r.envelope.provenance).toBe("backend_self_report")
+    // V27 ③ 超时分支：delivery_evidence 非 null；still_running=true、no_work_evidence=false；标志位不在顶层
+    const de = r.envelope.delivery_evidence as any
+    expect(de && typeof de === "object" && !Array.isArray(de)).toBe(true)
+    expect(de.still_running).toBe(true)
+    expect(de.no_work_evidence).toBe(false)
+    expect("still_running" in r.envelope).toBe(false)
+    expect("no_work_evidence" in r.envelope).toBe(false)
   })
 
-  test("受理后达终态 ⇒ 信封 terminal=true（仍不得宣称 completed/verified：状态面无证据通道）", async () => {
+  test("受理后达终态 ⇒ 信封 terminal=true（仍不得宣称 completed/verified）", async () => {
     const dir = repo("sw-terminal")
     const { ctx } = createFakeCtx({ idPrefix: "ses_sw3" })
     const tc = { sessionID: "ses_front_sw3" }
@@ -442,5 +449,131 @@ describe("D3 工具面 · delegate = submit+wait 的 D2 信封映射（机制面
     expect(r.envelope.terminal).toBe(true)
     expect(r.envelope.verification).toBe("unknown")
     expect(r.envelope.user_outcome).toBe("partial")
+  }, { timeout: 30_000 })
+
+  // ── V27 ③ 行为判据（D13.2 假绿防线）：落定判据 / 有交付 / 零交付 / 非 null 子字段齐全 ──
+
+  const waitForSession = async (sessions: Map<string, any>, pred: (s: any) => boolean) => {
+    const end = Date.now() + 4000
+    while (Date.now() < end) {
+      for (const s of sessions.values()) if (pred(s)) return s
+      await new Promise((r) => setTimeout(r, 20))
+    }
+    throw new Error("waitForSession timeout")
+  }
+
+  const completeSession = (s: any, outcome: string, messages: any[]) => {
+    for (const m of messages) s.messages.push(m)
+    s.busy = false
+    s.idle = Date.now() + 1000
+    s.outcome = outcome
+  }
+
+  const expectDeliveryEvidenceShape = (de: any) => {
+    expect(de && typeof de === "object" && !Array.isArray(de)).toBe(true)
+    for (const k of [
+      "changed_files",
+      "out_of_scope_files",
+      "changed_files_unattributed",
+      "evidence_base",
+      "evidence_head",
+      "evidence_basis",
+      "scope_check",
+      "host_outcome",
+      "no_work_evidence",
+      "still_running",
+      "artifacts",
+      "write_tool_calls",
+      "model_switched",
+      "final_is_role_opening",
+    ]) {
+      expect(Object.prototype.hasOwnProperty.call(de, k), `delivery_evidence 缺 ${k}`).toBe(true)
+    }
+  }
+
+  test("V27 ③ 窗口内有交付的正常完成 ⇒ terminal=true / still_running=false / delivery_evidence 非空；耗时 < wait 窗 W", async () => {
+    const dir = repo("sw-settled-delivery")
+    const { ctx, sessions } = createFakeCtx({ idPrefix: "ses_swd" })
+    const tc = { sessionID: "ses_front_swd" }
+    const W = 6000
+    const started = Date.now()
+    const pending = submitAndWaitBuildTask(ctx, payload(dir) as any, { toolContext: tc, waitTimeoutMs: W, pollIntervalMs: 100 })
+    // 待简报投递后模拟本轮完成（写盘 + 宿主落定）
+    const s = await waitForSession(sessions, (x) => x.messages.length > 0)
+    writeFileSync(path.join(dir, "b.txt"), "b\n")
+    completeSession(s, "succeeded", [
+      { id: "msg_a1", type: "assistant", content: [{ type: "tool", name: "write" }] },
+    ])
+    const r = await pending
+    const elapsed = Date.now() - started
+    expect(r.result).toBe("accepted")
+    if (r.result !== "accepted") return
+    expect(elapsed).toBeLessThan(W)
+    expect(validateEnvelope(r.envelope).ok).toBe(true)
+    expect(r.envelope.terminal).toBe(true)
+    // 无 host_observed 提供方 ⇒ 不得升级 verified；保持 backend_self_report + partial/unverified
+    expect(r.envelope.user_outcome).toBe("partial")
+    expect(r.envelope.verification).toBe("unverified")
+    expect(r.envelope.provenance).toBe("backend_self_report")
+    const de = r.envelope.delivery_evidence as any
+    expectDeliveryEvidenceShape(de)
+    expect(de.still_running).toBe(false)
+    expect(de.no_work_evidence).toBe(false)
+    expect(de.artifacts).toBe(1)
+    expect(de.changed_files).toEqual(["b.txt"])
+    expect(de.out_of_scope_files).toEqual([])
+    expect(de.evidence_basis).toBe("head")
+    expect(typeof de.evidence_base).toBe("string")
+    expect(typeof de.evidence_head).toBe("string")
+    expect(de.scope_check).toBe("ok")
+    expect(de.host_outcome).toBe("succeeded")
+    expect(de.write_tool_calls).toBe(1)
+    expect(typeof r.task_handle).toBe("string")
+  }, { timeout: 30_000 })
+
+  test("V27 ③ 本轮落定但零交付 ⇒ partial/unverified + delivery_evidence.no_work_evidence=true", async () => {
+    const dir = repo("sw-settled-zero")
+    const { ctx, sessions } = createFakeCtx({ idPrefix: "ses_swz" })
+    const tc = { sessionID: "ses_front_swz" }
+    const pending = submitAndWaitBuildTask(ctx, payload(dir) as any, { toolContext: tc, waitTimeoutMs: 6000, pollIntervalMs: 100 })
+    const s = await waitForSession(sessions, (x) => x.messages.length > 0)
+    // 本轮零交付：无文件变更 / 无写盘调用
+    completeSession(s, "succeeded", [
+      { id: "msg_z1", type: "assistant", content: [{ type: "text", text: "【角色: builder】我可实施代码修改。" }] },
+    ])
+    const r = await pending
+    expect(r.result).toBe("accepted")
+    if (r.result !== "accepted") return
+    expect(validateEnvelope(r.envelope).ok).toBe(true)
+    expect(r.envelope.terminal).toBe(true)
+    expect(r.envelope.user_outcome).toBe("partial")
+    expect(r.envelope.verification).toBe("unverified")
+    const de = r.envelope.delivery_evidence as any
+    expectDeliveryEvidenceShape(de)
+    expect(de.still_running).toBe(false)
+    expect(de.no_work_evidence).toBe(true)
+    expect(de.artifacts).toBe(0)
+    expect(de.changed_files).toEqual([])
+    expect(de.final_is_role_opening).toBe(true)
+  }, { timeout: 30_000 })
+
+  test("V27 ③ 超时分支与落定分支可机判区分：超时耗时 ≈ W 且 still_running=true", async () => {
+    const dir = repo("sw-timeout-vs-settled")
+    const { ctx } = createFakeCtx({ idPrefix: "ses_swt" })
+    const W = 600
+    const started = Date.now()
+    const r = await submitAndWaitBuildTask(ctx, payload(dir) as any, {
+      toolContext: { sessionID: "ses_front_swt" },
+      waitTimeoutMs: W,
+      pollIntervalMs: 100,
+    })
+    const elapsed = Date.now() - started
+    expect(r.result).toBe("accepted")
+    if (r.result !== "accepted") return
+    expect(elapsed).toBeGreaterThanOrEqual(W)
+    const de = r.envelope.delivery_evidence as any
+    expectDeliveryEvidenceShape(de)
+    expect(de.still_running).toBe(true)
+    expect(r.envelope.terminal).toBe(false)
   }, { timeout: 30_000 })
 })

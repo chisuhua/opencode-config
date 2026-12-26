@@ -6,11 +6,11 @@
 
 ## 1. 用户级结果信封（D2）
 
-`schema_version` 必备，当前 = `2`（未知版本 fail-closed；`1` 旧信封同样 fail-closed）。未知字段忽略（不参与逻辑）。
+`schema_version` 必备，当前 = `3`（未知版本 fail-closed；`1`/`2` 旧信封同样 fail-closed）。未知字段忽略（不参与逻辑）。
 
 | 字段 | 类型 | 必需 | 说明 |
 |---|---|---|---|
-| `schema_version` | number | 是 | `2`；未知/更高 ⇒ fail-closed |
+| `schema_version` | number | 是 | `3`；`1`/`2`/未知/更高 ⇒ fail-closed |
 | `user_outcome` | enum | 是 | `completed` \| `partial` \| `needs_user_decision` \| `failed` |
 | `terminal` | boolean | 是 | 是否终态（`false`=阶段汇报） |
 | `summary` | string | 是 | 面向用户结论摘要 |
@@ -22,6 +22,7 @@
 | `provenance` | enum | 是 | `backend_self_report` \| `host_observed`（`host_observed` 仅 host/插件可写） |
 | `observed_at` | RFC3339 | 是 | 观测时刻；缺失/非法 ⇒ 失效呈现（不得静默当有效） |
 | `as_of` | RFC3339 | 否 | 数据截止时刻；存在则须合法 |
+| `delivery_evidence` | object \| null | 否 | 见 §1.3（缺省 = 不可用）；**只出现在 `delegate` 的 `envelope` 内** |
 
 **「不可用」语义**：可不可用的字段以 `null` 表示（禁止空串/占位文本冒充）；未标注可 `null` 的字段为 `null` ⇒ fail-closed。
 
@@ -57,6 +58,31 @@
 - `verification=not_applicable` 且 `user_outcome ∈ {completed, partial}` ⇒ 冲突。
 
 **答复通道**：仅用户直接消息正文（`question` 工具返回不生效）；过期/重复/终态/已取消 ⇒ 拒绝且不执行；答复不构成宽授权。
+
+### 1.3 `delivery_evidence`（可选；D13.2）
+
+`delegate`（submit+wait）的 `envelope.delivery_evidence`：`object | null`；**缺省 = 不可用**；「不可用」写 `null`（不得用空串/占位文本冒充）。**只出现在 `delegate` 的 `envelope` 内**（不得出现顶层 `still_running` / `no_work_evidence`）。
+
+非 `null` 时须为 plain object 且满足下表（**字段缺失 / 类型错 / 枚举非法 ⇒ fail-closed**）；未知子键忽略；**标志位必须存在**（不得靠省略键表达 `false`）。
+
+| 字段 | 类型 | 口径 |
+|---|---|---|
+| `changed_files` | string[] | 可归因集 A 的路径 |
+| `out_of_scope_files` | string[] | A 的子集（**越界结论只认本字段**） |
+| `changed_files_unattributed` | string[] | 不可归因集 U；**只报告**（不归责 / 不判越界 / 不据此回滚） |
+| `evidence_base` | string \| null | 窗口首 HEAD 的 sha；**无 HEAD 可指时 = `null`**（不得用哨兵串） |
+| `evidence_head` | string \| null | 窗口尾 HEAD 的 sha；同上 |
+| `evidence_basis` | enum：`head` \| `no_head` \| `no_repo` | 区分载体：`head` = git 仓库且 HEAD 可解析（base/head 均为 sha 字符串）；`no_head` = git 仓库但 unborn HEAD（base/head 均 `null`）；`no_repo` = 非 git 目录（base/head 均 `null`） |
+| `scope_check` | enum：`ok` \| `unavailable` | 范围核对**可用性**（≠ 越界结论；**不**承担 repo-kind 区分：unborn 与非 git 同为 `unavailable`） |
+| `host_outcome` | string \| null | 宿主侧结论；无 ⇒ `null` |
+| `no_work_evidence` | boolean | 无可归因交付（仍在跑时恒 `false`） |
+| `still_running` | boolean | 仍在跑（仍在跑 ⇒ **不判定**交付） |
+| `artifacts` | number | A 的**文件数**（number，非数组） |
+| `write_tool_calls` | number | 写盘类工具调用数（`shell` 不算） |
+| `model_switched` | boolean | 根因信号 |
+| `final_is_role_opening` | boolean | 辅助信号 |
+
+**三分支取值**（D13.2；三分支下 `delivery_evidence` 均非 `null`）：落定且有交付 ⇒ `terminal=true`（无宿主证据提供方时 `verification=unverified`，不得升级 `verified`）；落定但无可归因交付 ⇒ `partial`/`unverified` + `no_work_evidence=true`；仍在跑 / 超时 ⇒ `verification=unknown` + `still_running=true` + `no_work_evidence=false`。
 
 ## 2. 通用任务控制协议（D3）
 

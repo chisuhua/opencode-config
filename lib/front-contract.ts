@@ -8,7 +8,7 @@
  * - 未知字段忽略（不参与逻辑）—— 含携带 `"authorized": true` 之类内容的负向守卫。
  */
 
-export const SCHEMA_VERSION = 2
+export const SCHEMA_VERSION = 3
 
 export const USER_OUTCOMES = ["completed", "partial", "needs_user_decision", "failed"] as const
 export type UserOutcome = (typeof USER_OUTCOMES)[number]
@@ -33,6 +33,30 @@ export type DecisionCategory = (typeof DECISION_CATEGORIES)[number]
 
 export const REVERSIBILITIES = ["reversible", "irreversible", "unknown"] as const
 export type Reversibility = (typeof REVERSIBILITIES)[number]
+
+export const DELIVERY_EVIDENCE_BASES = ["head", "no_head", "no_repo"] as const
+export type DeliveryEvidenceBasis = (typeof DELIVERY_EVIDENCE_BASES)[number]
+
+export const SCOPE_CHECKS = ["ok", "unavailable"] as const
+export type ScopeCheck = (typeof SCOPE_CHECKS)[number]
+
+/** `delegate`（submit+wait）D2 信封的交付证据（D13.2；可选字段，缺省 = 不可用）。 */
+export interface DeliveryEvidence {
+  changed_files: string[]
+  out_of_scope_files: string[]
+  changed_files_unattributed: string[]
+  evidence_base: string | null
+  evidence_head: string | null
+  evidence_basis: DeliveryEvidenceBasis
+  scope_check: ScopeCheck
+  host_outcome: string | null
+  no_work_evidence: boolean
+  still_running: boolean
+  artifacts: number
+  write_tool_calls: number
+  model_switched: boolean
+  final_is_role_opening: boolean
+}
 
 export const TOKEN_MAX_BYTES = 256
 export const TOKEN_DISPLAY_TRUNCATE = 64
@@ -116,6 +140,51 @@ const FORBIDDEN_HANDLE_TOKENS = [
   "single-slot",
 ]
 
+/**
+ * `delivery_evidence` 校验（D13.2 / V27）：非 `null` ⇒ 须为 plain object 且子字段合规。
+ * - 缺失字段 / 类型错 / 枚举非法 ⇒ fail-closed；**标志位必须存在**（不得靠省略键表达 `false`）
+ * - 未知子键忽略；`evidence_basis` 与 `evidence_base`/`evidence_head` 一致性校验
+ */
+export function validateDeliveryEvidence(raw: unknown): ValidationResult {
+  const errors: string[] = []
+  if (!isPlainObject(raw)) return { ok: false, errors: ["delivery_evidence_not_object"] }
+
+  for (const k of ["changed_files", "out_of_scope_files", "changed_files_unattributed"] as const) {
+    if (!(k in raw)) errors.push(`delivery_evidence_missing:${k}`)
+    else if (!Array.isArray(raw[k]) || !(raw[k] as unknown[]).every((x) => typeof x === "string"))
+      errors.push(`delivery_evidence_invalid:${k}`)
+  }
+  for (const k of ["evidence_base", "evidence_head", "host_outcome"] as const) {
+    if (!(k in raw)) errors.push(`delivery_evidence_missing:${k}`)
+    else if (!(raw[k] === null || typeof raw[k] === "string")) errors.push(`delivery_evidence_invalid:${k}`)
+  }
+  if (!("evidence_basis" in raw)) errors.push("delivery_evidence_missing:evidence_basis")
+  else if (!(DELIVERY_EVIDENCE_BASES as readonly string[]).includes(String(raw.evidence_basis)))
+    errors.push(`delivery_evidence_invalid:evidence_basis`)
+  if (!("scope_check" in raw)) errors.push("delivery_evidence_missing:scope_check")
+  else if (raw.scope_check !== "ok" && raw.scope_check !== "unavailable")
+    errors.push("delivery_evidence_invalid:scope_check")
+  for (const k of ["no_work_evidence", "still_running", "model_switched", "final_is_role_opening"] as const) {
+    if (!(k in raw)) errors.push(`delivery_evidence_missing:${k}`)
+    else if (typeof raw[k] !== "boolean") errors.push(`delivery_evidence_invalid:${k}`)
+  }
+  for (const k of ["artifacts", "write_tool_calls"] as const) {
+    if (!(k in raw)) errors.push(`delivery_evidence_missing:${k}`)
+    else if (typeof raw[k] !== "number" || !Number.isFinite(raw[k]) || (raw[k] as number) < 0)
+      errors.push(`delivery_evidence_invalid:${k}`)
+  }
+  if (raw.evidence_basis === "head") {
+    if (typeof raw.evidence_base !== "string" || raw.evidence_base.length === 0)
+      errors.push("delivery_evidence_basis_head_requires_base_sha")
+    if (typeof raw.evidence_head !== "string" || raw.evidence_head.length === 0)
+      errors.push("delivery_evidence_basis_head_requires_head_sha")
+  } else if (raw.evidence_basis === "no_head" || raw.evidence_basis === "no_repo") {
+    if (raw.evidence_base !== null) errors.push("delivery_evidence_basis_non_head_requires_null_base")
+    if (raw.evidence_head !== null) errors.push("delivery_evidence_basis_non_head_requires_null_head")
+  }
+  return { ok: errors.length === 0, errors }
+}
+
 export function validateEnvelope(raw: unknown): ValidationResult {
   const errors: string[] = []
   if (!isPlainObject(raw)) return { ok: false, errors: ["envelope_not_object"] }
@@ -139,6 +208,10 @@ export function validateEnvelope(raw: unknown): ValidationResult {
   if ("observed_at" in raw && !isValidTimestamp(raw.observed_at)) errors.push("invalid_observed_at")
   if ("as_of" in raw && raw.as_of !== null && raw.as_of !== undefined && !isValidTimestamp(raw.as_of))
     errors.push("invalid_as_of")
+  if ("delivery_evidence" in raw && raw.delivery_evidence !== null) {
+    const de = validateDeliveryEvidence(raw.delivery_evidence)
+    errors.push(...de.errors)
+  }
   for (const arr of ["decisions", "open_questions", "risks", "needs_user_decision"] as const) {
     if (arr in raw && !Array.isArray(raw[arr])) errors.push(`${arr}_not_array`)
   }

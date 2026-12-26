@@ -79,6 +79,7 @@ import {
   type UserSubmitInput,
 } from "./build-adapter.ts"
 import {
+  SCHEMA_VERSION,
   isHandleExpired,
   isOpaqueTaskHandle,
   isValidTimestamp,
@@ -88,8 +89,19 @@ import {
   validateStatus,
   validateSubmitResult,
   type ControlResult,
+  type DeliveryEvidence,
   type TaskState,
 } from "./front-contract.ts"
+import {
+  attributeChanges,
+  gitHeadSha,
+  gitStatusPathsZ,
+  gitTreeDiffPaths,
+  observationWatermark,
+  readObservations,
+} from "./delegate-commit-attribution.ts"
+import { sliceRoundMessages, summarizeDelivery } from "./delegate-core.ts"
+import { stillRunning as stillRunningObservation } from "./delegate-core.ts"
 
 // 槽位原语定义在 core（两个派发面共用，AC50①）；此处再导出便于调用方从一处取。
 export { contextMessageIds, describeHolder, isRunning, stillRunning } from "./delegate-core.ts"
@@ -1489,7 +1501,7 @@ export function dispatchToolDefinition(ctx: any): any {
       // 占槽/投递**之前**持久化 handle↔(sessionId, dispatchId, generation, roots) 完整绑定。
       const adapterHook = (toolContext as any)?.[ADAPTER_SUBMIT]
       if (adapterHook && typeof adapterHook.persist === "function") {
-        const pr = adapterHook.persist(sid, { stateRoot, workRoot })
+        const pr = await adapterHook.persist(sid, { stateRoot, workRoot })
         if (!pr || pr.ok !== true) {
           if (created) {
             try {
@@ -3143,13 +3155,21 @@ export async function submitBuildTask(
 
   let stateRoot = c.project_dir
   let workRoot = c.project_dir
+  let vcs = false
   try {
     const roots = canonicalRoot(c.project_dir)
     stateRoot = roots.stateRoot
     workRoot = roots.workRoot
+    vcs = roots.vcs
   } catch {
     /* 非 git 目录：沿用 project_dir */
   }
+
+  // 本轮交付证据窗口基线（D13.2）：提交观测水位 + 工作树状态 + 窗口首 HEAD。
+  // ⚠ 必须在 dispatch（占槽/投递）**之前**捕获 —— 上一轮产物不得进入本轮 A。
+  const baseHead = vcs ? gitHeadSha(workRoot) : null
+  const statusBefore = vcs ? gitStatusPathsZ(workRoot) : []
+  const obsWatermark = vcs ? observationWatermark(workRoot) : 0
 
   // 预留 handle + generation（handle 在 dispatch 前生成 ⇒ 可先持久化完整绑定）
   const g = buildTaskTracker.create(frontSessionId)
@@ -3163,7 +3183,7 @@ export async function submitBuildTask(
   const apiToolContext = {
     ...(opts.toolContext ?? {}),
     [ADAPTER_SUBMIT]: {
-      persist: (sessionId: string, info: { stateRoot: string; workRoot: string }) => {
+      persist: async (sessionId: string, info: { stateRoot: string; workRoot: string }) => {
         const rec: PersistedTaskHandleRecord = {
           version: 1,
           handle,
@@ -3180,6 +3200,27 @@ export async function submitBuildTask(
           updatedAt: new Date().toISOString(),
         }
         if (!persistTaskRecord(info.stateRoot, rec)) return { ok: false }
+        // 消息基线游标（本轮窗口起点）：须在简报投递**之前**捕获（否则本轮消息无法切片）。
+        let messageBaselineId = ""
+        let messageBaselineCount = 0
+        try {
+          const msgs = await ctx.session.context({ sessionID: sessionId })
+          messageBaselineId = lastMessageID(msgs)
+          messageBaselineCount = Array.isArray(msgs) ? msgs.length : 0
+        } catch {
+          /* 读不到消息上下文 ⇒ 基线空（保守：不切片） */
+        }
+        deliveryBaselines.set(handle, {
+          sessionId,
+          workRoot: info.workRoot,
+          stateRoot: info.stateRoot,
+          vcs,
+          baseHead,
+          statusBefore,
+          obsWatermark,
+          messageBaselineId,
+          messageBaselineCount,
+        })
         persisted = { stateRoot: info.stateRoot, workRoot: info.workRoot, sessionId }
         buildTaskTracker.bind(handle, { sessionId, workRoot: info.workRoot, stateRoot: info.stateRoot, dispatchId })
         return { ok: true }
@@ -3212,6 +3253,7 @@ export async function submitBuildTask(
 
   const cleanupRejected = () => {
     buildTaskTracker.remove(handle)
+    deliveryBaselines.delete(handle)
     if (persisted) rmRecordFile(persisted.stateRoot, handle)
   }
 
@@ -3901,24 +3943,24 @@ export function delegateWaitTimeoutMs(): number {
 }
 
 /**
- * `delegate` = submit+wait 的 D2 信封映射（D12 K9）。
+ * `delegate` = submit+wait 的 D2 信封映射（D12 K9 / D13.2）。
  *
  * - submit 被拒 ⇒ `{result:"rejected", reason}`（**不**伪造 D2 信封；无 handle、不排队）。
- * - submit 受理 ⇒ 轮询 D3 状态面直到终态或超时 ⇒ D2 信封（必需字段齐、`validateEnvelope` 通过）。
- * - 等待超时 / 状态不可判 ⇒ 信封 `terminal=false`、`verification="unknown"`（fail-closed，不伪装完成）。
- *
- * ⚠ **交付证据通道缺口（须 architect 裁定）**：D3 状态面只带
- *   `{task_handle, state, observed_at, summary}`，**不携带交付证据**（归因变更 / 证据范围 / 终止成因）
- *   ⇒ 本映射**只能**给出 `user_outcome="partial"` + `verification="unknown"`，
- *   **不得**给出 `completed`/`verified`（ADR-build-side-orchestration D6 的 A/U 归因口径与
- *   `ADR-delegate-committed-change-evidence` 的证据字段无处承载）。
- *   ⇒ `delegate` 工具面的 D2 信封切换在证据通道落地前**不得**宣称功能对等。
+ * - submit 受理 ⇒ 等待「本轮执行落定」（宿主会话判活 + 本轮终态）或 D3 终态或超时 ⇒ D2 信封
+ *   （`schema_version=3`；`delivery_evidence` 非 `null`，子字段按契约 §1.3）。
+ * - 三分支（D13.2）：落定且窗口内有交付证据 ⇒ `terminal=true`（无宿主证据提供方 ⇒
+ *   `backend_self_report` + `partial`/`unverified`，不得升级 `verified`）；落定但无可归因交付 ⇒
+ *   `partial`/`unverified` + `no_work_evidence=true`；仍在跑 / 超时 ⇒ `verification=unknown`
+ *   + `still_running=true` + `no_work_evidence=false`，`terminal=false` 且顶层 `task_handle` 保留。
  */
 export async function submitAndWaitBuildTask(
   ctx: any,
   userInput: UserSubmitInput,
   opts: SubmitAndWaitBuildTaskOptions = {},
 ): Promise<SubmitAndWaitBuildTaskResult> {
+  const compiledForScope = compileUserSubmit(userInput ?? {}, opts.overrides ?? {})
+  const scope = compiledForScope.ok ? compiledForScope.compiled.scope : ["."]
+
   const submitted = await submitBuildTask(ctx, userInput, {
     toolContext: opts.toolContext,
     ...(opts.overrides ? { overrides: opts.overrides } : {}),
@@ -3929,8 +3971,16 @@ export async function submitAndWaitBuildTask(
   const timeoutMs = opts.waitTimeoutMs ?? delegateWaitTimeoutMs()
   const pollMs = Math.max(50, opts.pollIntervalMs ?? DEFAULT_DELEGATE_POLL_INTERVAL_MS)
   const deadline = Date.now() + timeoutMs
+  const baseline = deliveryBaselines.get(handle)
 
   let state: TaskState = "unknown"
+  let terminalByState = false
+  let settled = false
+  let hostOutcome: string | null = null
+  let lastMessages: any[] = []
+  let sessionID = baseline?.sessionId ?? ""
+  let workRoot = baseline?.workRoot ?? ""
+
   for (;;) {
     let items: Array<{ task_handle: string; state: TaskState }> = []
     try {
@@ -3941,23 +3991,89 @@ export async function submitAndWaitBuildTask(
     }
     if (items.length === 0) break // 状态面不可解析 ⇒ 不可判（不无限等）
     state = items.find((t) => t.task_handle === handle)?.state ?? "unknown"
-    if (state === "terminal") break
+    if (state === "terminal") {
+      terminalByState = true
+      break
+    }
+
+    // 完成判据（D13.2）：**不得以 D3 `state === "terminal"` 为唯一依据**（该态对正常完成不可达）⇒
+    // 等待「本轮执行落定」：宿主会话判活为假 + 本轮有新活动 + 宿主结论有效。
+    const binding = buildTaskTracker.lookup(handle)?.binding
+    if (binding?.sessionId) {
+      sessionID = binding.sessionId
+      if (!workRoot && binding.workRoot) workRoot = binding.workRoot
+      try {
+        const info = await ctx.session.get({ sessionID })
+        const messages = await ctx.session.context({ sessionID })
+        lastMessages = Array.isArray(messages) ? messages : []
+        const running = stillRunningObservation(info, lastMessages)
+        const ho = (info as any)?.outcome
+        hostOutcome = typeof ho === "string" ? ho : null
+        const newActivity = baseline
+          ? lastMessageID(lastMessages) !== baseline.messageBaselineId ||
+            lastMessages.length !== baseline.messageBaselineCount
+          : true
+        if (!running && newActivity && hostOutcome !== null && hostOutcome !== "unknown") {
+          settled = true
+          break
+        }
+      } catch {
+        /* 观测失败 ⇒ 继续轮询（到超时按未落定处理） */
+      }
+    }
+
     if (Date.now() >= deadline) break
     await new Promise<void>((resolve) => setTimeout(resolve, pollMs))
   }
 
   const observedAt = new Date().toISOString()
-  const terminal = state === "terminal"
-  const summary = terminal
-    ? "任务已到达终态；但状态面不携带交付证据与终止成因 ⇒ 不据此宣称完成。"
-    : state === "unknown"
-      ? "等待超时或状态不可判：任务未确认到达终态（不伪装完成）。"
-      : "任务尚未到达终态（等待超时）：不伪装完成。"
+  const stillRunning = !settled && !terminalByState
+  const roundMessages = baseline ? sliceRoundMessages(lastMessages, baseline.messageBaselineId) : lastMessages
+  const deliveryEvidence = assembleDeliveryEvidence({
+    ...(baseline ? { baseline } : {}),
+    sessionID,
+    workRoot,
+    scope,
+    stillRunning,
+    hostOutcome,
+    roundMessages,
+  })
+
+  let outcome: LegacyOutcome
+  let terminal: boolean
+  if (settled && hostOutcome === "failed") {
+    outcome = "failed"
+    terminal = true
+  } else if (settled) {
+    // 无宿主证据提供方 ⇒ **不得**升级 `verified`（`completed` 须 `verified`）⇒ 一律降级 `unverified`。
+    outcome = "unverified"
+    terminal = true
+  } else if (terminalByState) {
+    outcome = "unknown"
+    terminal = true
+  } else {
+    outcome = "unknown"
+    terminal = false
+  }
+
+  const summary = !terminal
+    ? state === "unknown"
+      ? "等待超时或状态不可判：任务未确认落定（不伪装完成）。"
+      : "任务尚未落定（等待超时）：不伪装完成。"
+    : settled && hostOutcome === "failed"
+      ? "本轮已落定，宿主报失败（verification=unknown）。"
+      : settled && deliveryEvidence.no_work_evidence
+        ? "本轮已落定但无可归因交付（不得当完成，不得断言没有产出）。"
+        : settled
+          ? "本轮已落定且有窗口内交付证据；无宿主证据提供方 ⇒ verification=unverified（不宣称已完成）。"
+          : "任务已被终止（终态）；状态面不携带交付证据与终止成因 ⇒ 不据此宣称完成。"
+
   const built = buildEnvelopeFromLegacyOutcome({
-    outcome: "unknown",
+    outcome,
     summary,
     observedAt,
     terminal,
+    deliveryEvidence,
   })
   if (!built.ok) {
     // fail-closed：信封形状不合法 ⇒ 不返回半合法信封（构造等价的最小合法信封并标 unknown）
@@ -3965,7 +4081,7 @@ export async function submitAndWaitBuildTask(
       result: "accepted",
       task_handle: handle,
       envelope: {
-        schema_version: 2,
+        schema_version: SCHEMA_VERSION,
         user_outcome: "partial",
         terminal: false,
         summary,
@@ -3976,8 +4092,98 @@ export async function submitAndWaitBuildTask(
         verification: "unknown",
         provenance: "backend_self_report",
         observed_at: observedAt,
+        delivery_evidence: deliveryEvidence,
       },
     }
   }
   return { result: "accepted", task_handle: handle, envelope: built.envelope }
+}
+
+// ── D13.2（G-1）交付证据：本轮基线（submit 捕获）+ 窗口归因（wait 段落定后切片）──
+
+interface DeliveryWindowBaseline {
+  sessionId: string
+  workRoot: string
+  stateRoot: string
+  vcs: boolean
+  baseHead: string | null
+  statusBefore: string[]
+  obsWatermark: number
+  messageBaselineId: string
+  messageBaselineCount: number
+}
+
+/** handle ↔ 本轮交付证据基线（仅内存；submit 受理时写入，wait 段消费）。 */
+const deliveryBaselines = new Map<string, DeliveryWindowBaseline>()
+
+/**
+ * 组装 `envelope.delivery_evidence`（D13.2 字段类型表；未知 = `null`，不得伪造）。
+ * - A/U 归因只在**本轮窗口**切片（`obsWatermark` + `statusBefore` 基线）⇒ 上一轮产物不回流
+ * - 越界结论只认 `out_of_scope_files`；U（`changed_files_unattributed`）只报告
+ * - `no_work_evidence` 仅在**已落定**且无可归因交付时为 true（在跑 ⇒ 不判定）
+ */
+function assembleDeliveryEvidence(args: {
+  baseline?: DeliveryWindowBaseline
+  sessionID: string
+  workRoot: string
+  scope: string[]
+  stillRunning: boolean
+  hostOutcome: string | null
+  roundMessages: any[]
+}): DeliveryEvidence {
+  const baseline = args.baseline
+  const sessionID = baseline?.sessionId ?? args.sessionID
+  const workRoot = baseline?.workRoot ?? args.workRoot
+  const vcs = baseline?.vcs === true
+  const baseHead = baseline?.baseHead ?? null
+  const statusBefore = baseline?.statusBefore ?? []
+  const obsWatermark = baseline?.obsWatermark ?? 0
+  const rawAfterPaths = vcs && workRoot ? gitStatusPathsZ(workRoot) : []
+  // ⚠ 编排自身在本轮窗口写下的状态记账（pair/role/ledger/task-handle…）**不得**被算作后端交付
+  //   （同步路径靠「基线快照晚于登记」天然排除；异步路径基线在登记之前 ⇒ 这里按状态目录剔除）。
+  const ownStateInWorkRoot =
+    vcs && workRoot && baseline?.stateRoot && path.resolve(baseline.stateRoot) === path.resolve(workRoot)
+  const afterPaths = ownStateInWorkRoot
+    ? rawAfterPaths.filter((p) => {
+        const n = p.replace(/\\/g, "/").replace(/^\.\//, "")
+        return !(n === ".rddf/state" || n.startsWith(".rddf/state/"))
+      })
+    : rawAfterPaths
+  const observations = vcs && workRoot ? readObservations(workRoot, obsWatermark) : []
+  const attribution = attributeChanges({
+    sessionID,
+    beforePaths: statusBefore,
+    afterPaths,
+    observed: observations,
+    treeDiffPaths: vcs && workRoot ? gitTreeDiffPaths(workRoot, baseHead) : [],
+  })
+  const changed = attribution.attributable
+  const scopeAbs = args.scope.map((s) => {
+    const t = s.replace(/^\.\//, "").replace(/\/+$/, "")
+    return path.isAbsolute(t) ? path.resolve(t) : path.resolve(workRoot, t)
+  })
+  const outOfScope = changed.filter((file) => {
+    const absolute = path.resolve(workRoot, file)
+    return !scopeAbs.some((prefix) => absolute === prefix || absolute.startsWith(prefix + path.sep))
+  })
+  const evidenceBasis: DeliveryEvidence["evidence_basis"] = !vcs ? "no_repo" : baseHead === null ? "no_head" : "head"
+  const evidenceBase = evidenceBasis === "head" ? baseHead : null
+  const evidenceHead = evidenceBasis === "head" ? (gitHeadSha(workRoot) ?? baseHead) : null
+  const delivery = summarizeDelivery(args.roundMessages, changed)
+  return {
+    changed_files: changed,
+    out_of_scope_files: outOfScope,
+    changed_files_unattributed: attribution.unattributable,
+    evidence_base: evidenceBase,
+    evidence_head: evidenceHead,
+    evidence_basis: evidenceBasis,
+    scope_check: vcs ? "ok" : "unavailable",
+    host_outcome: args.hostOutcome,
+    no_work_evidence: !args.stillRunning && changed.length === 0,
+    still_running: args.stillRunning,
+    artifacts: changed.length,
+    write_tool_calls: delivery.write_tool_calls,
+    model_switched: delivery.model_switched > 0,
+    final_is_role_opening: delivery.final_is_role_opening,
+  }
 }

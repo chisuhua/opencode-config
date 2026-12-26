@@ -105,12 +105,89 @@ describe("envelope (D2)", () => {
     expect(r.errors).toContain("missing_field:summary")
   })
 
-  test("schema_version=2 current; v1 / unknown / non-number are fail-closed", () => {
-    expect(SCHEMA_VERSION).toBe(2)
+  test("schema_version=3 current; v1/v2 / unknown / non-number are fail-closed", () => {
+    expect(SCHEMA_VERSION).toBe(3)
     expect(validateEnvelope(baseEnvelope())).toEqual({ ok: true, errors: [] })
     expect(validateEnvelope(baseEnvelope({ schema_version: 1 })).errors).toContain("unknown_schema_version:1")
+    expect(validateEnvelope(baseEnvelope({ schema_version: 2 })).errors).toContain("unknown_schema_version:2")
     expect(validateEnvelope(baseEnvelope({ schema_version: 99 })).errors).toContain("unknown_schema_version:99")
-    expect(validateEnvelope(baseEnvelope({ schema_version: "2" })).errors).toContain("schema_version_not_number")
+    expect(validateEnvelope(baseEnvelope({ schema_version: "3" })).errors).toContain("schema_version_not_number")
+  })
+
+  test("v3 同构：无 delivery_evidence 的信封通过（非 build mock 形态，V27 ⑤）", () => {
+    expect(validateEnvelope(baseEnvelope())).toEqual({ ok: true, errors: [] })
+    expect(validateEnvelope(baseEnvelope({ delivery_evidence: null }))).toEqual({ ok: true, errors: [] })
+  })
+
+  test("V27 ② delivery_evidence 子字段契约：非 null ⇒ 全字段必填/类型枚举/basis 一致性（未知子键忽略）", () => {
+    const de = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+      changed_files: ["a.txt"],
+      out_of_scope_files: [],
+      changed_files_unattributed: [],
+      evidence_base: "1111111111111111111111111111111111111111",
+      evidence_head: "2222222222222222222222222222222222222222",
+      evidence_basis: "head",
+      scope_check: "ok",
+      host_outcome: "succeeded",
+      no_work_evidence: false,
+      still_running: false,
+      artifacts: 1,
+      write_tool_calls: 1,
+      model_switched: false,
+      final_is_role_opening: false,
+      ...overrides,
+    })
+    const withEvidence = (overrides: Record<string, unknown> = {}) =>
+      validateEnvelope(baseEnvelope({ delivery_evidence: de(overrides) }))
+
+    expect(withEvidence()).toEqual({ ok: true, errors: [] })
+    // 未知子键忽略
+    expect(withEvidence({ unknown_key: "x" })).toEqual({ ok: true, errors: [] })
+
+    // 缺失字段 / 标志位不得省略（fail-closed）
+    for (const k of [
+      "changed_files",
+      "out_of_scope_files",
+      "changed_files_unattributed",
+      "evidence_base",
+      "evidence_head",
+      "evidence_basis",
+      "scope_check",
+      "host_outcome",
+      "no_work_evidence",
+      "still_running",
+      "artifacts",
+      "write_tool_calls",
+      "model_switched",
+      "final_is_role_opening",
+    ]) {
+      const item = de()
+      delete item[k]
+      const r = validateEnvelope(baseEnvelope({ delivery_evidence: item }))
+      expect(r.ok, `缺 ${k} 应 fail-closed`).toBe(false)
+      expect(r.errors).toContain(`delivery_evidence_missing:${k}`)
+    }
+
+    // 类型错 / 枚举非法 / artifacts 非数组须 number
+    expect(withEvidence({ changed_files: "a.txt" }).ok).toBe(false)
+    expect(withEvidence({ artifacts: [1] }).ok).toBe(false)
+    expect(withEvidence({ artifacts: -1 }).ok).toBe(false)
+    expect(withEvidence({ write_tool_calls: "1" }).ok).toBe(false)
+    expect(withEvidence({ still_running: "false" }).ok).toBe(false)
+    expect(withEvidence({ evidence_basis: "unknown" }).errors).toContain("delivery_evidence_invalid:evidence_basis")
+    expect(withEvidence({ scope_check: "maybe" }).errors).toContain("delivery_evidence_invalid:scope_check")
+    expect(validateEnvelope(baseEnvelope({ delivery_evidence: "nope" })).ok).toBe(false)
+    expect(validateEnvelope(baseEnvelope({ delivery_evidence: [] })).ok).toBe(false)
+
+    // basis / head 一致性
+    expect(withEvidence({ evidence_base: null }).errors).toContain("delivery_evidence_basis_head_requires_base_sha")
+    expect(withEvidence({ evidence_head: null }).errors).toContain("delivery_evidence_basis_head_requires_head_sha")
+    expect(withEvidence({ evidence_basis: "no_head" }).errors).toContain(
+      "delivery_evidence_basis_non_head_requires_null_base",
+    )
+    expect(withEvidence({ evidence_basis: "no_head", evidence_base: null, evidence_head: null }).ok).toBe(true)
+    expect(withEvidence({ evidence_basis: "no_repo", evidence_base: null, evidence_head: null }).ok).toBe(true)
+    expect(withEvidence({ evidence_basis: "no_repo", evidence_base: "1111" }).ok).toBe(false)
   })
 
   test("invalid enums", () => {

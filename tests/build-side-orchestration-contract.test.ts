@@ -1,7 +1,7 @@
 /**
  * build-side-orchestration 双协议 contract test（ADR-build-side-orchestration Task 3 / AC-4 / AC-5）。
  *
- * 基线 = `docs/front-user-interface-contract.md`（schema_version=2，唯一权威命名处）
+ * 基线 = `docs/front-user-interface-contract.md`（schema_version=3，唯一权威命名处）
  *        + 既有 `tests/front-contract.test.ts` / `tests/front-boundary-guard.test.ts`（V01/V07）。
  * 本文件补 build adapter 特定的双协议契约用例（不另写与规格漂移的第二份清单）：
  *   - D2/D3 关键契约边界（as_of 可选 / schema_version fail-closed / host_observed 写权 / 枚举冲突）
@@ -71,7 +71,7 @@ function fakeCtxRunning(running: string[]) {
 
 function envelope(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    schema_version: 2,
+    schema_version: 3,
     user_outcome: "completed",
     terminal: true,
     summary: "done",
@@ -121,7 +121,7 @@ function genOf(stateRoot: string, sessionID: string): number {
 }
 
 describe("AC-4 双协议契约基线（D2 信封 / D3 控制）", () => {
-  test("D2: schema_version=2 必备且 v1/未知 fail-closed；as_of 可选（缺省=observed_at）", () => {
+  test("D2: schema_version=3 必备且 v1/v2/未知 fail-closed；as_of 可选（缺省=observed_at）", () => {
     expect(validateEnvelope(envelope()).ok).toBe(true) // as_of omitted => passes
     expect(validateEnvelope(envelope({ as_of: "2026-12-24T00:00:00Z" })).ok).toBe(true)
     expect(validateEnvelope(envelope({ as_of: "not-a-date" })).errors).toContain("invalid_as_of")
@@ -129,8 +129,12 @@ describe("AC-4 双协议契约基线（D2 信封 / D3 控制）", () => {
     delete noVer.schema_version
     expect(validateEnvelope(noVer).errors).toContain("missing_field:schema_version")
     expect(validateEnvelope(envelope({ schema_version: 1 })).errors).toContain("unknown_schema_version:1")
+    expect(validateEnvelope(envelope({ schema_version: 2 })).errors).toContain("unknown_schema_version:2")
     expect(validateEnvelope(envelope({ schema_version: 99 })).errors).toContain("unknown_schema_version:99")
     expect(validateEnvelope(envelope({ observed_at: "bad" })).errors).toContain("invalid_observed_at")
+    // V27 ⑤ 同构：非 build mock 的 v3 信封（无 delivery_evidence / 为 null）通过
+    expect(validateEnvelope(envelope()).ok).toBe(true)
+    expect(validateEnvelope(envelope({ delivery_evidence: null })).ok).toBe(true)
   })
 
   test("D2: 未知字段忽略；枚举冲突 fail-closed；信封不是授权", () => {

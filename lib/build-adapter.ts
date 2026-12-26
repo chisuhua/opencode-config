@@ -4,7 +4,7 @@
  * 只做映射 / token 签发 / task generation 闸门：**无 I/O、无锁、无持久状态**。
  * 真源：`docs/adr/ADR-build-side-orchestration.md`（D3 内部态→D3 状态 + task generation / terminal latch；
  *       D5 停机/取消控制结果；D6 交付证据→D2 信封）；
- *       命名权威：`docs/front-user-interface-contract.md`（schema_version=2 / token v1 形态）。
+ *       命名权威：`docs/front-user-interface-contract.md`（schema_version=3 / token v1 形态）。
  *
  * 注：过渡期唯一原子准入点（pair/.role.lock 单写者 API）与 D5 八项安全不变量属 Task 2；
  * 双协议 contract test 属 Task 3。本模块不含锁/登记/持久化。
@@ -13,10 +13,12 @@ import { createHash, randomBytes } from "node:crypto"
 
 import {
   CONTROL_ACTIONS,
+  SCHEMA_VERSION,
   isOpaqueTaskHandle,
   isValidScopeId,
   validateEnvelope,
   type ControlResult,
+  type DeliveryEvidence,
   type TaskState,
   type UserOutcome,
   type Verification,
@@ -559,6 +561,8 @@ export interface LegacyOutcomeEnvelopeInput {
    *   （证据不足 ⇒ 不呈现终态）；不得用它把**已确认的终态**说成非终态而掩盖事实。
    */
   terminal?: boolean
+  /** D13.2 交付证据通道：给出且非 `null` ⇒ 信封携带 `delivery_evidence`；缺省 ⇒ 省略（不可用）。 */
+  deliveryEvidence?: DeliveryEvidence | null
 }
 
 export type LegacyOutcomeEnvelopeResult =
@@ -602,7 +606,7 @@ export function buildEnvelopeFromLegacyOutcome(input: LegacyOutcomeEnvelopeInput
   else if (mapped.riskText) risks.push(mapped.riskText)
 
   const envelope: Record<string, unknown> = {
-    schema_version: 2,
+    schema_version: SCHEMA_VERSION,
     user_outcome: userOutcome,
     terminal,
     summary: input.summary,
@@ -613,6 +617,7 @@ export function buildEnvelopeFromLegacyOutcome(input: LegacyOutcomeEnvelopeInput
     verification,
     provenance: "backend_self_report",
     observed_at: input.observedAt,
+    ...(input.deliveryEvidence !== undefined ? { delivery_evidence: input.deliveryEvidence } : {}),
   }
   const v = validateEnvelope(envelope)
   if (!v.ok) return { ok: false, errors: v.errors }
