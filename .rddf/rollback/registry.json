@@ -320,7 +320,7 @@
     {
       "mechanism": "build-side-orchestration",
       "adr_primary": "docs/adr/ADR-build-side-orchestration.md",
-      "state": "proving",
+      "state": "active",
       "watch": [
         "lib/build-adapter.ts",
         "tests/build-adapter.test.ts",
