@@ -124,6 +124,58 @@ describe("Task 2 · 唯一原子准入点（pair/.role.lock 单写者，不并�
   })
 })
 
+describe("ADR D13.1 · 墓碑无出边（写面守卫：墓碑不可被复活）", () => {
+  test("认领：墓碑条目被拒（不 bump、不写 dispatching）", () => {
+    const { stateRoot, workRoot } = freshRoots()
+    expect(claim({ stateRoot, workRoot, sessionID: "ses-a" }).ok).toBe(true)
+    setSlotState(stateRoot, "ses-a", "tombstone")
+    const genBefore = genOf(stateRoot, "ses-a")
+    const c = claim({ stateRoot, workRoot, sessionID: "ses-a" })
+    expect(c.ok).toBe(false)
+    expect(c.tombstoned?.session_id).toBe("ses-a")
+    // 不得改写登记态、不得 bump 归属版本
+    expect(readPairs(stateRoot)["ses-a"].state).toBe("tombstone")
+    expect(genOf(stateRoot, "ses-a")).toBe(genBefore)
+  })
+
+  test("状态回填：墓碑不得被回翻成非墓碑态（拒绝 ⇒ 不写盘）", () => {
+    const { stateRoot, workRoot } = freshRoots()
+    expect(claim({ stateRoot, workRoot, sessionID: "ses-a" }).ok).toBe(true)
+    setSlotState(stateRoot, "ses-a", "tombstone")
+    expect(setSlotState(stateRoot, "ses-a", "active")).toBe(false)
+    expect(readPairs(stateRoot)["ses-a"].state).toBe("tombstone")
+  })
+
+  test("授权释放：`suspended` 默认仍幂等 no-op；显式放行 ⇒ 期望状态集含 suspended ⇒ 墓碑", () => {
+    const { stateRoot, workRoot } = freshRoots()
+    expect(claim({ stateRoot, workRoot, sessionID: "ses-a" }).ok).toBe(true)
+    setSlotState(stateRoot, "ses-a", "suspended")
+    const g = genOf(stateRoot, "ses-a")
+    // 默认（legacy 语义）⇒ 幂等 no-op
+    const legacy = releaseSlotAuthorized({
+      pairRoot: stateRoot,
+      sessionID: "ses-a",
+      expectedGen: g,
+      expectedStates: ["active", "dispatching"],
+      newState: "tombstone",
+    })
+    expect(legacy.ok).toBe(false)
+    expect(legacy.reason).toBe("slot_already_released")
+    expect(readPairs(stateRoot)["ses-a"].state).toBe("suspended")
+    // 显式放行（目标态 D13.1）⇒ 期望状态集含 suspended ⇒ 墓碑
+    const d3 = releaseSlotAuthorized({
+      pairRoot: stateRoot,
+      sessionID: "ses-a",
+      expectedGen: g,
+      expectedStates: ["active", "dispatching", "suspended"],
+      allowSuspendedTombstone: true,
+      newState: "tombstone",
+    })
+    expect(d3.ok).toBe(true)
+    expect(readPairs(stateRoot)["ses-a"].state).toBe("tombstone")
+  })
+})
+
 describe("Task 2 · D5 安全不变量（授权重验 / 证据门 / NotFound / force）", () => {
   test("claim_gen authorization (invariant 3): stale gen => slot_reclaimed; wrong state => slot_state_changed; released => idempotent no-op", () => {
     const { stateRoot, workRoot } = freshRoots()

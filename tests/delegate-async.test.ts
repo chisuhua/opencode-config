@@ -1325,6 +1325,46 @@ describe("cancel：停机证据门控（ADR-front-cancel-release）", () => {
     expect(readPairs(dir)[a.session_id].state).toBe("suspended")
   })
 
+  test("AC13b D13.1 隔离：legacy 路径对 suspended 仍 S5（幂等 no-op、不墓碑）；显式放行路径 ⇒ 真终止（墓碑）+ cancelled 行", async () => {
+    const dir = repo("fcr-ac13b")
+    const { ctx } = createFakeCtx()
+    const a = await run(dispatchToolDefinition(ctx), baseInput(dir, "goal-a"))
+    setPairFields(dir, a.session_id, { state: "suspended" })
+
+    // ① legacy 注册路径用的正是这个实现（**不传开关**）⇒ 逐字保持 S5（D9 过渡期真源 + 回滚无损）
+    const legacy = await run(cancelToolDefinition(ctx), { session_id: a.session_id })
+    expect(legacy.reason).toBe("slot_already_released")
+    expect(legacy.idempotent).toBe(true)
+    expect(readPairs(dir)[a.session_id].state).toBe("suspended")
+
+    // ② 目标态 D3 路径（显式放行）⇒ 授权重验通过 ⇒ **真终止**（墓碑；非「释放槽位」——suspended 本不占槽）
+    const d3 = await run(cancelToolDefinition(ctx, { allowSuspendedTombstone: true }), { session_id: a.session_id })
+    expect(d3.state).toBe("tombstone")
+    expect(readPairs(dir)[a.session_id].state).toBe("tombstone")
+    expect(ledgerRows(dir).some((x: any) => x.event === "cancelled")).toBe(true)
+  })
+
+  test("AC13c D13.1 严格模式：suspended 条目 ⇒ 非 force 仍被拒（证据不足、不墓碑）；force 仍可达墓碑", async () => {
+    const dir = repo("fcr-ac13c")
+    // ⚠ `interruptNoop`：已暂停的 session 再 `interrupt` **不会**让 `time.idle` 前移
+    //   （无新执行可停）⇒ 严格模式（要求水位线前移）拿不到正面证据 ⇒ 这正是目标态的**残留缺口**。
+    const { ctx } = createFakeCtx({ interruptNoop: true })
+    const a = await run(dispatchToolDefinition(ctx), baseInput(dir, "goal-a"))
+    setPairFields(dir, a.session_id, { state: "suspended" })
+    // 伪造另一个**存活**实例 ⇒ tripwire 命中 ⇒ 严格模式（`running0=false` 也要求水位线前移）
+    const stateDir = path.join(dir, ".rddf/state")
+    mkdirSync(stateDir, { recursive: true })
+    seedForeignInstance(stateDir)
+    // 非 force ⇒ 已暂停条目拿不到水位线前移 ⇒ 证据不足 ⇒ 拒绝且**不墓碑**
+    const r = await run(cancelToolDefinition(ctx, { allowSuspendedTombstone: true }), { session_id: a.session_id })
+    expect(r.foreign_instance).toBe(true)
+    expect(r.state).not.toBe("tombstone")
+    expect(readPairs(dir)[a.session_id].state).toBe("suspended")
+    // `force` 只跳证据门、不跳授权门 ⇒ 目标态授权集含 suspended ⇒ 仍可达墓碑
+    const r2 = await run(cancelToolDefinition(ctx, { allowSuspendedTombstone: true }), { session_id: a.session_id, force: true })
+    expect(r2.state).toBe("tombstone")
+  })
+
   test("AC14 ledger 可区分：证据类拒绝 ⇒ cancel_refused（无 cancelled 行）；force ⇒ cancel_forced（无 cancelled 行）", async () => {
     const dir = repo("fcr-ac14")
     const { ctx } = createFakeCtx({ interruptNoop: true })

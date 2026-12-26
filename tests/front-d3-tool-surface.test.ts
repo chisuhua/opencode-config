@@ -357,9 +357,11 @@ describe("D3 工具面 · suspend / cancel（D3 控制动作）", () => {
     expect(["rejected", "unknown"]).toContain(cross.result)
   })
 
-  test("控制结果与 D3 状态面**必须一致**：暂停后再终止 ⇒ 不得报 succeeded（未被真正终止）", async () => {
-    // critic BLOCKER 的负向用例：旧面把「idle/suspended 上的 cancel 幂等 no-op」映射成 succeeded，
-    // 而墓碑只在 tombstone 时闭合 ⇒ 「终止成功」与状态面（仍 suspended）自相矛盾。
+  test("控制结果与 D3 状态面**必须一致**：暂停后再终止 ⇒ 目标态真终止（墓碑）⇒ succeeded 且状态面转 terminal", async () => {
+    // ADR D13.1：目标态 D3 控制路径的 `cancel` 对 `suspended` 条目**真终止**（墓碑）⇒
+    // 控制结果 `succeeded` + 状态面转 `terminal`（两者一致）。
+    // ⚠ **legacy 注册路径不受此影响**（仍 S5 幂等 no-op、不墓碑）⇒ 隔离断言见
+    //   `tests/delegate-async.test.ts` AC13b（同一实现、开关开/关两条路径）。
     const dir = repo("ctl-suspend-then-cancel")
     const { ctx } = createFakeCtx({ idPrefix: "ses_d3sc" })
     const tc = { sessionID: "ses_front_c5" }
@@ -371,13 +373,14 @@ describe("D3 工具面 · suspend / cancel（D3 控制动作）", () => {
     const afterSuspend = await runTool(sessionsD3ToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
     expect(afterSuspend.tasks[0].state).toBe("suspended")
 
-    // 暂停态上的终止：动作**未执行**（未墓碑）⇒ 不得报 succeeded
+    // 暂停态上的终止：**真终止**（墓碑）⇒ 报 succeeded，且状态面同步转 terminal
     const c = await runTool(cancelD3ToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
-    expect(c.result).not.toBe("succeeded")
-    expect(["rejected", "unknown"]).toContain(c.result)
-    // 状态面与控制结果**一致**：未终止 ⇒ 仍 suspended（不是 terminal）
+    expect(c.result).toBe("succeeded")
     const afterCancel = await runTool(sessionsD3ToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
-    expect(afterCancel.tasks[0].state).toBe("suspended")
+    expect(afterCancel.tasks[0].state).toBe("terminal")
+    // 终态幂等：重复控制返回同结果
+    const again = await runTool(cancelD3ToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
+    expect(again.result).toBe("succeeded")
   }, { timeout: 30_000 })
 
   test("真正终止（active 态）⇒ succeeded 且状态面转 terminal（两者一致）", async () => {

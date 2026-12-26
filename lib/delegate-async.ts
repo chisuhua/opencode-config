@@ -599,6 +599,11 @@ export interface SlotClaim {
   /** 命中「该工作树正在停机」的进程内守卫（`ADR-front-stop-confirmation` D2）。 */
   stopping?: { backend_session_id: string; front_session_id?: string }
   /**
+   * 命中「墓碑条目不可复活」写面守卫（`ADR-build-side-orchestration` D13.1）：
+   * 目标条目的登记态是 `tombstone` ⇒ **拒绝认领**（不 bump、不写 `dispatching`）。
+   */
+  tombstoned?: { session_id: string }
+  /**
    * 角色租约拒绝（ADR-role-aware-permissions D6 / AC18）：**指名持有者**。
    * 键 = `(workRoot, 工作角色)`；后端的工作角色 = 它的 `role_class`。
    */
@@ -658,6 +663,14 @@ export function claimSlot(input: {
         pairs[c.session_id] = { ...pairs[c.session_id], state: "idle", claim_gen: nextClaimGen(pairs[c.session_id]) }
         released.push(c.session_id)
       }
+    }
+    // ①' 墓碑无出边（ADR D13.1 写面守卫）：墓碑条目**不可**被认领复活。
+    //      锁内判定（与登记同临界区）⇒ 杜绝「锁外判活 → 锁内已被墓碑」的竞态。
+    const existingForClaim = pairs[sessionID]
+    if (existingForClaim && existingForClaim.state === "tombstone") {
+      if (released.length > 0) writePairs(stateRoot, pairs)
+      result = { ok: false, tombstoned: { session_id: sessionID } }
+      return
     }
     // ② 占槽判定（重验：此刻仍占槽者 ⇒ 拒绝）
     const holder = slotOccupants(pairs, workRoot).find((c) => c.session_id !== sessionID)
@@ -780,11 +793,18 @@ export async function admitBuildTask(input: BuildAdapterAdmissionInput): Promise
   })
 }
 
-/** 锁内：翻转某条目的 `state`（调用方必须已持有锁）。 */
-export function setSlotState(stateRoot: string, sessionID: string, state: SlotState): void {
+/**
+ * 锁内：翻转某条目的 `state`（调用方必须已持有锁）。
+ *
+ * ⚠ ADR D13.1 写面守卫（墓碑无出边）：墓碑是终态 ⇒ **不得**被回翻成非墓碑态
+ *   （否则旧 resume 路径可复活墓碑条目 ⇒ 后端持槽在写而 handle 已 latch `terminal`
+ *   ⇒ 不可终止的幽灵写入者）⇒ 拒绝时**不写盘**、返回 `false`。
+ */
+export function setSlotState(stateRoot: string, sessionID: string, state: SlotState): boolean {
   const pairs = readPairs(stateRoot)
-  if (!pairs[sessionID]) return
+  if (!pairs[sessionID]) return false
   const prev = pairs[sessionID]
+  if (prev.state === "tombstone" && state !== "tombstone") return false
   // 状态翻转 = **归属变更** ⇒ 归属版本 +1（`ADR-front-stop-ownership` D1）。
   const next: any = { ...prev, state, claim_gen: nextClaimGen(prev) }
   // 墓碑 = 终态 ⇒ **不得**带 `cancel_pending`（`ADR-front-cancel-release` D3④）：
@@ -792,6 +812,7 @@ export function setSlotState(stateRoot: string, sessionID: string, state: SlotSt
   if (state === "tombstone") delete next.cancel_pending
   pairs[sessionID] = next
   writePairs(stateRoot, pairs)
+  return true
 }
 
 /** 授权类 reason（释放被拒）——词汇表见 ADR D1，**不得**新增未列出的取值。 */
@@ -829,6 +850,12 @@ export function releaseSlotAuthorized(input: {
   expectedGen: number
   /** 期望的状态集合（释放前必须仍是其中之一）。 */
   expectedStates: SlotState[]
+  /**
+   * ADR D13.1：是否允许把 `suspended` 条目翻成终态（墓碑）。
+   * **默认 false** = 旧语义（`idle`/`suspended` ⇒ 幂等 no-op `slot_already_released`）
+   * ⇒ legacy 路径（`plugins/delegate.ts` 注册的那个 `cancel`）**逐字不变**。
+   */
+  allowSuspendedTombstone?: boolean
   /** 释放后的新状态。 */
   newState: SlotState
   /** 同临界区一起回填的字段（如 `suspended_at_message_id`）。 */
@@ -852,7 +879,10 @@ export function releaseSlotAuthorized(input: {
       return
     }
     const state = entry.state
-    if (state === "idle" || state === "suspended") {
+    // ⚠ `suspended` 的早退在 `claim_gen` / `expectedStates` 判定**之前**
+    //   （ADR D13.1「机制落点」②）⇒ **只扩期望状态集合不生效**。
+    //   目标态须显式放行 `suspended`，其合法性改由 `expectedStates` + `claim_gen` 决定。
+    if (state === "idle" || (state === "suspended" && !input.allowSuspendedTombstone)) {
       out = { ok: false, reason: "slot_already_released" }
       return
     }
@@ -2169,7 +2199,17 @@ export function suspendToolDefinition(ctx: any): any {
 
 // ───────────────────────────── 工具：cancel（终止，墓碑） ─────────────────────────────
 
-export function cancelToolDefinition(ctx: any): any {
+/**
+ * `cancel` 的**共享实现**（legacy 注册面与目标态 D3 控制路径共用）。
+ *
+ * ⚠ **ADR D13.1 隔离开关**：墓碑语义**只**作用于**目标态 D3 控制路径**。
+ * 默认 `allowSuspendedTombstone = false` ⇒ legacy `cancel`（`plugins/delegate.ts` 注册的那一个）
+ * **逐字保持 S5**（`suspended` ⇒ 幂等 no-op `slot_already_released`，不墓碑、不放槽）
+ * ⇒ ① D9 过渡期声明（旧 Accepted ADR 仍是行为真源）不被提前推翻；
+ * ② 回滚无损；③ 既有 legacy 用例（`tests/delegate-async.test.ts` AC12/AC13）不动。
+ */
+export function cancelToolDefinition(ctx: any, opts?: { allowSuspendedTombstone?: boolean }): any {
+  const allowSuspendedTombstone = opts?.allowSuspendedTombstone === true
   return {
     name: TOOL_CANCEL,
     description:
@@ -2364,9 +2404,10 @@ export function cancelToolDefinition(ctx: any): any {
           ),
         }
       }
-      if (state === "idle" || state === "suspended") {
+      if (state === "idle" || (state === "suspended" && !allowSuspendedTombstone)) {
         // 不占槽条目 ⇒ 幂等 no-op（`ADR-front-stop-ownership` D1/S5：状态已是 idle/suspended
         // ⇒ `slot_already_released`，**不 bump、不墓碑**）。
+        // ⚠ ADR D13.1：目标态 D3 路径放行 `suspended`（⇒ 走证据门 + 授权重验 ⇒ 可墓碑）。
         return {
           content: JSON.stringify(
             {
@@ -2383,7 +2424,7 @@ export function cancelToolDefinition(ctx: any): any {
           ),
         }
       }
-      if (state !== "active" && state !== "dispatching") {
+      if (state !== "active" && state !== "dispatching" && !(allowSuspendedTombstone && state === "suspended")) {
         return {
           content: JSON.stringify(
             {
@@ -2542,7 +2583,9 @@ export function cancelToolDefinition(ctx: any): any {
           pairRoot,
           sessionID,
           expectedGen: snapGen,
-          expectedStates: ["active", "dispatching"],
+          // ADR D13.1：目标态 D3 路径的期望状态集**含 `suspended`**（其墓碑合法性由此判定）。
+          expectedStates: allowSuspendedTombstone ? ["active", "dispatching", "suspended"] : ["active", "dispatching"],
+          allowSuspendedTombstone,
           newState: "tombstone",
           // 墓碑条目**不得**带 `cancel_pending`（ADR D3④）：`undefined` 会被 JSON.stringify 丢弃。
           extraFields: { cancel_pending: undefined },
@@ -3481,7 +3524,9 @@ export async function controlBuildTask(
         }
       }
     } else {
-      const r = await cancelToolDefinition(ctx).execute(
+      // ⚠ ADR D13.1：目标态 D3 控制路径**显式开启** `suspended` 的墓碑语义
+      //   （legacy 注册路径不传该开关 ⇒ 保持 S5）。
+      const r = await cancelToolDefinition(ctx, { allowSuspendedTombstone: true }).execute(
         {
           session_id: b.sessionId,
           ...(b.workRoot ? { project_dir: b.workRoot } : {}),

@@ -2546,6 +2546,15 @@ export function delegateToolDefinition(ctx: any): any {
                 )
               }
             }
+
+            // ⚠ ADR D13.1 写面守卫（墓碑无出边）：墓碑是**终态** ⇒ 旧 resume 入口**不可**复活它
+            //   （否则后端持槽在写，而 handle 已 latch `terminal` ⇒ `cancel` 被短路 ⇒ 不可终止的幽灵写入者）。
+            //   锁内重验由认领路径（`claimSlot`）同临界区再判一次。
+            if (existing.state === "tombstone") {
+              throw fail(
+                `resume_session 已终止（墓碑）: ${brief.resume_session}（不可复活；再派须新建 session）`,
+              )
+            }
           }
 
           // role_class × scope 相容性（D8 ②层）：硬拒发生在 create / registerSession **之前**。

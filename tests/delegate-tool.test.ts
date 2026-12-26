@@ -16,6 +16,7 @@ import { execFileSync } from "node:child_process"
 import path from "node:path"
 
 import { canonicalRoot, delegateToolDefinition, enterStopGuard, leaveStopGuard } from "../lib/delegate-core.ts"
+import { setSlotState } from "../lib/delegate-async.ts"
 
 const TMP = mkdtempSync(path.join("/tmp/opencode", "delegate-tool-test-"))
 
@@ -314,6 +315,23 @@ describe("续接、busy、阻断与越界", () => {
     await expect(
       runDelegate(ctx, { ...BASE, project_dir: project, resume_session: "ses_not_registered" }),
     ).rejects.toThrow(/未登记/)
+  })
+
+  test("resume_session 已是墓碑（已终止）→ 硬拒（不可复活；再派须新建）", async () => {
+    // ADR D13.1 写面守卫（墓碑无出边）：墓碑是终态 ⇒ 旧 resume 入口**不得**复活它
+    // （否则后端持槽在写，而 handle 已 latch terminal ⇒ cancel 被短路 ⇒ 幽灵写入者）。
+    const project = fixtureProject()
+    const { ctx } = createFakeCtx()
+    const first = await runDelegate(ctx, { ...BASE, project_dir: project })
+    const { stateRoot } = canonicalRoot(project)
+    setSlotState(stateRoot, first.session_id, "tombstone")
+    let msg = ""
+    try {
+      await runDelegate(ctx, { ...BASE, project_dir: project, resume_session: first.session_id })
+    } catch (e: any) {
+      msg = String(e?.message ?? e)
+    }
+    expect(msg).toMatch(/墓碑|已终止/)
   })
 
   test("目标 session 正在运行 → busy，不排队（续接一个 in-flight 的 session）", async () => {
