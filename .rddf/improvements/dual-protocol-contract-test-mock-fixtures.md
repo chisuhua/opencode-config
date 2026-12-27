@@ -1,5 +1,5 @@
 ---
-状态: "未立项（planner 起草 2026-12-27；metis 1 轮已回填；待批准立项）"
+状态: "已立项（rdd-builder P0 approved 2026-12-27；change: dual-protocol-contract-test-mock-fixtures）"
 优先级: P1
 revision_count: 0
 ---
