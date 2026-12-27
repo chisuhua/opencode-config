@@ -403,7 +403,6 @@ export function planDrill(m: Manifest, root: string): DrillPlan {
             delete e.watch
             delete e.manifest_ref
             delete e.pending_backlog
-            delete e.proving_debt // V18：退役后不得残留债字段
           }
           writes.push({
             path: REGISTRY_REL,
