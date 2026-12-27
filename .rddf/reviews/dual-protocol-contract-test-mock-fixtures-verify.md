@@ -27,7 +27,9 @@
 | AC-10 | AC9 边界 / 状态隔离 | pass | 0.90 | 用例唯一 `frontSessionId`（ses_front_dp_default/_unverified/_w3a）+ 独立 fake ctx + afterAll 清理 TMP；`-t` 子集单跑（3/1/1/1/5 pass）均 0 fail |
 | AC-11 | AC-5 证据 bullet | pass | 0.85 | proposal:59 记录与实测一致（路径存在、12 pass / 0 fail / 0 skip、design 含逐 AC 变红方式与可达层、architect 侧未完成如实标注） |
 
-**汇总**：10 pass / **1 fail**（AC-6 = proposal AC5）；`exit_code = 1`。
+**汇总（第 1 轮，2026-12-28）**：10 pass / **1 fail**（AC-6 = proposal AC5）；`exit_code = 1`。
+
+> ⚠ 本条为第 1 轮记录；**第 2 轮复验已转 11 pass / 0 fail（见文末「第 2 轮复验」节）**。
 
 ## 失败项与路由
 
@@ -52,3 +54,23 @@
 
 - 本 change verifier 轮次：**第 1 轮**（loop state `loop_count=0` → 失败分类待用户确认后 +1；`max_loops=3`）
 - 失败路线：AC-6 fail（architect 交付缺口）。**未改实现**（角色边界）。
+
+
+## 第 2 轮复验（2026-12-28；用户裁决「按 oracle 建议」）
+
+- **背景**：第 1 轮唯一 fail = AC-6（proposal AC5「通过信号留档」）。architect 已按第 1 轮报告补：`.rddf/reviews/front-switch-readiness.md` §8 AC-9 分层证据回填 + §8.3 V13/V17 限定行（commit `fc6ff92`，oracle 首审 REJECT → 窄复审 APPROVE，记录 `.rddf/reviews/adr-ac9-evidence-v13-v17-review.md`）；`docs/adr/ADR-build-side-orchestration.md` V13 / V17 勾 `[x]`（`V14` 保持 `[ ]`）。
+- **用户裁决**（2026-12-28，「裁决按 oracle 建议」）：AC5 第三子项（`build-side-orchestration-adr` proposal AC-9 勾选）按 oracle 建议口径评判 = 「AC-9 未勾状态与 V14 gap 如实登记留档，未勾不判 AC5 红」；**不得为消 fail 去勾 AC-9**。依 verifier 判据优先级第 1 项（用户明确给出的验收条件）优先于 proposal 原文。
+- **取证（第 2 轮实跑）**：
+  - `bun test tests/dual-protocol-contract.test.ts`（worktree tip `10e5180`）→ **12 pass / 0 fail / 0 skip**（exit 0）
+  - `bun test tests/`（worktree）→ **2227 pass / 1 skip / 0 fail**（exit 0，183.55s）
+  - `bash scripts/check-upstream-anchors.sh` → **OK（31/31）**
+  - `grep -nE '^- \[.\] V(13|14|17) ' docs/adr/ADR-build-side-orchestration.md` → `V13 [x]`（:274）、`V14 [ ]`（:275）、`V17 [x]`（:278）
+  - readiness §8：AC-9 行「未达标（整体仍不勾；同构子项分层有部分证据）」+ §8.3 V13/V17 限定行（`front` = harness `present`；V17 勾 ≠ AC-5 达标/≠ D9:114 闭环/≠ D12 门槛）+ §8.4 C「AC5 结构性冲突」+ 未合并锚点（主仓 `fc6ff92`，分支 worktree tip `10e5180`）
+  - `openspec/changes/build-side-orchestration-adr/proposal.md:48` AC-9 仍 `- [ ]`；V14 gap 在 readiness §8.2/§8.4 C 与 worktree `design.md:33,49` / `proposal.md:59` 如实登记
+- **逐条更新**：AC-6（proposal AC5）**fail → pass**（依据：测试侧通过信号已留档 + architect 两项已补 + AC-9 未勾状态与 V14 gap 如实登记留档，按用户裁决不判红）；其余 AC-1..5 / AC-7..11 **维持 pass**（同一 commit 复跑仍绿）。
+- **结果**：verdict cache 重写 → `verification_state=passed`、`failed_acs=[]`、11/11 pass；audit log 追加 `exit_code: 0`；`rddf rdd-verify --max-changes 1` → `aggregate exit 0 (states: ['passed'])`；loop state `route=archive-ready`。
+- **遗留（不改本轮结论）**：
+  - `dual-protocol-contract-test-mock-fixtures/proposal.md:54` AC5 原文字面仍写「缺任一项 ⇒ 红」，正式文本修订归 **planner**（用户裁决已先作为本轮判据）——修订后 `ac_fingerprint` 变化需再验一次；
+  - 实现分支（worktree `10e5180`）未含 architect 主仓提交 `fc6ff92` 的两份文档；合并/同步后回填主仓 sha；
+  - `build-side-orchestration-adr/proposal.md:48` AC-9 与 ADR `V14` 保持未勾（V14 gap / D9:114 六类场景公开入口未闭环，待用户/另案）。
+- **已用轮次**：第 2 轮（loop_count=1；验证 passed；未再打回）。
