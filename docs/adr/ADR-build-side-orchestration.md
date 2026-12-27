@@ -271,11 +271,11 @@
 - [ ] V10 登记/审计面归属：`pair.json`/`ledger.jsonl` 单写者与 `.role.lock` 不变，build adapter 不直接写该面（经单写者 API 参与准入仲裁）；新 lease/状态文件若另案引入须纳入证据隔离评估
 - [ ] V11 过渡期声明与切换门槛三项同时满足；功能对等最小清单与双协议 contract test 最小清单留档通过信号（以权威契约与既有 `tests/front-contract.test.ts`、`tests/front-boundary-guard.test.ts` 为基线，不另写漂移清单）；切换前旧 ADR 仍行为真源
 - [ ] V12 回滚可演练：先停止新提交并排空/确认活跃写入者 → 回退 build adapter 修改面 → 恢复旧 front 协议呈现；活跃写入者未排空时不得回滚
-- [ ] V13 非 build mock 与 build adapter 跑同一 front 得同构结果；front 不按 backend 名/kind/旧 reason 特判
+- [x] V13 非 build mock 与 build adapter 跑同一 front 得同构结果；front 不按 backend 名/kind/旧 reason 特判
 - [ ] V14 build 内部形态无关（build↔build 与角色 subagent 均产生同构 D2/D3 结果）
 - [ ] V15 D10 影响矩阵逐条具备「落点类型 / 切换前真源 / 切换后真源（语义+机制）/ 回滚点」四列，无静默遗漏；机制落点未落盘前不得宣称旧 ADR 已完整承接
 - [ ] V16 负向：不做通用工作流引擎/DAG 调度器/持久 run 状态机；不改 grants/`auto_switch_window`/commit 门；不做不可逆授权
-- [ ] V17 双协议 contract test 以权威契约与既有测试为基线并全绿 + 非 build mock 与 build adapter 同构；执行者/产物位置由后续 change 留档
+- [x] V17 双协议 contract test 以权威契约与既有测试为基线并全绿 + 非 build mock 与 build adapter 同构；执行者/产物位置由后续 change 留档
 - [ ] V18 权威契约边界用例：省略 `as_of` 应通过；缺 `schema_version` 应 fail-closed；未知版本 fail-closed
 - [ ] V19 过渡期回滚/迁移安全性：活跃 lease 下不得回滚；新 adapter×旧路径争同树、两 adapter 争同树均只产生一个活跃写入者
 - [ ] V20（D12）工具面保持 5 工具名（无新增/更名）；公开身份仅 `task_handle`；front 输入/输出不含 build 内部标识（`session_id`/`run_id`/`node_id`/`role_class`/`pipeline_check`/`supersedes`/旧 reason 码）（行为型断言 + 注入泄漏判别力）
