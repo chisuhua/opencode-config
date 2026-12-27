@@ -8,6 +8,8 @@
 | Date | 2026-12-24 |
 | Author | architect |
 | Parent | `docs/adr/ADR-front-user-interface-boundary.md`（D2/D3/D7；**部分修订**其 D3 幂等作用域句与 D2 子项校验强度，不改字段集原则）、`docs/adr/ADR-front-delegated-decision-authority.md`（D4 三类与「不可用」语义） |
+| 修订（2026-12-27，消费面） | **`ADR-build-side-orchestration` D13.2 取代版本取值**：信封 `schema_version` 由 2 升 **3** 并新增可选 `delivery_evidence`（`1`/`2` ⇒ fail-closed；**V05 第三分句「本次不引入 D2 原则项之外的新字段」已被取代**）；本篇 D2 原则（必需字段集合 / 不可用语义（`null`，禁空串占位）/ fail-closed / token `v1` 形态 / 幂等与作用域键）**继续有效**。 |
+| 机制归属（2026-12-27） | `lib/front-contract.ts` 自 `build-side-orchestration` D12 前置 1/2 起被 `lib/delegate-async.ts` / `lib/build-adapter.ts` 导入 ⇒ 属 **build/delegate 侧共享核心**（不再是 front 机制独占）：`front-user-interface-boundary` 的回滚面**不得删除该文件**（该清单已撤其 `delete`）；当前作为共享核心保留、**不由** front 清单删除；后续退役须由显式承接它的清单在 `delete` 中列明（当前 build 侧清单尚未列它）。 |
 | 关联 change | `backlog: front-user-interface-boundary`（归档 change 遗留清扫第 4 项；实施批另立项，立项后回填 AC 编号） |
 | AC 映射 | 待立项回填（V01–V09 为前瞻判据） |
 | 审稿报告 | `.rddf/reviews/adr-front-contract-details-review.md` |
@@ -24,7 +26,7 @@
 
 ## 决策
 
-**主决策**：收口上述三处未细化项；因**同一 schema_version 下可接受实例集合被收窄**（handle 形态、子项必填校验），信封 `schema_version` 由 `1` 升至 **`2`**（只升版本、不做字段结构重构；字段名沿用 D2 原则项的既有命名）；token 自身的格式版本独立为 `v1`（不随信封 `schema_version` 变化）。`lib/front-contract.ts` 保持**无状态**（只做校验/映射/键构造）；adapter 侧状态（幂等结果存储、待决注册表）另案归 build adapter change。
+**主决策**：收口上述三处未细化项；因**同一 schema_version 下可接受实例集合被收窄**（handle 形态、子项必填校验），信封 `schema_version` 由 `1` 升至 **`2`**（只升版本、不做字段结构重构；字段名沿用 D2 原则项的既有命名；⚠ 2026-12-27 消费面：该取值已被 D13.2 升为 **3** 并新增可选 `delivery_evidence`）；token 自身的格式版本独立为 `v1`（不随信封 `schema_version` 变化）。`lib/front-contract.ts` 保持**无状态**（只做校验/映射/键构造）；adapter 侧状态（幂等结果存储、待决注册表）另案归 build adapter change。
 
 ### D1 纯传输 token 版本字段（`task_handle`）
 
@@ -38,7 +40,7 @@
 
 ### D2 `decisions[]` / `needs_user_decision[]` 字段命名与完整校验
 
-通则：字段名 snake_case；未知字段忽略（同信封未知字段规则）；必需字段缺失/类型错/枚举非法 ⇒ fail-closed。**「不可用」语义**（承接 `ADR-front-delegated-decision-authority` D4「缺字段标不可用、不得补造」）：可不可用的字段**以 `null` 表示**（禁止用空串/占位文本冒充）；未标注可 `null` 的字段为 `null` ⇒ fail-closed。`schema_version` 升 `2`。
+通则：字段名 snake_case；未知字段忽略（同信封未知字段规则）；必需字段缺失/类型错/枚举非法 ⇒ fail-closed。**「不可用」语义**（承接 `ADR-front-delegated-decision-authority` D4「缺字段标不可用、不得补造」）：可不可用的字段**以 `null` 表示**（禁止用空串/占位文本冒充）；未标注可 `null` 的字段为 `null` ⇒ fail-closed。`schema_version` 升 `2`。（⚠ 2026-12-27 消费面：D13.2 已将该值升为 **3** 并新增可选 `delivery_evidence`；见 V05 修订）
 
 **`decisions[]` 项**（全部必需，除 `source_summary` 见下）：
 
@@ -66,7 +68,7 @@
 | `requested_scope` | string，非空 | 请求授权的范围 |
 | `expires_at` | RFC3339（必需） | 有效期 |
 
-- 命名兼容：`options`/`requested_action` 与既有夹具一致；新增 `requested_scope`。`SCHEMA_VERSION` 同步升为 `2`（v1 信封 ⇒ `unknown_schema_version:1` fail-closed）。
+- 命名兼容：`options`/`requested_action` 与既有夹具一致；新增 `requested_scope`。`SCHEMA_VERSION` 同步升为 `2`（v1 信封 ⇒ `unknown_schema_version:1` fail-closed）。（⚠ 2026-12-27 消费面：D13.2 将其升为 **3**；v1/v2 均 fail-closed，错码带版本后缀；见 V05）
 
 ### D3 幂等键 / `public_correlation_id` 作用域（纯函数层）
 
@@ -83,7 +85,8 @@
 ### 回滚口径
 
 - **实施批回滚**：回退 `docs/front-user-interface-contract.md`、`lib/front-contract.ts`、`tests/front-contract.test.ts`、`tests/front-boundary-guard.test.ts` 至实施前版本，并撤本 ADR + registry 条目。
-- **schema_version=2 回滚**：恢复 `SCHEMA_VERSION=1` 及旧校验；若已有 v2 信封被持久化/消费，须先停止新 v2 生产并丢弃/隔离 v2 数据，不得双版本混读。
+- **schema_version=2 回滚（历史：v2→v1）**：恢复 `SCHEMA_VERSION=1` 及旧校验；若已有 v2 信封被持久化/消费，须先停止新 v2 生产并丢弃/隔离 v2 数据，不得双版本混读。
+- **schema_version=3 回滚（2026-12-27，D13.2）**：回到 `SCHEMA_VERSION=2` 并去 `delivery_evidence`（须契约文档 / 校验器 / 生产者**三处同退**；见 `ADR-build-side-orchestration` D13.2 回滚点）；与上一条（v2→v1）**不可混用** —— 当前生效版本是 3。
 - **token 形态回滚**：恢复无版本前缀校验与旧夹具；若已有 adapter 签发 `v1_` token，须先失效该批 handle 再回滚（不得混用两套格式）。
 - **scope key 回滚**（若后续 adapter 已按其存储）：先停止新提交并丢弃旧键表（或整体清空对应存储），不得新旧键并存混查。当前仓内无 adapter 实现 ⇒ 本批回滚无持久数据影响。
 
@@ -113,7 +116,7 @@
 - [ ] V02 `truncateTokenForDisplay`：≤64 码点原样返回；>64 码点 ⇒ 前 63 码点 + `…`（必不能通过 `isOpaqueTaskHandle`）
 - [ ] V03 `decisions[]` 全字段校验：`category`/`conclusion`/`basis`/`risk`/`actual_action`/`reversibility`/`correction_entry`/`source_summary` 缺项/类型错/枚举非法/非法 null ⇒ fail-closed；`source_summary` 按类别必需（front_autonomous 可省）；四允许字段与 `task_handle`/`observed_at` 合法性校验
 - [ ] V04 `needs_user_decision[]` 全字段校验：`public_correlation_id`（1–128/无空白控制符）、`question`、`options`（≥1 项，`label`/`cost` 非空）、`requested_action`、`requested_scope`、`expires_at` 缺项/非法 ⇒ fail-closed
-- [ ] V05 `SCHEMA_VERSION === 2`；`schema_version:1` 信封 ⇒ `unknown_schema_version:1` fail-closed；本次不引入 D2 原则项之外的新字段
+- [ ] V05 **（2026-12-27 消费面修订；D13.2 取代）** `SCHEMA_VERSION === 3`（原 =2）；`schema_version:1` / `:2` 信封 ⇒ `unknown_schema_version:1` / `unknown_schema_version:2` fail-closed（错码带版本后缀，见 `lib/front-contract.ts`）；`delivery_evidence` 可选（`object | null`；缺省 = 不可用；非 `null` 时须为 plain object 且子字段合规、非法 fail-closed —— 细则同 `ADR-build-side-orchestration` V27②）；原第三分句「本次不引入 D2 原则项之外的新字段」**已被取代**
 - [ ] V06 幂等键纯函数：submit/control scope key 与 correlation lookup/scope key 确定性；缺失 `idempotency_key` ⇒ `null`；维度（session/task/action/key）不同 ⇒ 键不同；输入非法 ⇒ fail-closed；同 key 跨 action 不共享键
 - [ ] V07 单信封内重复 `public_correlation_id` ⇒ fail-closed；`correlationLookupKey` 完整构造（含 session+task+id）；`validateDecisionReply` 过期/重复/终态/已取消拒绝判据不变
 - [ ] V08 文档/实现/测试同批更新：`docs/front-user-interface-contract.md`（含幂等作用域句修订）、`lib/front-contract.ts`、`tests/front-contract.test.ts`、`tests/front-boundary-guard.test.ts`（正向 + 负向用例；夹具同步）

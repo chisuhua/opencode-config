@@ -7,7 +7,7 @@
 > ⚠ **2026-12-27 更新注记（切面批 + drill 收口落地后；取代下文凡与现态冲突的表述）**：
 > - **切面已生效（`f1efb58`）**：`plugins/delegate.ts` 注册面切到 4 个 `*D3ToolDefinition`（同步 `delegate` 面逐字不动）；`prompts/front.md` / `prompts/plan.md` / `tests/config-guards.test.ts`（治理面）、`docs/front-delegate-*.md` / `openspec/changes/build-side-orchestration-adr/design.md`（消费面）同批落 ⇒ **「治理面已改 / runtime 未切」中间态已关闭，可正常开放 front 会话**。
 > - **回滚 drill 收口（`e17cb69` / `33f3b7c` / `0c1cf96`）**：`build-side-orchestration`、`front-user-interface-boundary`、`plan-delegate`、`governance-paths-config` 回填 `last_drill` 转 `active`；`role-class-write-set` 经 **②-soft 收窄**（显式 `builder` ≡ 缺省；非 `builder` 才硬拒）后 drill PASS → 回填转 `active`；`delegate-knowledge-delivery`（G2）保持 `proving`（有向分层债务 `retirement_requires: ["build-side-orchestration"]`，债文件 `.rddf/rollback/debt/delegate-knowledge-delivery.json`）；`delegate-slot-kernel`（G1，4 条）仍 `proving`（结构性互锁）。census：`active=15 / proving=7`。
-> - **仍未完成**：D12 收口（AC-1 / AC-2 / AC-3 等证据 + oracle→critic + 用户签批）；旧 ADR 消费面修订（Task 7 / D10）；`delegate` 工具面 D2 信封切换（**阻塞于「宿主证据提供方」**）；双协议 contract test 的非 build mock 夹具；§7 两笔 `proving` 债务。
+> - **2026-12-27 二轮更新**：旧 ADR 消费面修订（Task 7 / D10）**已完成**（4 篇 front ADR 就地标注 D13.1 / D13.2 取代；审稿 `.rddf/reviews/adr-task7-and-rollback-r9-review.md`）；回滚清单 ADR 第 9 轮（M10/V18/U14 + M5/V12 收窄）已完成并过 oracle→critic（同上记录）。**仍未完成**：D12 收口（AC-1 / AC-2 / AC-3 等证据 + oracle→critic + 用户签批）；`delegate` 工具面 D2 信封切换（**阻塞于「宿主证据提供方」**）；双协议 contract test 的非 build mock 夹具；§7 两笔 `proving` 债务。
 > - ⇒ **AC-1 / AC-2 / AC-3、V02 / V04、V20–V27 仍保持未勾**；本文件仍**不**宣称 D12 readiness（待 D12 收口签批）。
 
 ## 0. 一句话结论（先说不夸大）
@@ -164,7 +164,7 @@
 | **异步面 `resume` 入口撤回（功能差异）** | architect（恢复语义另案） | 新 `dispatch` 的 schema **不含** `resume_session`（D12：build 内部字段不进 front 可见 schema；`resume` 不进 D3 控制动作闭集）⇒ **异步面无 resume 入口**：被暂停的任务现在只能 `sessions` 观察或 `cancel` 终止。**同步面 `delegate` 仍保留 `resume_session`**（本批未切其工具面）⇒ 恢复能力**当前仍可达**，但只在同步面。⇒ 登记为**功能差异**（非缺陷）。 |
 | **异步面 `remove` 字段当前是空操作（功能差异）** | architect（另案补宿主侧删除） | D12 要求 `remove` 进 front submit 面 ⇒ 本批**保留**该字段；但**异步派发即返回，没有「完成」钩子** ⇒ 宿主侧**不**执行删除 ⇒ 工具 description 已**如实**写明「异步派发面不代为删除」并指向终止动作。**同步面 `delegate` 已实现**（`brief.remove` ⇒ wait 结束后 `ctx.session.remove`）。⇒ 登记为**功能差异**（非缺陷）。 |
 | **cancel 语义变化（对非占槽任务）** | 已在本批修正并登记 | 旧面**如实披露**「幂等 no-op（未终止、未墓碑）」；本批初版映射把它压成 `succeeded`（**假成功**）⇒ 已改为 `rejected`（`cancel_not_terminated`）。⇒ **变化方向 = 更保守**（不再过度声称）；能力缺口见 G-4（**已裁定 = D13.1**：目标态 `cancel` 对 `suspended` 真终止；实现待 builder 切换批）。 |
-| 旧 ADR 消费面修订（D10 逐份） | architect（Task 7） | 本批**未**改旧 ADR 正文（ADR 明确「不本批顺手改」）。**（2026-12-27：仍未做）** |
+| 旧 ADR 消费面修订（D10 逐份） | architect（Task 7） | **（2026-12-27：已完成；architect）** 4 篇 front ADR 就地标注 `ADR-build-side-orchestration` D13.1 / D13.2 取代口径（`ADR-front-stop-ownership` / `ADR-front-cancel-release` / `ADR-front-multi-backend` / `ADR-front-contract-details`）；`ADR-build-side-orchestration` D10 行 + D13.1 取代精确口径；审稿记录 `.rddf/reviews/adr-task7-and-rollback-r9-review.md`（critic `APPROVE_WITH_CONDITIONS`，0 BLOCKER）。 |
 | 双协议 contract test（build adapter × 非 build mock 同构） | architect + builder | 本批**未**新增非 build mock 夹具。**（2026-12-27：仍未做）** |
 | `delegate` 工具面 D2 信封切换 | builder（切换批；**受 D13.2 契约 v3 实现阻塞**） | 缺口已裁定（D13.2，见 §4.1）⇒ 实现待做。**（2026-12-27：契约 v3 已实现（`71bc615`）；切换仍阻塞于「宿主证据提供方」未落地 ⇒ 未做）** |
 | oracle → critic 审稿 + 用户签批 | architect | 本批机制面改动**已过 critic 1 轮**（REJECT ⇒ 修订，§6）；**复审轮待跑**；治理面审稿归 architect 批。**（2026-12-27：critic 已 3 轮（第 3 轮 APPROVE_WITH_CONDITIONS，§3.3 闭合）；D12 收口审稿 + 用户签批仍待做）** |

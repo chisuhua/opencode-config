@@ -5,7 +5,8 @@
 | Status | **Accepted**（2026-11-11 **用户签批**（指令：「请根据你的推荐进行实施」/「继续实施后续任务」）；oracle 1 轮（失败模式分析，含探针实证）+ **critic 2 轮**：第 1 轮 **REJECT**（3 BLOCKER：取代清单不完整 ⇒ 文档内两套口径）→ 第 2 轮 **APPROVE_WITH_CONDITIONS**（`mergeable: yes`，0 BLOCKER；8 SHOULD_FIX + 4 NITS **全部落实**）。⚠️ 关键取舍：**放弃原 D7**（`cancel` 对不占槽条目也墓碑）⇒ stop-ownership D1/S5 与共享函数零改动、`suspend` 零变化；代价登记为 backlog `cancel-idle-tombstone`。审稿记录 `.rddf/reviews/adr-front-cancel-release-review.md`） |
 | Date | 2026-11-11 |
 | Author | architect |
-| Parent | **部分取代** `ADR-front-multi-backend` **D7.2 / D7.3 / D9（cancel 行）/ D11.3 / AC28 / V32–V37**；**部分取代** `ADR-front-stop-confirmation` **D1（判据适用于所有释放路径）/ D2:68 / D4（退化通道只对 suspend）**；**部分取代** `ADR-front-stop-ownership` **D2/S9（严格模式的赎回通道）/ D3⑩（多实例下空闲后端的出口）/ 实现约束·写者纪律（扩到 `cancel_pending`）**；**结案** `ADR-front-stop-ownership` **C7 / D3⑦**。**不动** stop-ownership 的 **D1（授权释放的判定顺序）/ S5** ⇒ `cancel` 对**不占槽**条目（`idle`/`suspended`）保持今天的**幂等 no-op**（见「已知行为」与 backlog） |
+| Parent | **部分取代** `ADR-front-multi-backend` **D7.2 / D7.3 / D9（cancel 行）/ D11.3 / AC28 / V32–V37**；**部分取代** `ADR-front-stop-confirmation` **D1（判据适用于所有释放路径）/ D2:68 / D4（退化通道只对 suspend）**；**部分取代** `ADR-front-stop-ownership` **D2/S9（严格模式的赎回通道）/ D3⑩（多实例下空闲后端的出口）/ 实现约束·写者纪律（扩到 `cancel_pending`）**；**结案** `ADR-front-stop-ownership` **C7 / D3⑦**。**不动** stop-ownership 的 **D1（授权释放的判定顺序）/ S5** ⇒ `cancel` 对**不占槽**条目（`idle`/`suspended`）保持今天的**幂等 no-op**（见「已知行为」与 backlog）（⚠ legacy；目标态 D3 路径的 `suspended` 一支见下方修订行：走同一停机证据门） |
+| 修订（2026-12-27，消费面） | **`ADR-build-side-orchestration` D13.1 取代本篇 D1⓪ / D4 / 现行 D7 表行 / F12·F13 / 实现约束 5 的 `suspended` 一支（仅目标态 D3 控制路径）**：`cancel` 对 `suspended` 条目走同一条停机证据门（**单实例 `running0=false` ⇒ `tombstone`；多实例严格模式非 force ⇒ `rejected` 不墓碑；`force` ⇒ `tombstone`**；授权重验预期状态集 = `{active, dispatching, suspended}`）；**legacy 路径逐字保持本篇原语义**（`suspended` ⇒ `slot_already_released` 幂等 no-op）；`idle` 一支**不变** ⇒ backlog `cancel-idle-tombstone` 仍未闭合。本批只改消费面文字。 |
 | 关联 change | `openspec/changes/archive/2026-11-11-front-cancel-release/`（**已实施 + 已验收 + 已归档**，2026-11-11）。improvement：`.rddf/improvements/front-cancel-release.md` |
 | AC 映射 | **AC1–AC19 ↔ F1–F19（同号）** —— change：`openspec/changes/archive/2026-11-11-front-cancel-release/`（**已实施 + 已验收 + 已归档**，2026-11-11）；实现：`lib/delegate-async.ts`（`cancel` 判据链 / `markCancelPending` / `sessions` 可见性）+ `lib/delegate-core.ts`（`registerSession` 写者纪律）；用例：`tests/delegate-async.test.ts`（AC1–AC19）+ 探针 `tests/probes/probe-cancel-release.ts`（AC19）+ 变异脚本 `scripts/mutate-cancel-release.sh`（5/5 捕获）+ E2E `L2-24` |
 | 前置事实 | 上游 opencode —— **本机跑的是从源码构建的版本**（`/workspace/main/opencode` 的 `dev` 分支 ⇒ `scripts/opencode-update.sh`，版本号形如 `0.0.0-local-<ts>`）；`scripts/check-upstream-anchors.sh` 对**该源码** **21/21** 全绿；探针已固化进仓库 `tests/probes/probe-cancel-release.ts`（`cancel` 误放槽的实证，见 Verification F19） |
@@ -47,7 +48,7 @@ X 仍在跑 = true                ← X 还在写
 
 ```
 ⓪ 授权前置   条目不存在 ⇒ `slot_entry_gone`；条目已是 `idle`/`suspended` ⇒ `slot_already_released`
-             （**幂等、优先于证据类**；同 stop-ownership D1 的 reason 优先级：授权类优先）
+             （**幂等、优先于证据类**；同 stop-ownership D1 的 reason 优先级：授权类优先）⚠ 目标态 D3 控制路径（2026-12-27，D13.1）：`suspended` 一支被取代（`cancel` 对 `suspended` 走同一证据门（单实例 `running0=false` ⇒ `tombstone`；严格模式非 force ⇒ `rejected` 不墓碑；`force` ⇒ `tombstone`））；**legacy 路径仍按本条**；`idle` 不变
 ① 锁外快照     v0 = time.idle、running0 = 判活、**claim_gen 快照**（授权用）
 ② 锁内置守卫   （同 suspend 的进程内准入守卫；owner token + 引用计数）
 ③ 锁外 interrupt({resume:false})   ← 返回值**降级为诊断字段**（interrupted），不再决定墓碑与放槽
@@ -97,7 +98,7 @@ X 仍在跑 = true                ← X 还在写
 
 ### D4 `force`：**每次调用显式**的参数（不是环境变量）
 
-- `cancel({force: true})` ⇒ **只跳过停机证据门控**，**不跳过授权门控**（`releaseSlotAuthorized` 的判定顺序不变）⇒ 条目须处于 `active`/`dispatching` 才会墓碑 + 释放（`idle`/`suspended` ⇒ 仍 `slot_already_released`，不墓碑、不放槽） + 落 `event:"cancel_forced"`（含 `reason`（哪条证据没过）/ `forced: true` / `strict_mode` / `baseline_idle` / `baseline_running`）+ 返回 `forced: true` + **风险文案**（该后端可能仍在写这个工作树）。
+- `cancel({force: true})` ⇒ **只跳过停机证据门控**，**不跳过授权门控**（`releaseSlotAuthorized` 的判定顺序不变）⇒ 条目须处于 `active`/`dispatching` 才会墓碑 + 释放（`idle`/`suspended` ⇒ 仍 `slot_already_released`，不墓碑、不放槽；⚠ 目标态 D3 路径（2026-12-27，D13.1）：`suspended` 一支被取代 ⇒ `active`/`dispatching`/`suspended` 均进入证据门（成立才 `tombstone`；严格模式非 force ⇒ `rejected` 不墓碑；`force` ⇒ `tombstone`）；`idle` 仍 `slot_already_released`；**legacy 路径仍按本条**） + 落 `event:"cancel_forced"`（含 `reason`（哪条证据没过）/ `forced: true` / `strict_mode` / `baseline_idle` / `baseline_running`）+ 返回 `forced: true` + **风险文案**（该后端可能仍在写这个工作树）。
 - **为什么不用环境变量**（与 stop-confirmation D4 的 `RDDF_SUSPEND_ALLOW_DEGRADED` 的差别）：env 是**部署级默认** ⇒ 全体 front **无差别**放行、**用户未逐次知情**；per-call 则**逐次可见 + 落盘可审计**。
   ⚠️ **不**以「env 对 front 不可见」为理由 —— stop-confirmation D4 的 env 通道正是**用可见性**（`stop_judge:"degraded-forced"` + ledger）承载的 ⇒ 两条 env 通道在本仓**并存**（`RDDF_SUSPEND_ALLOW_DEGRADED` 只对 `suspend`；`cancel` 侧只用 per-call `force`）。
 - **对 stop-ownership D2/S9 的偏离（**已登记**）**：严格模式下 `force` **仍允许** —— 偏离仅限 **per-call 通道**（env 通道在严格模式下依然不可用）；理由同上（可见 + 可审计 vs 部署级默认）。严格模式下必须带 `foreign_instance: true` + `strict_mode: true` + 落盘。
@@ -132,8 +133,8 @@ X 仍在跑 = true                ← X 还在写
 
 | 形态 | 现状 | 处置 |
 |---|---|---|
-| `cancel` 对**不占槽**条目（`idle`/`suspended`，**session 仍存在时**） | **幂等 no-op**（不墓碑、不放槽）——stop-ownership D1/S5 的直接后果 | **本篇不动**（改它要动 stop-ownership 的 D1/S5 与 multi-backend 的 D6.3 表 + D12 注记 ⇒ 变更面大）。⇒ 登记为 **backlog `cancel-idle-tombstone`**：将来若要「终止即墓碑」，须单独裁定并同步四处条款 |
-| front 认知：「`cancel` 对**空闲**后端是空操作」 | 现文档写的是「对**本来就空闲**的后端，`cancel` 是空操作……槽位会由**下一次派发**的回收顺带释放」 | **必须改写**（不是保持）：那句话指的是「`active` 但当前没有 execution 在跑、**仍占槽**」的后端 —— 落在 D1 已改判的格子里 ⇒ 新语义下它**不再**是空操作（证据成立即可墓碑 + 放槽）。⇒ 术语拆成两类：**不占槽条目**（`idle`/`suspended` ⇒ 幂等 no-op，见上）与「`active` 但未在跑」（⇒ 本篇新语义：可终止并放槽）。⚠️ 后一句「槽位由下一次派发的回收顺带释放」在**被 `cancel_pending` 钉住**时也不成立（D3②）⇒ 两处 front 文案都要删改 |
+| `cancel` 对**不占槽**条目（`idle`/`suspended`，**session 仍存在时**） | **幂等 no-op**（不墓碑、不放槽）——stop-ownership D1/S5 的直接后果 | **本篇不动**（改它要动 stop-ownership 的 D1/S5 与 multi-backend 的 D6.3 表 + D12 注记 ⇒ 变更面大）。⇒ 登记为 **backlog `cancel-idle-tombstone`**：将来若要「终止即墓碑」，须单独裁定并同步四处条款。⚠ **2026-12-27 消费面（D13.1）**：`suspended` 一支在目标态 D3 控制路径已被取代（`cancel` 对 `suspended` 走同一停机证据门（单实例 `running0=false` ⇒ `tombstone`；严格模式非 force ⇒ `rejected` 不墓碑；`force` ⇒ `tombstone`））；**`idle` 仍本行不变**（legacy 路径两态均仍 no-op） |
+| front 认知：「`cancel` 对**空闲**后端是空操作」 | 现文档写的是「对**本来就空闲**的后端，`cancel` 是空操作……槽位会由**下一次派发**的回收顺带释放」 | **必须改写**（不是保持）：那句话指的是「`active` 但当前没有 execution 在跑、**仍占槽**」的后端 —— 落在 D1 已改判的格子里 ⇒ 新语义下它**不再**是空操作（证据成立即可墓碑 + 放槽）。⇒ 术语拆成两类：**不占槽条目**（`idle`/`suspended` ⇒ 幂等 no-op，见上；⚠ 目标态 D3 路径（2026-12-27，D13.1）：`suspended` 一支已改为走停机证据门；`idle` 仍内部 no-op 但目标态 D3 外部映射为 `rejected`/`cancel_not_terminated`；legacy 路径两态仍 no-op）与「`active` 但未在跑」（⇒ 本篇新语义：可终止并放槽）。⚠️ 后一句「槽位由下一次派发的回收顺带释放」在**被 `cancel_pending` 钉住**时也不成立（D3②）⇒ 两处 front 文案都要删改 |
 
 ## 选项对比表
 
@@ -187,7 +188,7 @@ B6 反对的是「**新增一个状态枚举值**（如 `suspending`）⇒ 进�
 | 同篇 | D9 表（cancel 行） | 「墓碑与放槽**同时**发生、以停机证据为前提；证据不足 ⇒ 整单拒绝」；`force` 路径下「墓碑 ⇒ **放弃该目标**」（不保证已终止） |
 | 同篇 | D11.3 | 判据适用范围从 suspend 扩到「**任何释放**」 |
 | 同篇 | **AC28 / V36 / V37** | 墓碑条件从 `interrupted:true` 改为「停机已确认」；**返回体新增字段**（`reason` / `stop_judge` / `forced` / `forced_available`）⇒ 属**返回契约的破坏性变更**（下游按旧字段解析会失配） |
-| 同篇 | D6.3 表 / D12 矩阵 | **不变**（本篇不改墓碑语义 ⇒ 不占槽条目仍走 stop-ownership D1/S5 的幂等 no-op） |
+| 同篇 | D6.3 表 / D12 矩阵 | **本篇不改**（不占槽条目仍走 stop-ownership D1/S5 的幂等 no-op）；⚠ **2026-12-27 消费面（D13.1）**：目标态 D3 控制路径的 `suspended` 一支已改（`cancel` 对 `suspended` 走同一停机证据门（单实例 `running0=false` ⇒ `tombstone`；严格模式非 force ⇒ `rejected` 不墓碑；`force` ⇒ `tombstone`），补 D6.3 `suspended` 行出边）；`idle` 不变 |
 | 同篇 | **D12 ⚠️ 注记**（`:299`「`interrupted:false ⇒ 纯 no-op、不墓碑」这一半适用于「session 仍存在但不在跑」）| **同步改写**：该一半被本篇取代（墓碑条件改为「停机已确认」）⇒ 注记改为「`cancel` 对**不占槽**条目幂等 no-op；`active` 但未在跑的条目按停机证据判定」 |
 | 同篇 | **D1 工具表 `cancel` 行**（`:63`「`interrupt({resume:false})` + 墓碑」）| 加「**证据门控**」（证据不足 ⇒ 整单拒绝） |
 | `ADR-front-stop-confirmation` | D1 | 「任一判不出来 ⇒ 不释放」显式适用于**所有释放路径** |
@@ -226,8 +227,8 @@ B6 反对的是「**新增一个状态枚举值**（如 `suspending`）⇒ 进�
 
 **不占槽条目与账目**
 
-- [ ] **F12 `cancel` 对不占槽条目 ⇒ 幂等 no-op**（保持 stop-ownership D1/S5）：`state=idle` ⇒ reason `slot_already_released`、不墓碑、不放槽。
-- [ ] **F13 不占槽 + 证据不足** ⇒ 拒绝（`slot_already_released` 优先于证据类）⇒ 不墓碑、条目仍是 `idle`。
+- [ ] **F12 `cancel` 对不占槽条目 ⇒ 幂等 no-op**（保持 stop-ownership D1/S5）：`state=idle` ⇒ reason `slot_already_released`、不墓碑、不放槽。⚠ 目标态 D3 路径（2026-12-27，D13.1）：`suspended` 一支被取代（走同一停机证据门（单实例 `running0=false` ⇒ `tombstone`；严格模式非 force ⇒ `rejected` 不墓碑；`force` ⇒ `tombstone`））；本条余下的 `idle` 一支不变（legacy 路径两态均仍 no-op）。
+- [ ] **F13 不占槽 + 证据不足** ⇒ 拒绝（`slot_already_released` 优先于证据类）⇒ 不墓碑、条目仍是 `idle`。⚠ 目标态 D3 路径（2026-12-27，D13.1）：对 `suspended` 改为走同一停机证据门（证据不足 ⇒ `rejected` 不墓碑；成立 ⇒ `tombstone`）；`idle` 一支不变。
 - [ ] **F14 ledger**：证据类拒绝 ⇒ `event:"cancel_refused"`（含 reason + `forced_available`）；**不得**产生 `cancelled` 行；`force` ⇒ **不得**产生普通 `cancelled` 行（必须可区分）。
 
 **跨实例与回归（D6）**
@@ -265,5 +266,5 @@ B6 反对的是「**新增一个状态枚举值**（如 `suspending`）⇒ 进�
 2. **守卫的 owner token + 引用计数**：`cancel` 的守卫可能**嵌套**在 `suspend` 的守卫内 ⇒ 必须按 token 精确移除，**不得**清掉别人的守卫。
 3. **`cancel_pending` 的写者保留纪律**（与 `claim_gen` 同等）⇒ `registerSession` 的固定字段重建必须保留它。
 4. **ledger append 与 pair 写在同一次 `withLock` 临界区**（knowledge-capability D5 的单写者纪律）。
-5. **`releaseSlotAuthorized` 的改动范围**：本篇**不改**它的判定顺序（`idle`/`suspended` 早退仍在）⇒ `suspend` 的行为**零变化**；`cancel` 走同一函数 ⇒ `cancel` 对不占槽条目得到 `slot_already_released`（F12）。
+5. **`releaseSlotAuthorized` 的改动范围**：本篇**不改**它的判定顺序（`idle`/`suspended` 早退仍在）⇒ `suspend` 的行为**零变化**；`cancel` 走同一函数 ⇒ `cancel` 对不占槽条目得到 `slot_already_released`（F12）。⚠ 目标态 D3 控制路径（2026-12-27，D13.1）：`suspended` 一支被取代 —— 实现须**同时**改三处门（`cancel` 入口预检 / `releaseSlotAuthorized` 的非占槽早退 / 映射层判定）并与 legacy 路径行为隔离；**`suspend` 零变化在两条路径均成立**（不得连带改变 `suspend` 的判定顺序与 reason）；`cancel` 对不占槽条目早退得 `slot_already_released` **仅对 legacy 路径**成立（目标态 `suspended` 走证据门）；`idle` 内部仍早退、目标态 D3 外部映射为 `rejected`/`cancel_not_terminated`。
 6. **`interrupt` 的返回值只作诊断字段**（`interrupted`）⇒ 不得再用它决定墓碑或放槽。

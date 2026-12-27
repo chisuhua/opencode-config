@@ -10,6 +10,7 @@
 | 本次改写（摘要） | ① 槽位键改 `workRoot`（原 `canonical_root`）+ 单槽切换模型；② **D12 已删后端的可见性（能力边界）+ 后续触碰处置矩阵**（V09 随之改写；V08 修正「reconcile 会写行」的误述）；③ **D11.3 停机判据订正**——`interrupt` 的返回值（`true`/`false`）都不是停机判据，判据是「判活为假 + 终态落定（水位线前移）」；AC13 判据按 D12 改写为五段；④ **停机判据的两处如实化 + 备选取舍**——「陈旧 busy」形态**不被兜住**（登记为残留风险，不被兜住就不再声称被兜住）、并写明**为什么不用上游 `ctx.session.wait`**（能覆盖后继 execution，但跨 server 实例不可靠、interrupt 中的返回语义未实测 ⇒ 登记为待实测备选）。详见审稿报告。 |
 | 首轮改写（摘要） | ① D6 槽位键 `canonical_root`→**`workRoot`**，并把「互斥」细化为**单槽**（常驻 vs 活跃分离）；② 新增 **D7 槽位生命周期**（翻转执行者 / 消费确认 / 回收与亡主接管）、**D8 构造性保证与范围假设**、**D11 切换两步编排**；③ 原 D7 改为 **D9 终止（墓碑）vs 暂停（可续）** 的边界；④ D1 工具面三→四（加 `suspend`）；⑤ D2.3/D3 索引与检索键加 `work_root`。改写理由、证据与评审记录见审稿报告 |
 | Parent | 部分取代 `.rddf/state/adr-front-agent-redesign.md` 的 D2（`delegate` 的同步单发序列）与 D3（brief 契约的 scope 部分），**并把该篇 D2 的「唯一工程通道」口径扩写为「唯一门控插件出口」**（见 D1 的不变式说明）；**不改**该篇 D1（四分类）、D4（front 工具面白名单）、D5（preflight grants）、D7（guide 归宿）、D8（调试纪律）；**D6（登记与并发协议）的锁协议沿用不改**（槽位翻转仍走其同步 RMW，见 D7.1），但其 **pair-v2 schema 追加 `work_root` / `state` 两字段**（本次改写，见 D2.1/D2.3）；与 `ADR-front-knowledge-capability` 的 D2（只读 subagent 门控）、D4（agent 白名单与 kind）、D5（ledger 记忆层）**决策面正交**，但 ledger schema 面有单点耦合（见 D2.2）。与 `ADR-canonical-root-normalization` **原为决策面正交，本次改写后变为强依赖**：D6 的槽位键直接取其 D1 定义的 `workRoot`（该篇已落地，commit `23584cd`），其 `stateRoot/workRoot` 拆分正是本篇「同工作树单槽」的前置 |
+| 修订（2026-12-27，消费面） | **`ADR-build-side-orchestration` D13.1 取代本篇 D6.3 状态机 `suspended` 行的出边（补 `→ tombstone`）与 D12 注记中「session 仍存在侧的 `idle`/`suspended` 仍是幂等 no-op」的 `suspended` 一支（仅目标态 D3 控制路径）**；⚠ D12 矩阵「**已删** + `idle`/`suspended` ⇒ 置墓碑落 `vanished` 行」**不变**；`idle` 一支不变；legacy 路径仍按原文。 |
 | 关联 change | `openspec/changes/archive/2026-11-10-front-multi-backend/`（2026-11-09 立项，planner 起草；**2026-11-10 归档**） |
 | AC 映射 | 本文件 Verification **V01–V49**（判据条目**已编号**，与 proposal 的「AC ↔ ADR Verification 映射」表**逐条同号**；下同（本次改写把判据集从 28 条扩到 49 条：新增 `suspend` 门控、`work_root`/`state` 索引、单槽与实现约束、消费确认与翻转执行者、回收与亡主接管、终止/暂停、切换与回收）。**映射表在 proposal 的「AC ↔ ADR Verification 映射」段**——本次新增/改写判据对应的 AC 编号由 planner 在同步 proposal 时补齐并回填；**回填前以本文件的 Verification 文本为准** |
 | 审稿报告 | `.rddf/reviews/adr-front-multi-backend-review.md`（初稿 + **本次改写**的 oracle/critic 记录追加在同一文件） |
@@ -167,7 +168,7 @@ running  ⟺  time.busy 存在  ∧  (time.idle 未定义 ∨ time.busy > time.i
 | `dispatching` | 简报已投递、**尚未确认消费** | ✅ | ❌（只可 cancel） | → `active`（确认消费，D7.2）/ → `tombstone`（cancel） |
 | `active` | 简报已确认消费；本轮在跑或已完成待观测 | ✅ | ✅ | → `idle`（本轮结束，D7.1）/ → `suspended`（suspend）/ → `tombstone`（cancel） |
 | `idle` | 已登记，未占槽 | ❌ | ✅ | → `active`（dispatch/resume 申请槽位） |
-| `suspended` | 被暂停，保留上下文 | ❌ | ✅ | → `active`（dispatch/resume 申请槽位） |
+| `suspended` | 被暂停，保留上下文 | ❌ | ✅ | → `active`（dispatch/resume 申请槽位）/ → `tombstone`（**目标态 D3 控制路径 `cancel`**，D13.1；legacy `cancel` 仍幂等 no-op ⇒ 不适用） |
 | `tombstone` | 被终止 | ❌ | ❌ | **终态，无出边** |
 
 **D6.4 worktree 隔离仍后置（但前置已就位）**
@@ -303,7 +304,7 @@ running  ⟺  time.busy 存在  ∧  (time.idle 未定义 ∨ time.busy > time.i
 | `tombstone` | 拒绝（终态不可续接） | 拒绝（终态） | 幂等 no-op |
 
 ⚠️ **本矩阵取代 D9 / V36–V39 中「`interrupted:false` ⇒ 纯 no-op、不墓碑」的一半适用范围**：那条规则针对 **session 仍存在但不在跑**（可续接）；**已不存在时没有「可续接的上下文」**，故按终态处置——界线是**「不在跑」vs「已不存在」**，不是"是否回 `interrupted:true`"。
-⚠️ **矩阵的 `cancel` 列已由 `ADR-front-cancel-release` 修订**：矩阵里「已删 + 非墓碑 ⇒ 置 `tombstone` + 落 `vanished` 行」**不变**（已删是**正面证据**，不需停机确认）；但**「session 仍存在」那一侧**的旧规则（「`interrupted:false` ⇒ 纯 no-op、不墓碑」）已被取代：`cancel` 的墓碑条件改为「**停机已确认**」⇒ `active` 但未在跑的条目按停机证据判定（证据成立即可墓碑 + 放槽）；`idle`/`suspended`（**不占槽**）条目仍是幂等 no-op。⚠️ 新建 session 失败（`create` 抛错）⇒ 视同 dispatch 新建失败：**不占槽**（旧条目已 `tombstone`），`outcome:"vanished"` 行已落。
+⚠️ **矩阵的 `cancel` 列已由 `ADR-front-cancel-release` 修订**：矩阵里「已删 + 非墓碑 ⇒ 置 `tombstone` + 落 `vanished` 行」**不变**（已删是**正面证据**，不需停机确认）；但**「session 仍存在」那一侧**的旧规则（「`interrupted:false` ⇒ 纯 no-op、不墓碑」）已被取代：`cancel` 的墓碑条件改为「**停机已确认**」⇒ `active` 但未在跑的条目按停机证据判定（证据成立即可墓碑 + 放槽）；`idle`/`suspended`（**不占槽**）条目仍是幂等 no-op。⚠ **2026-12-27 消费面（D13.1）**：上述「session 仍存在侧」的 **`suspended` 一支**在**目标态 D3 控制路径**被取代 —— `cancel` 对 `suspended` 条目走同一条停机证据门并**置 `tombstone`**（授权重验预期状态集 = `{active, dispatching, suspended}`）；**`idle` 一支不变**（仍幂等 no-op）；**legacy 路径仍按原文**；D12 矩阵「**已删** + `idle`/`suspended` ⇒ 置墓碑落 `vanished` 行」**不变**。⚠️ 新建 session 失败（`create` 抛错）⇒ 视同 dispatch 新建失败：**不占槽**（旧条目已 `tombstone`），`outcome:"vanished"` 行已落。
 
 ⇒ 与「观测面不补记」不矛盾：观测面是**被动不可见**，派发面是**主动拿到否定证据**。 **痕迹与读侧语义**：该 repo 的 `ledger.jsonl` 里 `event:"dispatched"` 行仍在；`pair.json` 条目仍在，但 **reconcile 会把「已消失的 `active`」静默翻成 `idle`** ⇒ 翻转后 pair 不再携带「消失」证据，**区分点只剩 ledger 那条 `dispatched`**。**读侧语义**：`sessions` 未在册 = **未观测到存活后端**，≠「从未派发」、≠「没有终态」、≠「一定被删」（**索引写丢是第三种可能**——metadata 写失败被静默吞，见 D2.1「可丢弃索引」）。
 

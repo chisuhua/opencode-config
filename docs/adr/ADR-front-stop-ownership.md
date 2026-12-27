@@ -6,6 +6,7 @@
 | Date | 2026-11-11 |
 | Author | architect |
 | Parent | **部分取代** `ADR-front-stop-confirmation` **D1 条件③ 的分支结构**（`running0=false ⇒ 无附加要求`）——**仅在「检测到多实例部署」时**取代（等价于父篇选项表 **B4**，本篇选项表 **C8** 登记其重新采纳与理由）；**单实例口径不变**。**不取代** `ADR-front-multi-backend`（D7/D11.2 的「锁内重验后再翻转」**继续有效**，本篇把它从「重验状态」补全为「重验**授权**」；**D12 矩阵不变**）；**不取代** `ADR-front-stop-confirmation` 的 D1 判据本体与 D2 进程内守卫；⚠️ 父篇 **Verification S7b**（「`wait` 可用 ⇒ `stop_judge:"wait"`」）**仅在严格模式的 `running0 = false` 分支**不成立（改判 `"degraded"` + `foreign_instance:true`）；`running0 = true` 分支仍为 `"wait"` |
+| 修订（2026-12-27，消费面） | **`ADR-build-side-orchestration` D13.1 取代本篇 D1/S5 的 `suspended` 一支（仅目标态 D3 控制路径）**：`cancel` 的授权重验预期状态集扩到 `{active, dispatching, suspended}` ⇒ 对 `suspended` 条目 `cancel` 走同一条停机证据门（**单实例 `running0=false` ⇒ `tombstone`；多实例严格模式非 force ⇒ `rejected` 不墓碑；`force` ⇒ `tombstone`**）；**legacy 路径（旧 `cancel`）逐字保持本篇 S5**（`suspended` ⇒ `slot_already_released` 幂等 no-op）；`idle` 一支**不变**（`idle` 仍幂等 no-op），"空闲后端的 `cancel` 是纯 no-op" 在目标态 D3 路径对 `suspended` 不再成立。本批只改消费面文字，不改旧条款的 legacy 语义。 |
 | 关联 change | `openspec/changes/archive/2026-11-11-front-stop-ownership/`（2026-11-11 立项 → **实施完成并归档**；AC1–AC18）。improvement：[`front-stop-ownership.md`](../../.rddf/improvements/front-stop-ownership.md) |
 | AC 映射 | **AC1–AC14 ↔ S1–S14（同号）** + **AC15–AC18**（metis gap 分析新增的**实施期判据**：授权判定顺序 / 写者与锁边界 / tripwire 身份与容错 / 返回契约一致性）——见 `openspec/changes/archive/2026-11-11-front-stop-ownership/proposal.md` 的「AC ↔ ADR Verification 映射」段 |
 | 前置事实 | 上游 opencode —— **本机跑的是从源码构建的版本**（`/workspace/main/opencode` 的 `dev` 分支 ⇒ `scripts/opencode-update.sh`；版本号形如 `0.0.0-local-<ts>`）；本篇的上游断言全部锚定**该源码**，并由 `scripts/check-upstream-anchors.sh` 回归（**21/21 全绿**，对运行源码）。⚠️ 锚点的默认来源已改为 **`/workspace/main/opencode`**（= 本机二进制的构建来源，跑的是它的 `dev` 分支）⇒ **直接对着真正在跑的源码校验**；旧的 `/workspace/project/opencode` 是另一个开发 checkout（与运行版本早已分叉）⇒ 不用它 |
@@ -72,14 +73,15 @@ suspend → suspended=true judge=wait
   1. 条目仍存在；
   2. `claim_gen == G`（**归属未被变更**）；
   3. 状态是**预期的那一个**：`suspend` 要求 `active`；`cancel` 要求 `active` 或 `dispatching`。
+     ⚠ **目标态消费面（2026-12-27，D13.1）**：目标态 D3 控制路径的 `cancel` 预期状态集 = `{active, dispatching, suspended}` ⇒ `suspended` 走同一条停机证据门（单实例 `running0=false` ⇒ `tombstone`；多实例严格模式非 force ⇒ `rejected` 不墓碑；`force` ⇒ `tombstone`）；**legacy 路径仍按本条**；`idle` 内部不变（目标态 D3 外部映射为 `rejected`/`cancel_not_terminated`，不暴露内部 reason）。
   ⇒ 任一不满足 ⇒ **不改写、不释放**，返回**分开的 reason**：
   - `slot_reclaimed`（`claim_gen` 不符 ⇒ 归属已被别人认领），
   - `slot_state_changed`（状态不符，且**不是** `idle`/`suspended` ⇒ 状态被并发改写），
   - `slot_entry_gone`（条目消失），
-  - `slot_already_released`（状态已是 `idle`/`suspended` ⇒ **幂等 no-op**，非失败）。
+  - `slot_already_released`（状态已是 `idle`/`suspended` ⇒ **幂等 no-op**，非失败）——⚠ 目标态 D3 控制路径（2026-12-27，D13.1）：`suspended` 不再走本 reason（改走同一停机证据门）；`idle` 仍 no-op，但目标态 D3 外部映射为 `rejected`/`cancel_not_terminated`（不暴露内部 reason）；本句对 legacy 路径仍逐字有效。
   ⚠️ 文案**不得**声称「被他人占用」，除非确有占者（`slot_reclaimed` 才有占者语义）。
 - **`reason` 字段的词汇与优先级（写死）**：同一个返回字段承载两类失败 ⇒ 必须可区分。
-  - **授权类**（释放被拒）：`slot_reclaimed`（归属已被别人认领）/ `slot_state_changed`（状态被并发改写）/ `slot_entry_gone`（条目消失）/ `slot_already_released`（已是 `idle`/`suspended` ⇒ 幂等 no-op，非失败）。
+  - **授权类**（释放被拒）：`slot_reclaimed`（归属已被别人认领）/ `slot_state_changed`（状态被并发改写）/ `slot_entry_gone`（条目消失）/ `slot_already_released`（已是 `idle`/`suspended` ⇒ 幂等 no-op，非失败；⚠ 目标态 D13.1：`suspended` 一支不再归本类 —— 走停机证据门）。
   - **证据类**（停机判不出来）：`wait_no_op`（两个观测矛盾）/ `wait_timeout` / `degraded_no_evidence` / `still_running` / `unreadable` / `missing`（后端已删 ⇒ 走 D12）。
   - **优先级**：**授权类优先**（归属已变是更根本的原因）⇒ 两者同现时只报授权类。
     ⚠️ **例外**：**已删路径**（D12 处置）**不适用**本优先级规则 ⇒ 「已删 + 代号不符」按 D12
@@ -118,8 +120,8 @@ suspend → suspended=true judge=wait
     - `running0 = false`（无 execution 级证据可用 ⇒ 严格模式要求水位线前移）⇒ `stop_judge: "degraded"`（与父篇 D4 的退化族同义）+ 额外字段 `foreign_instance: true`；
     - `running0 = true`（基线在跑 ⇒ `wait` 的证据**有效**）⇒ **保留** `stop_judge: "wait"`（**不得**误报 degraded）。
   - **严格模式下 `RDDF_SUSPEND_ALLOW_DEGRADED=1` 不生效**（有意为之）：D4 的退化是「**端点缺失**」（可由环境变量显式承担风险），而严格模式是「**已知存在另一实例**」⇒ 风险不可用环境变量赎回。⇒ **这是与 D4 的显式差异**。
-- **前端文案必须同步（本篇决策的下游义务）**：父篇的「`stop_judge:"degraded"` ⇒ 用 `cancel`」在**严格模式**下三条全不成立（`wait` 可用但空转；不可赎回；空闲后端的 `cancel` 是纯 no-op）⇒ `prompts/front.md` 与 `docs/front-delegate-usage.md` 必须改写该分支的文案：**不得**在严格模式（或 `wait_no_op`）下建议「用 `cancel` 释放空闲后端」。
-- **矛盾检测（轴②的可判定子集）**：`wait` 有界返回 **∧** 判活为真 ⇒ 两个观测**互相矛盾** ⇒ `wait` **没有提供任何信息** ⇒ reason 记 `wait_no_op`（**不是** `still_running`）⇒ 文案同时给出「可能仍在跑」与「若为多实例部署请用 `cancel`」两个出口，**不得**只说「再试一次」（否则模型会循环重试）。⚠️ 「用 `cancel`」这条出口**只对「判活为真」（后端确实在跑）的子情形成立**；空闲后端的 `cancel` 是 no-op ⇒ 文案须限定子情形。
+- **前端文案必须同步（本篇决策的下游义务）**：父篇的「`stop_judge:"degraded"` ⇒ 用 `cancel`」在**严格模式**下三条全不成立（`wait` 可用但空转；不可赎回；空闲后端的 `cancel` 是纯 no-op）⇒ `prompts/front.md` 与 `docs/front-delegate-usage.md` 必须改写该分支的文案：**不得**在严格模式（或 `wait_no_op`）下建议「用 `cancel` 释放空闲后端」。⚠ **目标态消费面（2026-12-27，D13.1）**：该**禁令仍成立**（严格模式对 `suspended` 的非 force `cancel` 也得 `rejected`）；失效的只是「空闲后端 `cancel` 是纯 no-op」这一**机制解释**（对 `suspended` 改为走同一停机证据门；`idle` 一支不变；legacy 路径仍按原文）。
+- **矛盾检测（轴②的可判定子集）**：`wait` 有界返回 **∧** 判活为真 ⇒ 两个观测**互相矛盾** ⇒ `wait` **没有提供任何信息** ⇒ reason 记 `wait_no_op`（**不是** `still_running`）⇒ 文案同时给出「可能仍在跑」与「若为多实例部署请用 `cancel`」两个出口，**不得**只说「再试一次」（否则模型会循环重试）。⚠️ 「用 `cancel`」这条出口**只对「判活为真」（后端确实在跑）的子情形成立**；空闲后端的 `cancel` 是 no-op ⇒ 文案须限定子情形。（⚠ 目标态消费面（2026-12-27，D13.1）：本条前提「判活为真」与 `suspended` 取代分支不重叠 ⇒ 本句不受影响；「空闲后端是 no-op」的机制解释对 `suspended` 失效，见上。）
 - **证据分级（跨实例可见 vs 仅本进程）**：
 
   | 证据 | 可见性 | 跨实例可用 |
@@ -143,7 +145,7 @@ suspend → suspended=true judge=wait
 | ⑦ | `cancel` 的释放不校验停机证据 | **已关闭**（`ADR-front-cancel-release`：**Accepted**，本篇**结案**该项；实现见 `openspec/changes/archive/2026-11-11-front-cancel-release/`） |
 | ⑧ | 已删后端 × 各 `state` 的 D12 处置 | **动作不变**（父篇矩阵逐动作不动）；该路径**不叠加代号校验**（死槽避免优先，见 D1 适用范围） |
 | ⑨ | 同步 `delegate` 的 `registerSession` 整条重建条目 ⇒ 归属版本被清零 | **关闭**（D1 的写者纪律：保留并按需 bump） |
-| ⑩ | **多实例下空闲后端无直接释放动作**（严格模式要求水位线前移） | **部分关闭**（`ADR-front-cancel-release` D6：多实例下可用 `cancel(X, {force:true})` ⇒ **直接释放动作存在**；⚠️ **被 `cancel_pending` 钉住时，reconcile 顺带释放这条出口不可用**）——**其余部分未关闭**（**新增代价**，非既有形态）：实际出口是下一次 `dispatch` 的 reconcile 顺带释放；若该后端在另一实例确实在跑 ⇒ 工作树被**正确**占住 |
+| ⑩ | **多实例下空闲后端无直接释放动作**（严格模式要求水位线前移） | **部分关闭**（`ADR-front-cancel-release` D6：多实例下可用 `cancel(X, {force:true})` ⇒ **直接释放动作存在**；⚠️ **被 `cancel_pending` 钉住时，reconcile 顺带释放这条出口不可用**）——**其余部分未关闭**（**新增代价**，非既有形态）：实际出口是下一次 `dispatch` 的 reconcile 顺带释放；若该后端在另一实例确实在跑 ⇒ 工作树被**正确**占住。⚠ **目标态消费面（2026-12-27，D13.1）**：目标态 D3 路径对 `suspended` 非 force `cancel` 走同一停机证据门 ⇒ 多实例严格模式仍 `rejected`（不墓碑，非 force 不可达）+ `force` 可达 `tombstone`；单实例 `running0=false` 证据门通过 ⇒ 可 `tombstone`；`idle` 一支不变（legacy 路径仍按原文） |
 
 ## 选项对比表
 
@@ -170,7 +172,7 @@ suspend → suspended=true judge=wait
 **负面 / 代价**
 
 - **多实例下 front 无法用 `suspend` 显式释放一个空闲后端**（严格模式要求水位线前移，而空闲后端的水位线不动 ⇒ 必然失败）。**准确的实际形态**（**不**是「只能 cancel 兜底」）：
-  - `cancel` **不是**兜底：空闲后端 `interrupt` 返回 `interrupted:false` ⇒ 此时 `cancel` 是**纯 no-op**（不墓碑、不释放；实现 `lib/delegate-async.ts` 的 cancel 分支「`interrupted:false` ⇒ 纯 no-op」）；
+  - `cancel` **不是**兜底：空闲后端 `interrupt` 返回 `interrupted:false` ⇒ 此时 `cancel` 是**纯 no-op**（不墓碑、不释放；实现 `lib/delegate-async.ts` 的 cancel 分支「`interrupted:false` ⇒ 纯 no-op」）——⚠ **目标态消费面（2026-12-27，D13.1）**：本句的「`interrupted:false` ⇒ 纯 no-op」机制解释在目标态 D3 路径对 `suspended` 失效（`suspended` 走同一停机证据门：单实例 `running0=false` ⇒ `tombstone`；多实例严格模式非 force ⇒ `rejected` 不墓碑；`force` ⇒ `tombstone`）；`idle` 一支不变；**legacy 路径仍逐字按原句**；
   - 实际出口 ①：**下一次 `dispatch` 的 reconcile** 会把「`active` 且**判活确认为 `false`**」的条目翻成 `idle`（实现判据是 `busyOf[sid] === false`；`busyOf` 缺失（`undefined`）时**不**翻转）⇒ **顺带释放**（自动发生；reconcile 用 `{...条目, state:"idle"}` ⇒ **保留** `suspended_at_message_id`，D9 的 steer 基线不丢）；
   - 实际出口 ②：若该后端在另一实例**确实在跑**（`time.busy` 跨实例可见 ⇒ 判活为真）⇒ reconcile **不**翻 ⇒ 工作树**被正确占住**（保守但正确，不是 bug）。
 - **`pair.json` 条目多一个字段** ⇒ 所有读条目的地方要容忍缺省（旧文件没有该字段 ⇒ 读作 `0`）。
@@ -194,7 +196,7 @@ suspend → suspended=true judge=wait
 - [ ] **S2 代号不符 ⇒ 不释放**：假 ctx 在「判读之后、释放之前」让另一路认领落盘（`claim_gen` 变化）⇒ `suspend` **不得**释放槽位；返回 `suspended:false` + reason `slot_reclaimed`；条目仍在**当前占者**名下（不得被改写）。
 - [ ] **S3 状态不符 ⇒ 不释放**：条目已被置 `dispatching`（另一路 resume 在途）⇒ `suspend` **不得**释放槽位（reason `slot_state_changed`）。
 - [ ] **S4 良性写不误伤**：判读与释放之间只发生**字段回填**（`setPairFields` / `sessions` backfill）⇒ `suspend` **仍可**正常释放（不得出现 `slot_reclaimed`）。
-- [ ] **S5 `cancel` 同样条件化**：代号或状态不符 ⇒ `cancel` **不得**置墓碑、**不得**释放槽位，并返回明确 reason（不得静默）；`idle`/`suspended` ⇒ 幂等 no-op（`slot_already_released`）。
+- [ ] **S5 `cancel` 同样条件化**：代号或状态不符 ⇒ `cancel` **不得**置墓碑、**不得**释放槽位，并返回明确 reason（不得静默）；`idle`/`suspended` ⇒ 幂等 no-op（`slot_already_released`）。⚠ **目标态消费面（2026-12-27，D13.1）**：`suspended` 一支在目标态 D3 控制路径被取代（`cancel` 对 `suspended` 走同一停机证据门：单实例 `running0=false` ⇒ `tombstone`；多实例严格模式非 force ⇒ `rejected` 不墓碑；`force` ⇒ `tombstone`；`idle` 仍内部 no-op，目标态 D3 外部映射为 `rejected`/`cancel_not_terminated`）；**legacy 路径仍逐字按本条**。
 - [ ] **S6 无新状态枚举**：`pair.json` 的 `state` 取值仍在五值枚举内；`claim_gen` 是整数且**不**参与任何状态判定。
 - [ ] **S7 已删路径与改动前逐字一致**：父篇 D12 矩阵各组（已删 × `dispatching`/`active`/`idle`/`suspended`/`tombstone`）的 `suspend`/`cancel` 处置**与改动前完全一致**（逐字比对父篇 V09「终止 / 暂停面」段）⇒ 父篇 S5 / V09 仍成立。⚠️ 已删路径**不做**代号校验（死槽避免优先；已删会话不可能是活写者 ⇒ 校验零保护）。
 
@@ -210,7 +212,7 @@ suspend → suspended=true judge=wait
 **不变量与回归**
 
 - [ ] **S12 归属版本不回退**：同步 `delegate` 走 `registerSession`（**整条重建条目**）之后，条目的 `claim_gen` **不得**下降（必须保留并按需 bump）。
-- [ ] **S14 前端文案**：严格模式 / `wait_no_op` 下，`prompts/front.md` 与 `docs/front-delegate-usage.md` **不得**建议「用 `cancel` 释放空闲后端」（`cancel` 对空闲后端是 no-op）；且必须给出「可能仍在跑」与「多实例部署」两个可区分的出口。
+- [ ] **S14 前端文案**：严格模式 / `wait_no_op` 下，`prompts/front.md` 与 `docs/front-delegate-usage.md` **不得**建议「用 `cancel` 释放空闲后端」（`cancel` 对空闲后端是 no-op）；且必须给出「可能仍在跑」与「多实例部署」两个可区分的出口。⚠ 目标态 D3 路径（2026-12-27，D13.1）：该**禁令仍成立**（严格模式对 `suspended` 非 force 也得 `rejected`）；「`cancel` 对空闲后端是 no-op」的机制解释对 `suspended` 失效（改读：走同一停机证据门）；legacy 路径仍按原文。
 - [ ] **S13 单槽不变式 + 回归**：任意路径下，同一 `work_root` 的 `state ∈ {active, dispatching}` 条目 **≤ 1**（可作 CI 断言）；单测全绿；E2E L2-19 / L2-20 / L2-22 / L2-23 全绿；`suspend` 的**空闲路径**不明显变慢（相对改动前实测 +1.5s 内）；`scripts/check-upstream-anchors.sh` 对 **v2.2.5** 全绿（**19/19**）。
 
 ## 实现约束（不属于决策，但会误导实现，先写死）
