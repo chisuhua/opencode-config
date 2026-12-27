@@ -105,6 +105,11 @@
 
 ## 4. 机制面 / 消费面移交清单（builder 段 · 与本批同提交）
 
+> ✅ **2026-12-27 回填（切面批已落地 `f1efb58`；drill 收口 `e17cb69` / `33f3b7c` / `0c1cf96`）**：
+> - **M-1a..M-1d / M-2a..M-2c / M-3a..M-3f / M-4 已随 `f1efb58` 落地**（注册面 4 个 `*D3ToolDefinition` / D3 description 清话术 / 注释块 / 测试 / 消费面 / 锚点重切）；**M-5** 经核实无需 diff（`opencode.jsonc` 能力投影逐字不变）。
+> - **回滚清单新增 edit 已登记**：`build-side-orchestration.json` 增 `plugins/delegate.ts`（1 条）+ `tests/delegate-tool.test.ts`（1 条）—— 实证：清单 `edits` 路径统计（`lib/delegate-async.ts` 32 / `tests/config-guards.test.ts` 6 / `tests/README.md` 3 / `plugins/delegate.ts` 1 / `tests/delegate-tool.test.ts` 1 / `.gitignore` 1）。
+> - **M-4 的 drill 结果**：5 份清单回填 `last_drill` 转 `active`（含 ②-soft 后的 `role-class-write-set`）；`delegate-knowledge-delivery`（G2）保持 `proving`（有向分层债务，债文件 `.rddf/rollback/debt/delegate-knowledge-delivery.json`）；`delegate-slot-kernel`（G1，4 条）保持 `proving`（互锁未裁）。
+
 ### M-1 机制面（`lib/**` + `plugins/**`）
 
 | # | 落点 | 动作 |
@@ -167,7 +172,9 @@
 
 | # | 项 | 状态 |
 |---|---|---|
-| 6-1 | **`delegate-slot-kernel` 组清单的独立 drill 结构性互锁**（它删 `lib/delegate-async.ts`，而幸存 `tests/front-d3-tool-surface.test.ts` 等仍 import 它 ⇒ 副本必红；共享 `delete` 与 `build-side-orchestration` 互锁）—— 本批**必须**改它的锚点（否则清单测试红），但改后**无法**靠重跑独立 drill 恢复 `active` | **待裁定**：① 按退役顺序/绑定关系裁定与 `build-side-orchestration` 联合回滚或组清单边界修订（另走裁决）；② 本批走「撤 `last_drill` → 退 `proving` → 能跑的清单 drill PASS 回填转 `active`；跑不了的 `delegate-slot-kernel` **如实保持 `proving`** 并在 registry notes / runbook 登记债务与后续退役约束」。**不**允许改锚点却保留旧 `last_drill`（V8 必红） |
+| 6-1 | **`delegate-slot-kernel` 组清单的独立 drill 结构性互锁**（它删 `lib/delegate-async.ts`，而幸存 `tests/front-d3-tool-surface.test.ts` 等仍 import 它 ⇒ 副本必红；共享 `delete` 与 `build-side-orchestration` 互锁）—— 本批**必须**改它的锚点（否则清单测试红），但改后**无法**靠重跑独立 drill 恢复 `active` | **待裁定**：① 按退役顺序/绑定关系裁定与 `build-side-orchestration` 联合回滚或组清单边界修订（另走裁决）；② 本批走「撤 `last_drill` → 退 `proving` → 能跑的清单 drill PASS 回填转 `active`；跑不了的 `delegate-slot-kernel` **如实保持 `proving`** 并在 registry notes / runbook 登记债务与后续退役约束」。**不**允许改锚点却保留旧 `last_drill`（V8 必红） **（2026-12-27 更新：已按 ② 执行 —— 4 条 entry 退 `proving` + `last_drill` 缺失；① 路仍待裁）** |
 | 6-2 | 同步 `delegate` 面的 D2 信封切换 | **阻塞于**「宿主证据提供方」未落地（ADR:252）⇒ 本批不做（B2），属另案 |
 | 6-3 | 旧 ADR 消费面修订（D10 逐份）+ `lib/front-contract.ts` 共享核心归属 | 属**下一批**（architect；`ADR-front-contract-details` 的 V05 第三分句必须随之改写 —— D10 已明文要求） |
 | 6-4 | `scripts/model-catalog-check.ts` 报告拆分（local-declared vs upstream-catalog） | 独立小单（`scripts/**` 属治理面 ⇒ architect），任意时段插空 |
+| 6-5 | **G2 `delegate-knowledge-delivery` 的分层债务**（drill FAIL：`lib/delegate-async.ts:96-102` import 被删载体 `delegate-commit-attribution.ts`） | **已登记债务**（`proving` + 无 `last_drill`；债文件 `.rddf/rollback/debt/delegate-knowledge-delivery.json`、`retirement_requires: ["build-side-orchestration"]`；退役 runbook = README 第 9 条）。判定依据：oracle 咨询（2026-12-27，G3→②-soft / G2→① 强化版） |
+| 6-6 | **G3 `role-class-write-set` ②-soft 收窄**（显式 `builder` ≡ 缺省；非 `builder` 才硬拒） | **已落地并 drill PASS 转 `active`**（`33f3b7c` / `0c1cf96`）—— 口径：G3 退役 = schema 去 `role_class` + 非 `builder` 硬拒 + 显式 `builder` 视为缺省 |
