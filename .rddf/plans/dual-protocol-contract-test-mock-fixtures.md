@@ -34,7 +34,7 @@
 - Create: `tests/helpers/non-build-backend-mock.ts`
 - Test: `tests/dual-protocol-contract.test.ts`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 创建 `tests/dual-protocol-contract.test.ts`，写入 AC1 三条：
 
@@ -82,12 +82,12 @@ describe("AC1 非 build mock 夹具", () => {
 })
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `bun test tests/dual-protocol-contract.test.ts`
 Expected: FAIL —— `Cannot find module "./helpers/non-build-backend-mock.ts"`（夹具尚未创建）。
 
-- [ ] **Step 3: Write minimal implementation**
+- [x] **Step 3: Write minimal implementation**
 
 创建 `tests/helpers/non-build-backend-mock.ts`：
 
@@ -194,12 +194,12 @@ export function createNonBuildMock(opts: { scenario?: NonBuildScenario; now?: nu
 }
 ```
 
-- [ ] **Step 4: Run test to verify it passes**
+- [x] **Step 4: Run test to verify it passes**
 
 Run: `bun test tests/dual-protocol-contract.test.ts`
 Expected: PASS（3 pass，0 fail）。
 
-- [ ] **Step 5: Defer commit**
+- [x] **Step 5: Defer commit**
 
 按仓库约定，execute 阶段不逐任务 commit；所有变更将在 archive 阶段统一提交。
 
@@ -211,7 +211,7 @@ Expected: PASS（3 pass，0 fail）。
 - Create: `tests/helpers/dual-protocol-harness.ts`
 - Test: `tests/dual-protocol-contract.test.ts`（新增 describe 块）
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 在 `tests/dual-protocol-contract.test.ts` 追加：
 
@@ -277,12 +277,12 @@ describe("AC2b 协议层同构（① ② ③ ⑤ ⑥）", () => {
 })
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `bun test tests/dual-protocol-contract.test.ts`
 Expected: FAIL —— `Cannot find module "./helpers/dual-protocol-harness.ts"`。
 
-- [ ] **Step 3: Write minimal implementation**
+- [x] **Step 3: Write minimal implementation**
 
 创建 `tests/helpers/dual-protocol-harness.ts`：
 
@@ -375,12 +375,12 @@ export function normalize(view: FrontView): FrontView {
 }
 ```
 
-- [ ] **Step 4: Run test to verify it passes**
+- [x] **Step 4: Run test to verify it passes**
 
 Run: `bun test tests/dual-protocol-contract.test.ts`
 Expected: PASS（8 pass，0 fail）。
 
-- [ ] **Step 5: Defer commit**
+- [x] **Step 5: Defer commit**
 
 同 Task 1 Step 5（统一在 archive 阶段提交）。
 
@@ -391,7 +391,7 @@ Expected: PASS（8 pass，0 fail）。
 **Files:**
 - Test: `tests/dual-protocol-contract.test.ts`（新增 harness 辅助 + describe 块）
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 在 `tests/dual-protocol-contract.test.ts` 顶部补辅助（同 `tests/front-d3-tool-surface.test.ts` 的既有形态：`createFakeCtx` / `repo` / `waitForSession` / `completeSession`），并追加 describe：
 
@@ -507,21 +507,21 @@ describe("AC2a \u516c\u5f00\u5165\u53e3\u540c\u6784\uff08\u771f\u5b9e build adap
 
 > 注：`createFakeCtx` 与 `waitForSession` / `completeSession` 的实际实现 = 逐字复用 `tests/front-d3-tool-surface.test.ts:50-119` 的 `createFakeCtx` 与 `:453-471` 的两个 helper（含 `sessions` Map、`ctx.session.create/prompt/wait/get/context/update/interrupt/remove/list`）；每个 test 用**唯一** `frontSessionId`（AC9）。
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `bun test tests/dual-protocol-contract.test.ts`
 Expected: FAIL（`import ... from "../lib/delegate-async.ts"` 已有但 fake ctx/helper 未写入 ⇒ 运行时报错；实现后转绿）。
 
-- [ ] **Step 3: Write minimal implementation**
+- [x] **Step 3: Write minimal implementation**
 
 写入 `createFakeCtx` / `waitForSession` / `completeSession` / `payload` / `repo` 的实际实现（逐字来自 `tests/front-d3-tool-surface.test.ts`；不改其语义）。不需要新生产代码 —— 这三个用例是**断言**而非新机制。
 
-- [ ] **Step 4: Run test to verify it passes**
+- [x] **Step 4: Run test to verify it passes**
 
 Run: `bun test tests/dual-protocol-contract.test.ts`
 Expected: PASS（11 pass，0 fail）。
 
-- [ ] **Step 5: Defer commit**
+- [x] **Step 5: Defer commit**
 
 同 Task 1 Step 5。
 
@@ -535,7 +535,7 @@ Expected: PASS（11 pass，0 fail）。
 - Modify: `openspec/changes/dual-protocol-contract-test-mock-fixtures/proposal.md`（AC 勾选）
 - Modify: `.rddf/plans/dual-protocol-contract-test-mock-fixtures.md`（本 plan 的 checkbox）
 
-- [ ] **Step 1: Write the failing test（AC4）**
+- [x] **Step 1: Write the failing test（AC4）**
 
 追加：
 
@@ -563,12 +563,12 @@ describe("AC4 不另写漂移清单（可机判）", () => {
 })
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `bun test tests/dual-protocol-contract.test.ts`
 Expected: FAIL（若实现违反 AC4：字面量枚举数组 / 字面量 `schema_version: 3` ⇒ 红；当前实现应按设计已满足 ⇒ 若直接绿，改为在 Step 4 用「临时改一处字面量」证伪后还原）。
 
-- [ ] **Step 3: Write minimal implementation**
+- [x] **Step 3: Write minimal implementation**
 
 若 Step 2 红：把违规字面量改为 import 自 `lib/front-contract.ts` 的常量；若直接绿：无需改代码（记录）。
 
@@ -581,7 +581,7 @@ Expected: FAIL（若实现违反 AC4：字面量枚举数组 / 字面量 `schema
 - **备注**：`front-switch-readiness.md` §8 AC-9 证据回填 + ADR V13/V17 勾选 = **architect** 写面（本 change 不改 `docs/adr` / 不改 readiness）。
 - 更新 `proposal.md` 的 AC checkbox（通过后 ✅）与 `tasks.md` 的 `- [x]`。
 
-- [ ] **Step 4: Run commands to verify（AC6/AC7）**
+- [x] **Step 4: Run commands to verify（AC6/AC7）**
 
 Run: `bun test tests/dual-protocol-contract.test.ts && bun test tests/rollback-manifests.test.ts && git diff --stat -- tests/front-boundary-guard.test.ts`
 Expected: 全部 exit 0；`front-boundary-guard.test.ts` 无 diff。
@@ -589,6 +589,6 @@ Expected: 全部 exit 0；`front-boundary-guard.test.ts` 无 diff。
 Run: `bun test tests/ && bash scripts/check-upstream-anchors.sh`
 Expected: 全绿（1 skip 为既有；锚点 31/31）。
 
-- [ ] **Step 5: Defer commit**
+- [x] **Step 5: Defer commit**
 
 同 Task 1 Step 5；勾选本 plan 的 checkbox 与 `tasks.md`。

@@ -46,14 +46,15 @@
 
 ## Acceptance
 
-- [ ] **AC1 非 build mock 夹具**：夹具存在于 design 指定路径；其 import 说明符集合 ⊆ `{node:* 内建, ../lib/front-contract.ts}` 且不含 `lib/build-adapter.ts` / `lib/delegate-async.ts` / `lib/delegate-core.ts` / `lib/role-*` / `plugins/*` / `scripts/*`（**判法**：新增单测读夹具文件源码提取 import 说明符断言子集 + 禁项；断言对象 = 夹具文件，非测试文件自身）；场景配置非法值 fail-closed（构造抛错）。**变红**：夹具 import build 内部模块 ⇒ 红；非法 scenario 静默回落 ⇒ 红。
-- [ ] **AC2a 公开入口同构**：同一场景下 `normalize(present(真实 build adapter))` 与 `normalize(present(非 build mock))` `toEqual`（默认路径 + ④ unverified 完成）。投影规则按 W2（随机 handle → `handleOpaque`；时间 → 注入固定 `now` + 同一 RFC3339 秒精度；`summary` 固定）。**变红**：present 读取 `kind`/`name` ⇒ 红（入参类型不含这两个字段时该断言不可编译/直接失败）；归一化缺失导致 flaky ⇒ 不得放过。
-- [ ] **AC2b 协议层同构（① ② ③ ⑤ ⑥）**：`normalize(present(协议层输入))` 两侧 `toEqual`；**不得**把 AC2b 表述为「真实 build adapter 六类场景」。
-- [ ] **AC3 场景逐条断言（按 W3a / W3b 分层）**：W3a 逐条（accepted 带合法 opaque handle、rejected 无 handle、重复控制幂等、unverified ⇒ `partial`+`unverified` 非 `completed`）；W3b 逐条（① `unsupported`；② `unknown` 且 `"partial"` 非法 ControlResult；③ 过期 ⇒ `unknown`；⑤ 过期 decision 不被采纳；⑥ 未知字段忽略 + present 键集无授权字段 + `summary` 授权文本不改 outcome/verification）。逐条断言，不得一条笼统。
-- [ ] **AC4 不另写漂移清单（可机判）**：新夹具 / 测试文件**不得**出现字面量枚举数组或字面量 `schema_version: 3` / 控制结果取值清单；须 import 自 `lib/front-contract.ts`（`SCHEMA_VERSION` 等常量 / 校验器）。**变红**：新文件出现字面量枚举数组 / `schema_version: 3` 字面量 ⇒ 红。
+- [x] **AC1 非 build mock 夹具**：夹具存在于 design 指定路径；其 import 说明符集合 ⊆ `{node:* 内建, ../lib/front-contract.ts}` 且不含 `lib/build-adapter.ts` / `lib/delegate-async.ts` / `lib/delegate-core.ts` / `lib/role-*` / `plugins/*` / `scripts/*`（**判法**：新增单测读夹具文件源码提取 import 说明符断言子集 + 禁项；断言对象 = 夹具文件，非测试文件自身）；场景配置非法值 fail-closed（构造抛错）。**变红**：夹具 import build 内部模块 ⇒ 红；非法 scenario 静默回落 ⇒ 红。
+- [x] **AC2a 公开入口同构**：同一场景下 `normalize(present(真实 build adapter))` 与 `normalize(present(非 build mock))` `toEqual`（默认路径 + ④ unverified 完成）。投影规则按 W2（随机 handle → `handleOpaque`；时间 → 注入固定 `now` + 同一 RFC3339 秒精度；`summary` 固定）。**变红**：present 读取 `kind`/`name` ⇒ 红（入参类型不含这两个字段时该断言不可编译/直接失败）；归一化缺失导致 flaky ⇒ 不得放过。
+- [x] **AC2b 协议层同构（① ② ③ ⑤ ⑥）**：`normalize(present(协议层输入))` 两侧 `toEqual`；**不得**把 AC2b 表述为「真实 build adapter 六类场景」。
+- [x] **AC3 场景逐条断言（按 W3a / W3b 分层）**：W3a 逐条（accepted 带合法 opaque handle、rejected 无 handle、重复控制幂等、unverified ⇒ `partial`+`unverified` 非 `completed`）；W3b 逐条（① `unsupported`；② `unknown` 且 `"partial"` 非法 ControlResult；③ 过期 ⇒ `unknown`；⑤ 过期 decision 不被采纳；⑥ 未知字段忽略 + present 键集无授权字段 + `summary` 授权文本不改 outcome/verification）。逐条断言，不得一条笼统。
+- [x] **AC4 不另写漂移清单（可机判）**：新夹具 / 测试文件**不得**出现字面量枚举数组或字面量 `schema_version: 3` / 控制结果取值清单；须 import 自 `lib/front-contract.ts`（`SCHEMA_VERSION` 等常量 / 校验器）。**变红**：新文件出现字面量枚举数组 / `schema_version: 3` 字面量 ⇒ 红。
 - [ ] **AC5 通过信号留档**：design / proposal 记录新测试文件路径 + `bun test <新测试文件>` 退出码 0 且 `N pass / 0 skip / 0 fail` + 每条 AC 的**变红方式**；`front-switch-readiness.md` §8 AC-9 证据回填（architect）；proposal AC-9 勾选（builder/planner）；ADR V13 / V17 勾选（architect）。**变红**：缺任一项 ⇒ 红。
 - [ ] **AC6 回归 / 回滚**：`bun test tests/` 全绿 + `bash scripts/check-upstream-anchors.sh` 命中；W5 流程执行（rollback 清单是否命中锚点有结论）；**不改 `lib/**` 行为**（若发现真 bug ⇒ 另案/反馈，不夹带）。
-- [ ] **AC7 既有断言不静默删（二选一可判）**：`tests/front-boundary-guard.test.ts` **整文件 diff 为空**（B 组原样通过）；或 design 明确列出被删用例名 + 替代用例名（diff 仅限该清单）。
-- [ ] **AC8 未覆盖 / 降级登记**：design 对 ①–⑥ 与 V14 逐条列出**可达层**（公开入口 / 纯核 / 校验器）与未覆盖原因；任何降级或移出显式登记，不得隐去。
-- [ ] **AC9 边界 / 状态隔离**：新测试用例使用唯一 `frontSessionId` 或显式清理 `buildTaskTracker` / `submitIdempotencyStore` / `deliveryBaselines` 遗留；断言不依赖用例执行顺序（可单独跑、可倒序跑）。
+- [x] **AC7 既有断言不静默删（二选一可判）**：`tests/front-boundary-guard.test.ts` **整文件 diff 为空**（B 组原样通过）；或 design 明确列出被删用例名 + 替代用例名（diff 仅限该清单）。
+- [x] **AC8 未覆盖 / 降级登记**：design 对 ①–⑥ 与 V14 逐条列出**可达层**（公开入口 / 纯核 / 校验器）与未覆盖原因；任何降级或移出显式登记，不得隐去。
+- [x] **AC9 边界 / 状态隔离**：新测试用例使用唯一 `frontSessionId` 或显式清理 `buildTaskTracker` / `submitIdempotencyStore` / `deliveryBaselines` 遗留；断言不依赖用例执行顺序（可单独跑、可倒序跑）。
+- **AC-5 证据（测试侧，2026-12-28 回填）**：测试文件 `tests/dual-protocol-contract.test.ts`（+ `tests/helpers/non-build-backend-mock.ts` / `tests/helpers/dual-protocol-harness.ts`）；命令 `bun test tests/dual-protocol-contract.test.ts` ⇒ exit 0，**12 pass / 0 fail / 0 skip**；逐 AC 变红方式与可达层登记见 `design.md`。architect 侧项未完成（`front-switch-readiness.md` §8 AC-9 回填；ADR V13 / V17 勾选）；`build-side-orchestration-adr/proposal.md` AC-9 因 V14 两形态 gap 保持未勾 ⇒ 本条保持未勾。
 
