@@ -26,7 +26,7 @@ import { createHash } from "node:crypto"
 import { existsSync, readFileSync, readdirSync } from "node:fs"
 import path from "node:path"
 
-import { parseManifest, type Manifest } from "./rollback-drill.ts"
+import { DEFAULT_VERIFY, parseManifest, type Manifest } from "./rollback-drill.ts"
 
 /**
  * registry 里的状态（ADR D1）。
@@ -91,11 +91,36 @@ export interface RegistryEntry {
   retired_at?: string
   retired_evidence?: string
   notes?: string
+  /**
+   * **V18 / M10（2026-12-27）**：`proving` 债务的结构化登记 —— 只允许挂在 `state="proving"` 上；
+   * 转 `active` 前必须清除（`retire[]` 结构化转态时同步 `delete`）。
+   */
+  proving_debt?: ProvingDebt
+}
+
+/** `proving_debt.kind` 的闭集（V18）。 */
+export const PROVING_DEBT_KINDS = ["upstream_consumer", "rebase_pending", "drill_pending"] as const
+/** `proving_debt.close_condition` 的闭集（V18）。 */
+export const PROVING_CLOSE_CONDITIONS = ["upstream_retired", "adr_decision"] as const
+
+export interface ProvingDebt {
+  kind: (typeof PROVING_DEBT_KINDS)[number]
+  /** `kind="upstream_consumer"` ⇒ **非空**；每项须为存在的清单名，且 ≠ 自身 `manifest_ref`；跨条目须成 DAG。 */
+  retirement_requires?: string[]
+  /** 指向存在的债务记录文件（不得自证：≠ `adr_primary`、≠ `registry.json`）。 */
+  evidence: string
+  close_condition: (typeof PROVING_CLOSE_CONDITIONS)[number]
+  /** 最近一次「治理评审决定继续保留该笔债」的评审周期号（须 == `registry.proving_review_epoch`）。 */
+  review_epoch: number
 }
 
 export interface RegistryFile {
   version: 1
   entries: RegistryEntry[]
+  /** V12：`verify.commands` 的**闭集**白名单（缺省空 ⇒ 只有 `DEFAULT_VERIFY` 合法）。 */
+  verify_allowlist?: string[][]
+  /** V18：评审周期棘轮（`proving_debt.review_epoch` 须等于本值；跨过未重新表态 ⇒ 红）。 */
+  proving_review_epoch?: number
 }
 
 export class RegistryError extends Error {
@@ -134,6 +159,27 @@ export function parseRegistry(raw: string): RegistryFile {
   const r = parsed as Record<string, unknown>
   if (r.version !== 1) throw new RegistryError("schema_invalid", `registry.version 必须是 1（实际 ${JSON.stringify(r.version)}）`)
   if (!Array.isArray(r.entries)) throw new RegistryError("schema_invalid", "registry.entries 必须是数组")
+  // V12：verify_allowlist 形状（闭集白名单；可选）
+  let verifyAllowlist: string[][] | undefined
+  if (r.verify_allowlist !== undefined) {
+    if (!Array.isArray(r.verify_allowlist)) {
+      throw new RegistryError("schema_invalid", "registry.verify_allowlist 必须是数组")
+    }
+    for (const [i, c] of r.verify_allowlist.entries()) {
+      if (!Array.isArray(c) || c.length === 0 || c.some((x) => typeof x !== "string" || x.length === 0)) {
+        throw new RegistryError("schema_invalid", `registry.verify_allowlist[${i}] 必须是非空字符串数组`)
+      }
+    }
+    verifyAllowlist = r.verify_allowlist as string[][]
+  }
+  // V18：proving_review_epoch 形状（非负整数；可选）
+  let provingEpoch: number | undefined
+  if (r.proving_review_epoch !== undefined) {
+    if (!Number.isInteger(r.proving_review_epoch) || (r.proving_review_epoch as number) < 0) {
+      throw new RegistryError("schema_invalid", `registry.proving_review_epoch 必须是非负整数：${JSON.stringify(r.proving_review_epoch)}`)
+    }
+    provingEpoch = r.proving_review_epoch as number
+  }
   const entries: RegistryEntry[] = []
   const seen = new Set<string>()
   for (const [i, raw2] of r.entries.entries()) {
@@ -158,9 +204,42 @@ export function parseRegistry(raw: string): RegistryFile {
     if (e.watch !== undefined && !Array.isArray(e.watch)) {
       throw new RegistryError("schema_invalid", `entries[${i}].watch 必须是数组`)
     }
+    // V18：proving_debt 形状（语义判据在 checkRegistry）
+    if (e.proving_debt !== undefined) {
+      if (!e.proving_debt || typeof e.proving_debt !== "object" || Array.isArray(e.proving_debt)) {
+        throw new RegistryError("schema_invalid", `entries[${i}].proving_debt 必须是对象`)
+      }
+      const pd = e.proving_debt as Record<string, unknown>
+      if (!PROVING_DEBT_KINDS.includes(pd.kind as (typeof PROVING_DEBT_KINDS)[number])) {
+        throw new RegistryError(
+          "schema_invalid",
+          `entries[${i}].proving_debt.kind 非法：${JSON.stringify(pd.kind)}（闭集：${PROVING_DEBT_KINDS.join(" | ")}）`,
+        )
+      }
+      if (typeof pd.evidence !== "string" || pd.evidence.length === 0) {
+        throw new RegistryError("schema_invalid", `entries[${i}].proving_debt.evidence 必须是非空字符串`)
+      }
+      if (!PROVING_CLOSE_CONDITIONS.includes(pd.close_condition as (typeof PROVING_CLOSE_CONDITIONS)[number])) {
+        throw new RegistryError(
+          "schema_invalid",
+          `entries[${i}].proving_debt.close_condition 非法：${JSON.stringify(pd.close_condition)}（闭集：${PROVING_CLOSE_CONDITIONS.join(" | ")}）`,
+        )
+      }
+      if (pd.retirement_requires !== undefined && !Array.isArray(pd.retirement_requires)) {
+        throw new RegistryError("schema_invalid", `entries[${i}].proving_debt.retirement_requires 必须是数组`)
+      }
+      if (!Number.isInteger(pd.review_epoch) || (pd.review_epoch as number) < 0) {
+        throw new RegistryError("schema_invalid", `entries[${i}].proving_debt.review_epoch 必须是非负整数`)
+      }
+    }
     entries.push(e as unknown as RegistryEntry)
   }
-  return { version: 1, entries }
+  return {
+    version: 1,
+    entries,
+    ...(verifyAllowlist !== undefined ? { verify_allowlist: verifyAllowlist } : {}),
+    ...(provingEpoch !== undefined ? { proving_review_epoch: provingEpoch } : {}),
+  }
 }
 
 const isSha = (s: unknown): boolean => typeof s === "string" && /^[0-9a-f]{40}$/.test(s)
@@ -581,6 +660,101 @@ export function checkRegistry(root: string, reg: RegistryFile, opts: CheckOption
     const meaningful = cmds.some((c) => ["bun", "bash", "node", "python3"].includes(c[0] ?? ""))
     if (!meaningful) {
       problems.push({ code: "M5", mechanism: name, detail: "verify.commands 里没有可判据的验证命令（如 bun/bash/node）" })
+    }
+  }
+
+  // ── V12（M5 的可执行形态 · 2026-12-27 补）：verify.commands 须至少一条 == DEFAULT_VERIFY
+  //    或 ∈ registry.verify_allowlist（闭集白名单，缺省空 ⇒ 只有 DEFAULT_VERIFY 合法）──
+  const sameCmd = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i])
+  const allowCmd = reg.verify_allowlist ?? []
+  for (const [name, { m }] of manifests) {
+    const cmds = m.verify?.commands ?? DEFAULT_VERIFY
+    const ok = cmds.some((c) => DEFAULT_VERIFY.some((d) => sameCmd(c, d)) || allowCmd.some((d) => sameCmd(c, d)))
+    if (!ok) {
+      problems.push({
+        code: "V12",
+        mechanism: name,
+        detail: "verify.commands 没有任何一条 == DEFAULT_VERIFY 或 ∈ registry.verify_allowlist（闭集白名单）",
+      })
+    }
+  }
+
+  // ── V18（M10 的可执行形态 · 2026-12-27 补）：proving 债务的结构化判据 + 评审周期棘轮 ──
+  const debtEdges = new Map<string, string[]>()
+  for (const e of reg.entries) {
+    const pd = e.proving_debt as Record<string, unknown> | undefined
+    if (pd === undefined) continue
+    if (e.state !== "proving") {
+      problems.push({
+        code: "V18",
+        mechanism: e.mechanism,
+        detail: `proving_debt 只允许挂在 proving（当前 state=${e.state}）⇒ 转 active 前必须清除`,
+      })
+      continue
+    }
+    if (!PROVING_DEBT_KINDS.includes(pd.kind as (typeof PROVING_DEBT_KINDS)[number])) {
+      problems.push({ code: "V18", mechanism: e.mechanism, detail: `proving_debt.kind 非法：${JSON.stringify(pd.kind)}` })
+    }
+    if (!PROVING_CLOSE_CONDITIONS.includes(pd.close_condition as (typeof PROVING_CLOSE_CONDITIONS)[number])) {
+      problems.push({ code: "V18", mechanism: e.mechanism, detail: `proving_debt.close_condition 非法：${JSON.stringify(pd.close_condition)}` })
+    }
+    const ev = pd.evidence
+    if (typeof ev !== "string" || ev.length === 0) {
+      problems.push({ code: "V18", mechanism: e.mechanism, detail: "proving_debt.evidence 必须是非空字符串" })
+    } else if (ev === e.adr_primary || ev === REGISTRY_PATH) {
+      problems.push({ code: "V18", mechanism: e.mechanism, detail: "proving_debt.evidence 指向自身（自证不算证据）" })
+    } else if (!exists(ev)) {
+      problems.push({ code: "V18", mechanism: e.mechanism, detail: `proving_debt.evidence 不存在：${ev}` })
+    }
+    if (pd.kind === "upstream_consumer") {
+      const rr = pd.retirement_requires
+      if (!Array.isArray(rr) || rr.length === 0) {
+        problems.push({
+          code: "V18",
+          mechanism: e.mechanism,
+          detail: "kind=upstream_consumer ⇒ retirement_requires 必须非空（有向退役顺序）",
+        })
+      } else {
+        for (const t of rr) {
+          if (typeof t !== "string" || !manifests.has(t)) {
+            problems.push({ code: "V18", mechanism: e.mechanism, detail: `retirement_requires 指向不存在的清单：${String(t)}` })
+          } else if (t === e.manifest_ref) {
+            problems.push({ code: "V18", mechanism: e.mechanism, detail: "retirement_requires 不得指向自身清单（自指环）" })
+          } else {
+            const from = e.manifest_ref ?? ""
+            debtEdges.set(from, [...(debtEdges.get(from) ?? []), t])
+          }
+        }
+      }
+    }
+    // 评审周期棘轮：**无 last_drill 且 review_epoch < registry.proving_review_epoch** ⇒ 红
+    // （正常自举两提交窗口里没登记 proving_debt ⇒ 本块不适用 ⇒ 不误红）
+    const mm = e.manifest_ref ? manifests.get(e.manifest_ref) : undefined
+    const hasLastDrill = !!mm && (mm.m as unknown as Record<string, unknown>).last_drill !== undefined
+    const epoch = reg.proving_review_epoch ?? 0
+    if (!hasLastDrill && typeof pd.review_epoch === "number" && pd.review_epoch < epoch) {
+      problems.push({
+        code: "V18",
+        mechanism: e.mechanism,
+        detail: `proving 债务跨过一次评审周期未重新表态（review_epoch ${pd.review_epoch} < ${epoch}）⇒ 同批刷新 review_epoch 或关闭该债`,
+      })
+    }
+  }
+  // DAG：跨条目 retirement_requires 不得成环
+  const visitState = new Map<string, number>()
+  const hasCycle = (n: string): boolean => {
+    visitState.set(n, 1)
+    for (const t of debtEdges.get(n) ?? []) {
+      if (visitState.get(t) === 1) return true
+      if (!visitState.get(t) && hasCycle(t)) return true
+    }
+    visitState.set(n, 2)
+    return false
+  }
+  for (const n of debtEdges.keys()) {
+    if (!visitState.get(n) && hasCycle(n)) {
+      problems.push({ code: "V18", mechanism: n, detail: "proving_debt.retirement_requires 形成环（须为 DAG）" })
+      break
     }
   }
 

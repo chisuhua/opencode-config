@@ -296,3 +296,142 @@ describe("机制登记表：判别力（每条判据都有反例）", () => {
     expect(problems.some((p) => p.code === "M7" && p.detail.includes("只属 unmanifested"))).toBe(true)
   })
 })
+
+describe("V12 / V18（2026-12-27 补：verify 闭集白名单 + proving 债务棘轮）", () => {
+  /** 与上面 fixture 同形，但允许给 registry 带可选顶层字段（verify_allowlist / proving_review_epoch）。 */
+  function mk(
+    regExtra: Record<string, unknown>,
+    entries: Array<Record<string, unknown>>,
+    manifests: Record<string, unknown> = {},
+    files: Record<string, string> = {},
+  ) {
+    const dir = mkdtempSync(path.join(tmpdir(), "rb-registry-v12-"))
+    try {
+      mkdirSync(path.join(dir, "docs", "adr"), { recursive: true })
+      writeFileSync(path.join(dir, "docs", "adr", "ADR-x.md"), "# x\n")
+      mkdirSync(path.join(dir, ".rddf", "rollback", "pending"), { recursive: true })
+      mkdirSync(path.join(dir, ".rddf", "rollback", "debt"), { recursive: true })
+      writeFileSync(path.join(dir, ".rddf", "rollback", "debt", "x.json"), "{}\n")
+      for (const [k, v] of Object.entries(files)) {
+        mkdirSync(path.dirname(path.join(dir, k)), { recursive: true })
+        writeFileSync(path.join(dir, k), v)
+      }
+      for (const [name, m] of Object.entries(manifests)) {
+        writeFileSync(path.join(dir, ".rddf", "rollback", `${name}.json`), JSON.stringify(m, null, 2))
+      }
+      const reg = parseRegistry(JSON.stringify({ version: 1, ...regExtra, entries }))
+      return checkRegistry(dir, reg).problems
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+
+  const MAN = { version: 1, mechanism: "x", adr: "docs/adr/ADR-x.md", delete: ["a.txt"] }
+  const ENTRY = { mechanism: "x", adr_primary: "docs/adr/ADR-x.md", state: "active", manifest_ref: "x" }
+
+  test("V12：verify.commands 收窄到非 DEFAULT_VERIFY 且不在白名单 ⇒ 红；入 verify_allowlist ⇒ 绿", () => {
+    const narrowed = { ...MAN, verify: { commands: [["bun", "test", "tests/rollback-registry.test.ts"]] } }
+    const red = mk({}, [ENTRY], { x: narrowed })
+    expect(red.some((p) => p.code === "V12" && p.detail.includes("DEFAULT_VERIFY"))).toBe(true)
+
+    const green = mk(
+      { verify_allowlist: [["bun", "test", "tests/rollback-registry.test.ts"]] },
+      [ENTRY],
+      { x: narrowed },
+    )
+    expect(green.some((p) => p.code === "V12")).toBe(false)
+  })
+
+  test("V12：verify.commands == DEFAULT_VERIFY ⇒ 绿（缺省 verify 亦按 DEFAULT_VERIFY 判）", () => {
+    const withDefault = { ...MAN, verify: { commands: [["bun", "test", "tests/"]] } }
+    expect(mk({}, [ENTRY], { x: withDefault }).some((p) => p.code === "V12")).toBe(false)
+    expect(mk({}, [ENTRY], { x: MAN }).some((p) => p.code === "V12")).toBe(false) // 缺 verify ⇒ 缺省 DEFAULT_VERIFY
+  })
+
+  test("V18：proving_debt 只允许挂在 proving（其它状态挂着 ⇒ 红）", () => {
+    const debt = {
+      kind: "upstream_consumer",
+      retirement_requires: ["x"],
+      evidence: "docs/adr/ADR-x.md",
+      close_condition: "upstream_retired",
+      review_epoch: 1,
+    }
+    const probs = mk({ proving_review_epoch: 1 }, [{ ...ENTRY, state: "active", proving_debt: debt }], {
+      x: { ...MAN, last_drill: { sha: "a".repeat(40), at: "2026-01-01", result: "pass", content_hash: "b".repeat(64) } },
+    })
+    expect(probs.some((p) => p.code === "V18" && p.detail.includes("只允许挂在 proving"))).toBe(true)
+  })
+
+  function provEntry(extra: Record<string, unknown> = {}) {
+    return {
+      mechanism: "x",
+      adr_primary: "docs/adr/ADR-x.md",
+      state: "proving",
+      manifest_ref: "x",
+      watch: ["docs/adr/ADR-x.md"],
+      ...extra,
+    }
+  }
+  const debtBase = {
+    kind: "upstream_consumer",
+    retirement_requires: ["y"],
+    evidence: ".rddf/rollback/debt/x.json",
+    close_condition: "upstream_retired",
+    review_epoch: 1,
+  }
+  const MANY = { version: 1, mechanism: "y", adr: "docs/adr/ADR-x.md", delete: ["b.txt"] }
+  const ENTRY_Y = { mechanism: "y", adr_primary: "docs/adr/ADR-x.md", state: "proving", manifest_ref: "y", watch: ["docs/adr/ADR-x.md"] }
+
+  test("V18：upstream_consumer ⇒ retirement_requires 非空 + 指向存在的清单 + 不得自指", () => {
+    const empty = mk({ proving_review_epoch: 1 }, [provEntry({ proving_debt: { ...debtBase, retirement_requires: [] } })], { x: MAN })
+    expect(empty.some((p) => p.code === "V18" && p.detail.includes("retirement_requires 必须非空"))).toBe(true)
+
+    const missing = mk({ proving_review_epoch: 1 }, [provEntry({ proving_debt: { ...debtBase, retirement_requires: ["nope"] } })], { x: MAN })
+    expect(missing.some((p) => p.code === "V18" && p.detail.includes("不存在的清单"))).toBe(true)
+
+    const self = mk({ proving_review_epoch: 1 }, [provEntry({ proving_debt: { ...debtBase, retirement_requires: ["x"] } })], { x: MAN })
+    expect(self.some((p) => p.code === "V18" && p.detail.includes("不得指向自身清单"))).toBe(true)
+
+    const ok = mk({ proving_review_epoch: 1 }, [provEntry({ proving_debt: debtBase }), ENTRY_Y], { x: MAN, y: MANY })
+    expect(ok.some((p) => p.code === "V18")).toBe(false)
+  })
+
+  test("V18：evidence 不得自证（== adr_primary）/ 不存在 ⇒ 红", () => {
+    const self = mk(
+      { proving_review_epoch: 1 },
+      [provEntry({ proving_debt: { ...debtBase, evidence: "docs/adr/ADR-x.md" } }), ENTRY_Y],
+      { x: MAN, y: MANY },
+      { ".rddf/rollback/debt/ok.json": "{}\n" },
+    )
+    // 自证按「evidence == adr_primary」判 —— 这里 adr_primary 即 docs/adr/ADR-x.md
+    expect(self.some((p) => p.code === "V18" && p.detail.includes("自证"))).toBe(true)
+
+    const missing = mk(
+      { proving_review_epoch: 1 },
+      [provEntry({ proving_debt: { ...debtBase, evidence: ".rddf/rollback/debt/none.json" } }), ENTRY_Y],
+      { x: MAN, y: MANY },
+    )
+    expect(missing.some((p) => p.code === "V18" && p.detail.includes("evidence 不存在"))).toBe(true)
+  })
+
+  test("V18：review_epoch 棘轮 —— 无 last_drill 且 review_epoch < registry.proving_review_epoch ⇒ 红；等于 ⇒ 绿", () => {
+    const stale = mk({ proving_review_epoch: 2 }, [provEntry({ proving_debt: { ...debtBase, review_epoch: 1 } }), ENTRY_Y], { x: MAN, y: MANY })
+    expect(stale.some((p) => p.code === "V18" && p.detail.includes("评审周期"))).toBe(true)
+
+    const fresh = mk({ proving_review_epoch: 2 }, [provEntry({ proving_debt: { ...debtBase, review_epoch: 2 } }), ENTRY_Y], { x: MAN, y: MANY })
+    expect(fresh.some((p) => p.code === "V18")).toBe(false)
+  })
+
+  test("V18：retirement_requires 跨条目成环 ⇒ 红（须 DAG）", () => {
+    const dB = { ...debtBase, retirement_requires: ["x"] }
+    const probs = mk(
+      { proving_review_epoch: 1 },
+      [
+        provEntry({ proving_debt: { ...debtBase, retirement_requires: ["y"] } }),
+        { ...ENTRY_Y, proving_debt: dB },
+      ],
+      { x: MAN, y: MANY },
+    )
+    expect(probs.some((p) => p.code === "V18" && p.detail.includes("环"))).toBe(true)
+  })
+})
