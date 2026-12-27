@@ -1,14 +1,15 @@
 # front 切换 readiness 证据（ADR-build-side-orchestration D12）
 
-> **日期**：2026-12-25（2026-12-27 接手会话更新切面状态；同日二轮：切面落地 + drill 收口后更新）｜**起草**：builder（handoff Task 6 机制面切片）｜**状态**：**切面已落地（`f1efb58`：注册面切 D3 形状 + 治理面 + 消费面 + 锚点重切）；回滚 drill 收口完成（`e17cb69` / `33f3b7c` / `0c1cf96`）；D12 收口（AC 证据 + 签批）与旧 ADR 消费面修订（Task 7）仍未完成**
+> **日期**：2026-12-25（2026-12-27 接手会话更新切面状态；同日二轮：切面落地 + drill 收口后更新；同日三轮：Task 7 消费面修订 + 回滚 ADR 第 9 轮 + §8 D12 收口证据三态重写）｜**起草**：builder（handoff Task 6 机制面切片）｜**状态**：**切面已落地（`f1efb58`：注册面切 D3 形状 + 治理面 + 消费面 + 锚点重切）；回滚 drill 收口完成（`e17cb69` / `33f3b7c` / `0c1cf96`）；旧 ADR 消费面修订（Task 7）已完成（`5f04c6b`）；§8 D12 收口证据已按**诚实三态**重写（oracle 首审 REJECT）：**现行状态不满足 D12 切换门槛** —— 未达标/证据不足清单 + 待用户裁决见 §8.4**
 > **真源**：`docs/adr/ADR-build-side-orchestration.md` D12（前置1 / 前置2 / 工具面 / 切换门槛与证据）；命名权威：`docs/front-user-interface-contract.md`（D2/D3）
 > **计划**：`.rddf/plans/build-side-orchestration-task5-p1.md` Phase B（任务 5 = 工具层接线/切换）
 
 > ⚠ **2026-12-27 更新注记（切面批 + drill 收口落地后；取代下文凡与现态冲突的表述）**：
 > - **切面已生效（`f1efb58`）**：`plugins/delegate.ts` 注册面切到 4 个 `*D3ToolDefinition`（同步 `delegate` 面逐字不动）；`prompts/front.md` / `prompts/plan.md` / `tests/config-guards.test.ts`（治理面）、`docs/front-delegate-*.md` / `openspec/changes/build-side-orchestration-adr/design.md`（消费面）同批落 ⇒ **「治理面已改 / runtime 未切」中间态已关闭，可正常开放 front 会话**。
 > - **回滚 drill 收口（`e17cb69` / `33f3b7c` / `0c1cf96`）**：`build-side-orchestration`、`front-user-interface-boundary`、`plan-delegate`、`governance-paths-config` 回填 `last_drill` 转 `active`；`role-class-write-set` 经 **②-soft 收窄**（显式 `builder` ≡ 缺省；非 `builder` 才硬拒）后 drill PASS → 回填转 `active`；`delegate-knowledge-delivery`（G2）保持 `proving`（有向分层债务 `retirement_requires: ["build-side-orchestration"]`，债文件 `.rddf/rollback/debt/delegate-knowledge-delivery.json`）；`delegate-slot-kernel`（G1，4 条）仍 `proving`（结构性互锁）。census：`active=15 / proving=7`。
-> - **2026-12-27 二轮更新**：旧 ADR 消费面修订（Task 7 / D10）**已完成**（4 篇 front ADR 就地标注 D13.1 / D13.2 取代；审稿 `.rddf/reviews/adr-task7-and-rollback-r9-review.md`）；回滚清单 ADR 第 9 轮（M10/V18/U14 + M5/V12 收窄）已完成并过 oracle→critic（同上记录）。**仍未完成**：D12 收口（AC-1 / AC-2 / AC-3 等证据 + oracle→critic + 用户签批）；`delegate` 工具面 D2 信封切换（**阻塞于「宿主证据提供方」**）；双协议 contract test 的非 build mock 夹具；§7 两笔 `proving` 债务。
-> - ⇒ **AC-1 / AC-2 / AC-3、V02 / V04、V20–V27 仍保持未勾**；本文件仍**不**宣称 D12 readiness（待 D12 收口签批）。
+> - **2026-12-27 二轮更新**：Task 7（D13.1 / D13.2 的 4 篇消费面）**已完成**（4 篇 front ADR 就地标注取代；审稿 `.rddf/reviews/adr-task7-and-rollback-r9-review.md`）—— ⚠ 不等于 D10 全矩阵（其余机制落点多「待立项」，见 §8.4）；回滚清单 ADR 第 9 轮（M10/V18/U14 + M5/V12 收窄）已完成并过 oracle→critic（同上记录）。
+> - **2026-12-27 三轮更新（§8 D12 收口证据）**：§8 已按三态（有证据 / 证据不足 / 未达标）重写 —— **AC-9 未做；AC-6 顺序偏离；AC-7 回滚 prompt 一致性缺口；AC-1 含 `host_observed` 未落地 · 同步 `delegate` 未切 · 取消 D2 映射偏差 · `unverified` 询问未闭环；AC-2/3/5/10 与 V02/V04/V20/V21/V22/V23/V25/V26/V27 证据不足或与全 front 字面冲突**（详见 §8.2–§8.4）。**仍未完成**：D12 收口（用户对 §8.4 裁决 → oracle 窄复审 → critic 第 4 轮（已获用户批准）→ 用户签批）；`delegate` 工具面 D2 信封切换（**阻塞于「宿主证据提供方」**）；双协议 contract test 的非 build mock 夹具（AC-9，需另立项）；§7 两笔 `proving` 债务。
+> - ⇒ **AC-1 / AC-2 / AC-3、V02 / V04、V20–V27 仍保持未勾**；本文件仍**不**宣称 D12 readiness（**本轮不请求 readiness 达标签批** —— 请用户先对 §8.4 裁决）。
 
 ## 0. 一句话结论（先说不夸大）
 
@@ -54,7 +55,7 @@
 | F-2 | `dispatch` 入参面去内部化（V21） | 同上（schema 由 `compileUserSubmit` 消费） | `78cd03b` | 同上（exit 0） | schema 恰为 7 个用户级字段；`pair.json` 的 `role_class=builder`、`goal_key.intent=a-txt`（由 goal 派生） | **注入** `role_class/scope/goal_key/agent/base` ⇒ 全部**不被采信**（role_class 仍 builder、intent 非注入值） |
 | F-3 | `sessions` = D3 status 只读面 | `lib/delegate-async.ts::sessionsD3ToolDefinition` → `queryBuildTasks` | `78cd03b` | 同上（exit 0） | 名册 / 单任务；出参键集恰为 `{observed_at, state, summary, task_handle}`；`validateStatus` 通过 | 伪造 / 截断 / 未知版本 / 跨会话 handle ⇒ `state="unknown"`（不崩） |
 | F-4 | `suspend` = D3 控制动作：**动作没做 ≠ succeeded**（critic BLOCKER 修订） | `mapSuspendPayload` | 本批修订（见 §6） | 同上（exit 0） | 真正暂停 ⇒ `{action:"suspend", result:"succeeded"}`；状态面转 `suspended` | 幂等 no-op（后端已被外部删除、本就不占槽）⇒ **`unknown`**（不可判，**不**报 succeeded）；授权释放被拒 ⇒ `rejected` |
-| F-5 | `cancel` = D3 控制动作：**动作没做 ≠ succeeded**（critic BLOCKER 修订） | `mapCancelPayload` | 本批修订（见 §6） | 同上（exit 0） | 真正终止（active 态）⇒ `succeeded` 且状态面转 `terminal` | **暂停态上的终止 ⇒ `rejected`（`cancel_not_terminated`），且状态面仍 `suspended`**（控制结果与状态面**一致**，不假装成功）；证据不足且 force 不可用 ⇒ `rejected` + `forcedAvailable`；force ⇒ `succeeded` + `envelopeVerification="unknown"` + 风险文案 |
+| F-5 | `cancel` = D3 控制动作：**动作没做 ≠ succeeded**（critic BLOCKER 修订；**2026-12-27 D13.1 目标态更新：对 `suspended` 真终止**） | `mapCancelPayload` | `d620369`（D13.1 机制）/ `f1efb58`（注册面生效）；原映射修订见 §6 | 同上（exit 0） | 真正终止（active 态）⇒ `succeeded` 且状态面转 `terminal`；**目标态 D3 路径对 `suspended` ⇒ 真终止（墓碑）⇒ `succeeded` + 状态面转 `terminal`**（`tests/front-d3-tool-surface.test.ts`「控制结果与 D3 状态面**必须一致**」） | legacy 路径对 `suspended` 仍 S5 幂等 no-op（`tests/delegate-async.test.ts` AC13b 隔离开关）；证据不足且 force 不可用 ⇒ `rejected` + `forcedAvailable`；force ⇒ `succeeded` + `envelopeVerification="unknown"` + 风险文案 |
 | F-6 | 终态后重复控制幂等（D3） | `controlBuildTask`（terminal latch 优先于映射） | `78cd03b` | 同上（exit 0） | 真终止后重复终止 ⇒ 仍 `succeeded`（terminal latch 短路） | —— |
 | F-7 | 旧内部 reason 码 / build 内部标识不出现在 front 出参面（V20） | 工具层形状校验（`validateSubmitResult` / `validateStatus` / `validateControlResult`）+ fail-closed 降级 | `78cd03b` | 同上（exit 0） | 四工具出参均不匹配 `ses_/run_id/node_id/role_class/pipeline_check/supersedes/slot_already_released/wait_no_op/cancel_pending/stop_judge/claim_gen/session_id/goal_key/dispatch_id` | —— |
 | F-8 | 内部单写者 / ledger / 槽位 / 停机证据语义**不回退** | `dispatchToolDefinition` 等四个旧形状实现（逐字不变）+ adapter 内部调用指向它们 | `78cd03b` | `bun test tests/delegate-async.test.ts`（162 例，exit 0）；`bun test tests/` 全量绿 | 旧路径全部回归用例保持绿 | —— |
@@ -133,7 +134,7 @@
   ⇒ 在现行单写者语义下**结构性不可实现**。
 - **本批（builder 机制面）处置不变（诚实优先）**：映射层**如实**报 `rejected`（`cancel_not_terminated`），**不再**报 `succeeded`
   （旧行为是假成功：控制结果与状态面自相矛盾）。⇒ 代价是「暂停态的任务无法终止」这一能力缺口**对用户可见**
-  （**当前仍可见** —— 注册面未切 ⇒ 该分支对 front 仍不可见）。
+  （**当前仍可见** —— 注册面未切 ⇒ 该分支对 front 仍不可见）。⚠ **已过期（2026-12-27，`f1efb58` 切面已落）**：目标态 D3 路径对 `suspended` 真终止；`cancel_not_terminated` 只对 `idle`（及 legacy 路径）。
 - **✅ 裁定（D13.1；2026-12-26 用户确认：取选项 ①）**：`cancel` 授权重验的预期状态集**扩到 `suspended`**
   （D5⑤③ 改读作 `cancel: active / dispatching / suspended`；**`idle` 不变**，仍 `slot_already_released` 幂等 no-op）。
   语义：`cancel` 打到 `suspended` 条目 ⇒ 与 `active` **同一条停机证据门**（`interrupt` + `waitStopped` 合取，基线在 `interrupt` 前取；
@@ -148,7 +149,7 @@
 - **实现状态（2026-12-27 更新）**：**已落地**（`d620369`，2026-12-26）—— `lib/delegate-async.ts`：**三处门同时**处理（`lib/delegate-async.ts`）：① `cancel` 入口预检（`idle`/`suspended` 早退，在证据门之前）② `releaseSlotAuthorized` 的非占槽早退（在 `claim_gen`/`expectedStates` 判定之前 ⇒ **只扩 `expectedStates` 不生效**）③ 映射层判定（`slot_already_released` → 目标态「真终止 ⇒ `succeeded`」）+ 与 legacy 路径的**隔离开关**；
   墓碑行 + `claim_gen` bump；`cancel` 映射层把「对 `suspended` 真终止」如实映射（不再是 `cancel_not_terminated`）；
   迁移说明（用户暂停后原打算 resume ⇒ 将得到「已终止」）。
-  **剩余** = 切面注册面（`plugins/delegate.ts`）+ 消费面 + 锚点重切（builder 切换批）。
+  **剩余** = 切面注册面（`plugins/delegate.ts`）+ 消费面 + 锚点重切（builder 切换批）。⚠ **已过期（2026-12-27）**：切面 `f1efb58` 已落（注册面已切 D3；锚点重切 + drill 回填 `e17cb69`/`33f3b7c`/`0c1cf96`）；D12 收口证据与未达标清单见 §8。
   ⚠ **原子性边界**：G-4 的**机制**必须同一提交（隔离开关 + 三处门 + 映射层 + 写面守卫）⇒ **可先于切面落地**；⚠ 真正拦路的门是**写面守卫**（墓碑无出边）—— 守卫未落地 ⇒ 旧 resume 仍可复活墓碑 ⇒ 幽灵写入者。
 
 ### 4.5 其它未完成项
@@ -163,11 +164,11 @@
 | **旧形状断言的「迁移」方式（本批偏离字面口径）** | builder（本批已做，登记口径） | handoff 原文要求「迁移 `tests/delegate-async.test.ts` 中钉旧形状/reason 码的断言」。本批**未逐条改写**那 162 条用例，而是：① 该文件**逐字未改**（继续钉旧形状实现）⇒ 单写者 / ledger / 槽位 / 停机证据的**安全语义覆盖不减**；② 新增 `tests/front-d3-tool-surface.test.ts`（19 例）**正面**钉 D3 面。**理由**：逐条改写 162 条用例会**丢掉**旧形状的机制覆盖（那些用例断言的是 ledger 行 / pair 态 / 停机证据，而 D3 面**看不到**这些）。⇒ **口径差异已显式登记**，不冒充「已按原文迁移」。 |
 | **异步面 `resume` 入口撤回（功能差异）** | architect（恢复语义另案） | 新 `dispatch` 的 schema **不含** `resume_session`（D12：build 内部字段不进 front 可见 schema；`resume` 不进 D3 控制动作闭集）⇒ **异步面无 resume 入口**：被暂停的任务现在只能 `sessions` 观察或 `cancel` 终止。**同步面 `delegate` 仍保留 `resume_session`**（本批未切其工具面）⇒ 恢复能力**当前仍可达**，但只在同步面。⇒ 登记为**功能差异**（非缺陷）。 |
 | **异步面 `remove` 字段当前是空操作（功能差异）** | architect（另案补宿主侧删除） | D12 要求 `remove` 进 front submit 面 ⇒ 本批**保留**该字段；但**异步派发即返回，没有「完成」钩子** ⇒ 宿主侧**不**执行删除 ⇒ 工具 description 已**如实**写明「异步派发面不代为删除」并指向终止动作。**同步面 `delegate` 已实现**（`brief.remove` ⇒ wait 结束后 `ctx.session.remove`）。⇒ 登记为**功能差异**（非缺陷）。 |
-| **cancel 语义变化（对非占槽任务）** | 已在本批修正并登记 | 旧面**如实披露**「幂等 no-op（未终止、未墓碑）」；本批初版映射把它压成 `succeeded`（**假成功**）⇒ 已改为 `rejected`（`cancel_not_terminated`）。⇒ **变化方向 = 更保守**（不再过度声称）；能力缺口见 G-4（**已裁定 = D13.1**：目标态 `cancel` 对 `suspended` 真终止；实现待 builder 切换批）。 |
-| 旧 ADR 消费面修订（D10 逐份） | architect（Task 7） | **（2026-12-27：已完成；architect）** 4 篇 front ADR 就地标注 `ADR-build-side-orchestration` D13.1 / D13.2 取代口径（`ADR-front-stop-ownership` / `ADR-front-cancel-release` / `ADR-front-multi-backend` / `ADR-front-contract-details`）；`ADR-build-side-orchestration` D10 行 + D13.1 取代精确口径；审稿记录 `.rddf/reviews/adr-task7-and-rollback-r9-review.md`（critic `APPROVE_WITH_CONDITIONS`，0 BLOCKER）。 |
+| **cancel 语义变化（对非占槽任务）** | 已在本批修正并登记 | 旧面**如实披露**「幂等 no-op（未终止、未墓碑）」；本批初版映射把它压成 `succeeded`（**假成功**）⇒ 已改为 `rejected`（`cancel_not_terminated`）。⇒ **变化方向 = 更保守**（不再过度声称）；能力缺口见 G-4（**已裁定 = D13.1**：目标态 `cancel` 对 `suspended` 真终止；实现 `d620369` + 注册面 `f1efb58`，见 F-5）。⚠ **已过期**：`cancel_not_terminated` 现只对 `idle`（目标态外部映射）与 legacy 路径。 |
+| 旧 ADR 消费面修订（Task 7 / D13.1·D13.2 4 篇） | architect（Task 7） | **（2026-12-27：已完成；architect）** 4 篇 front ADR 就地标注 `ADR-build-side-orchestration` D13.1 / D13.2 取代口径（`ADR-front-stop-ownership` / `ADR-front-cancel-release` / `ADR-front-multi-backend` / `ADR-front-contract-details`）⚠ 不等于 D10 全矩阵（其余机制落点仍「待立项」）；`ADR-build-side-orchestration` D10 行 + D13.1 取代精确口径；审稿记录 `.rddf/reviews/adr-task7-and-rollback-r9-review.md`（critic `APPROVE_WITH_CONDITIONS`，0 BLOCKER）。 |
 | 双协议 contract test（build adapter × 非 build mock 同构） | architect + builder | 本批**未**新增非 build mock 夹具。**（2026-12-27：仍未做）** |
 | `delegate` 工具面 D2 信封切换 | builder（切换批；**受 D13.2 契约 v3 实现阻塞**） | 缺口已裁定（D13.2，见 §4.1）⇒ 实现待做。**（2026-12-27：契约 v3 已实现（`71bc615`）；切换仍阻塞于「宿主证据提供方」未落地 ⇒ 未做）** |
-| oracle → critic 审稿 + 用户签批 | architect | 本批机制面改动**已过 critic 1 轮**（REJECT ⇒ 修订，§6）；**复审轮待跑**；治理面审稿归 architect 批。**（2026-12-27：critic 已 3 轮（第 3 轮 APPROVE_WITH_CONDITIONS，§3.3 闭合）；D12 收口审稿 + 用户签批仍待做）** |
+| oracle → critic 审稿 + 用户签批 | architect | 本批机制面改动**已过 critic 1 轮**（REJECT ⇒ 修订，§6）→ 复审 APPROVE；治理面审稿归 architect 批（critic 第 3 轮 APPROVE_WITH_CONDITIONS）。**（2026-12-27：D12 收口证据已补 §8 并按 oracle 首审 REJECT 改三态（oracle 窄复审 APPROVE）；顺序 = 用户 §8.4 裁决 →（必要时真源修订）→ oracle 窄复审 → critic 第 4 轮（用户已批准）→ 用户签批；本轮不请求 readiness 达标签批）** |
 | `.rddf/reviews/task-4-idempotency-persistence-decision.md` 的未提交改动 | 上游会话遗留 | 该文件的工作区改动**不在本批范围**（handoff 标注「用户/在途决策记录」）⇒ 本批**未**提交、未改动。 |
 
 ---
@@ -182,11 +183,11 @@
    `opencode.jsonc` 能力投影；`tests/config-guards.test.ts` 守卫对照表（旧守卫改写/退役 → 新守卫，含清掉 D3 description 里的过渡话术）。
 3. **证据**：`front-switch-readiness.md` 更新切面状态 + 用户签批。
 
-**当前进度（2026-12-27，architect 接手会话登记）**：① **治理面 = 已改（未提交）** —— `prompts/front.md` / `prompts/plan.md` / `tests/config-guards.test.ts` 三件套按「异步面 D3 现行 / 同步 `delegate` 面未切」重写（critic 第 3 轮的 3 SHOULD_FIX + 3 NITS 已闭合，见 `.rddf/reviews/front-switch-governance-review.md` §3.3）；`opencode.jsonc` 能力投影**逐字不变**（无需 diff）；
-② **注册面 = 未切**（`plugins/delegate.ts` 仍导入 legacy 工厂）—— 属 builder 机制批（M-1a）；
-③ **消费面 + 回滚清单锚点重切 = 待 builder**（M-3 / M-4；⚠ **锚点必须对「治理面已改」的最终内容重切**，否则 `find` 命中数会再漂一次）；
-④ **证据与签批 = 待 D12 收口**（AC-1/2/3、V02/V04、V20–V27 + 用户签批）。
-⇒ **切面同批落（治理面 + 机制面 + 消费面 + 锚点）尚未发生** ⇒ **本文件不宣称 D12 readiness**；且 **窗口期不得新开 front 会话**（见 §0）。
+**当前进度（2026-12-27，D12 收口会话更新）**：① **治理面 = 已改并已提交（`f1efb58`）** —— `prompts/front.md` / `prompts/plan.md` / `tests/config-guards.test.ts` 三件套按「异步面 D3 现行 / 同步 `delegate` 面未切」重写（critic 第 3 轮的 3 SHOULD_FIX + 3 NITS 已闭合，见 `.rddf/reviews/front-switch-governance-review.md` §3.3）；`opencode.jsonc` 能力投影**逐字不变**（无需 diff）；
+② **注册面 = 已切（`f1efb58`）**（`plugins/delegate.ts` 导入 4 个 `*D3ToolDefinition`；同步 `delegate` 面逐字不动）；
+③ **消费面 + 回滚清单锚点重切 = 已完成（`f1efb58`；drill 回填 `e17cb69` / `33f3b7c` / `0c1cf96`）**；
+④ **证据与签批 = D12 收口（本文件 §8 AC 逐条证据；oracle→critic 第 4 轮 + 用户签批 待做）**。
+⇒ 切面同批落（治理面 + 机制面 + 消费面 + 锚点）**已发生**；**本文件仍不宣称 D12 readiness**（待用户 §8.4 裁决 →（必要时真源修订）→ oracle 窄复审 → critic 第 4 轮 → 用户签批）。
 
 ⚠ **切面（Task 5 注册面 + 治理面）同批落**：G-4 / G-1 两项裁定均已给出（2026-12-26 用户取选项 ①）⇒ 切面时两项**机制**须已就位。⚠ **但「G-4 与 G-1 必须同批」不是正确性硬约束**（两者正交，只落一面不产生契约/ADR 矛盾，只是另一面维持原未实现状态）⇒ 真实原子性边界 = ① G-1 v3 内部原子（契约文档 + 校验器 + 生产者 + 消费方 + 夹具同一提交）② G-4 机制原子（隔离开关 + 三处门 + 映射层 + 写面守卫同一提交）③ **切面**（注册面 + `prompts/front.md` §八 + `opencode.jsonc` + 守卫对照表同批翻转）。⇒ ①② **可先于切面落地**（旧注册路径不调 `validateEnvelope` ⇒ 升版不改变 front 行为 ⇒ 切换前的 readiness 举证不被阻塞）。
 
@@ -230,3 +231,82 @@
   ⇒ **V8 流程**（清单内容实质改动 ⇒ 必须）：撤 `last_drill` 退 `proving` → 隔离副本 drill PASS → 回填 `last_drill{sha, at, result, content_hash}` 转回 `active`（两提交模式）；⚠ `delegate-slot-kernel.json` 的**独立 drill 结构性互锁**（它删 `lib/delegate-async.ts`，而幸存的 D3 面测试仍 import 它 ⇒ 副本必红）⇒ 按 `.rddf/reviews/front-switch-governance-review.md` §6-1 的裁定处理：**不得改锚点却保留旧 `last_drill`**。
   ⇒ **锚点重切必须对「治理面已改 + 机制面已改」的最终内容做**（治理面本轮已改 ⇒ M-4 不能沿用旧 `find` 文本）。
 - ⚠ **回滚顺序**（ADR D4/D10 / V12）：先停止新提交并**排空/确认无活跃写入者** → 再按清单回退 → 恢复旧 front 协议呈现。
+
+---
+
+## 8. D12 收口：AC 逐条证据与未达标清单（2026-12-27；architect 补；**oracle 审 REJECT ⇒ 按诚实的三种判定改写**）
+
+> **判据来源**：`openspec/changes/build-side-orchestration-adr/proposal.md` 的 `## Acceptance`（AC-1..AC-10）；权威契约 = `docs/front-user-interface-contract.md`（`schema_version=3`）；ADR 判据 = `docs/adr/ADR-build-side-orchestration.md` 的 D12 / D13 / V02–V27。
+> ⚠ **AC 勾选归 builder/planner**（architect 写集不含 `openspec/**`）⇒ 本节只给**判定建议**，不动 checkbox。
+> ⚠ **本轮不请求「D12 readiness 达标签批」**：按下面未达标 / 证据不足项，现行状态**不满足 D12 切换门槛**。提请用户裁决的是「确认未达标台账 + 对口径/顺序的裁定」（§8.4）。三种判定：**有证据** / **证据不足（暂不勾）** / **未达标（需实现、修订或改口径）**。
+
+### 8.1 取证命令（2026-12-27 实跑；基线 = HEAD `5f04c6b` + 另有**未提交的已跟踪改动** `model-fallback.json`、`.rddf/reviews/task-4-idempotency-persistence-decision.md`）
+
+| 代号 | 命令 | 结果 |
+|---|---|---|
+| A | `bun test tests/build-side-orchestration-contract.test.ts tests/build-adapter.test.ts tests/build-adapter-admission.test.ts tests/build-orchestration-adapter-api.test.ts tests/build-orchestration-input-compile.test.ts tests/build-orchestration-task-handle-persistence.test.ts tests/front-d3-tool-surface.test.ts tests/front-contract.test.ts tests/front-boundary-guard.test.ts` | **155 pass / 0 fail**（9 files，exit 0） |
+| B | `bun test tests/delegate-async.test.ts` | **164 pass / 0 fail**（exit 0） |
+| C | `bun test tests/rollback-registry.test.ts tests/rollback-manifests.test.ts` | **82 pass / 0 fail**（exit 0） |
+| D | `bun test tests/`（全量） | **2215 pass / 1 skip / 0 fail**（exit 0） |
+| E | `bash scripts/check-upstream-anchors.sh` | **OK（31/31 语义锚点）**（exit 0） |
+| F | `bun scripts/rollback-registry.ts` | **PASS**（census `active=15 / proving=7 / exempt=6 / unmanifested=1`，exit 0） |
+
+> 测试绿只证明**已写的用例**通过，不等于 AC 达标（下面多处列出「用例是代理 / 恒真 / 引用失准」）。
+
+### 8.2 AC 逐条判定建议
+
+| AC | 判定建议 | 证据 / 缺口 |
+|---|---|---|
+| AC-1（B1 功能对等） | **未达标（需口径裁定）** | **已证**：状态映射 / `interrupted` 分支 / 枚举映射 / `terminal latch` / D2 映射（`tests/build-adapter.test.ts`）；停机证据门 / 槽位 / 准入（`tests/build-adapter-admission.test.ts`）；`dispatch`/`sessions`/`suspend`/`cancel` D3 面（`tests/front-d3-tool-surface.test.ts`）；输入编译（`tests/build-orchestration-input-compile.test.ts`）；`provenance` 硬编码 `backend_self_report`（`lib/build-adapter.ts:618`、`lib/delegate-async.ts:4091`）。**缺口**：① `host_observed` 升级通道未落地（宿主证据提供方）⇒ `verified` 分支不可达；`validateProvenanceWrite` 在 `lib/` 零调用点（`lib/front-contract.ts:311`）；② `pipeline_check` 判定呈现 —— 机制未实施（`registry` `front-pipeline-orchestration` = `exempt`/`not-implemented`）⇒ 无既有 front 可见行为可覆盖；③ **同步 `delegate` 未接 D2 信封**（B2 保留 legacy `delegateToolDefinition`；`submitAndWaitBuildTask` 在 `lib/` 与 `plugins/` 零生产调用点，仅测试直接调；legacy 入参仍含 `scope`/`base`/`role_class`/`resume_session`，出参含 `session_id` 27 字段 — `lib/delegate-core.ts:2354-2408,747-778`）；④ **取消分支 D2 映射与 D6 冲突**：`terminalByState` ⇒ `outcome="unknown"`（`delegate-async.ts:4049-4051`）⇒ 缺省 `user_outcome=partial`（`build-adapter.ts:602`）得到 `partial/unknown`，而 D6 规定 cancel/tombstone ⇒ `failed/unknown`（`ADR:89`）；`stillRunning=false` 令取消得 `no_work_evidence=true`（`delegate-async.ts:4028,4180`）；`tests/front-d3-tool-surface.test.ts:432-451` 钉住了 `partial/unknown`；⑤ **`unverified` 措辞/询问义务未在信封闭环**：`open_questions`/`needs_user_decision` 恒 `[]`（`build-adapter.ts:613-616`），摘要无重试/换做法询问（`delegate-async.ts:4063-4066`）→ 只落在 front prompt 上 |
+| AC-2（B1 D5 八项最小安全不变量） | **核心覆盖较足、证据链待补正（暂不勾）** | **已证**：`tests/build-adapter-admission.test.ts`「D5 停机判据（waitStopped）」6 例 + 「D5 安全不变量（授权重验 / 证据门 / NotFound / force）」组 + `stop guard (invariant 8)`；`stop_raced` = `tests/delegate-async.test.ts:2560-2583`（用例 `D5⑥`）；同步 `delegate` 守卫 `tests/delegate-tool.test.ts:1015-1037`。**缺口**：所引「`delegate-async.test.ts` AC1–AC12」**指代失准**（该文件至少四套重号 AC1–AC12）；停机确认归档只落地 AC1/3/4/7/8/10/11/14/15/16/17/18，**无 AC5 三入口用例**；`"正在停机"` 断言只出现在 `dispatch(resume)`（`:2516-2522,2635-2642`）；fresh `dispatch`（非 resume）与 `dispatchD3ToolDefinition` 的入口级拒绝**无直接用例** |
+| AC-3（B1 唯一原子准入点） | **结构证据基本具备、暂不勾** | **已证**：`lib/delegate-async.ts::admitBuildTask`（`:793-805` 锁外 `planSlot` → 单次 `claimSlot`）+ `tests/build-adapter-admission.test.ts`「唯一原子准入点」组。**缺口**：所引「新 adapter × 旧 `dispatch`」用例实际直接调 `claimSlot` helper（`tests/build-side-orchestration-contract.test.ts:101-117,217-236`），**未调** `dispatchToolDefinition`/`dispatchD3ToolDefinition`；跨 adapter worktree 用 `${workRoot}-other` 非 git worktree 路径（`:249`）；补真实旧工具入口互斥证据后再勾（或如实降级用例名） |
+| AC-4（B2 contract test 基线） | **维持已勾（`[x]`）** | proposal 已回填（2026-12-26）：基线 = `docs/front-user-interface-contract.md`（v3）+ `tests/front-contract.test.ts` + `tests/front-boundary-guard.test.ts`（52 pass / 0 fail）；A 仍绿。**边界**：`front-boundary-guard.test.ts` 的 B 组是本地硬编码 `makeBackend("build")` 测试替身（`:104-156,191-196`），**不能外推**为「真实 build adapter × 非 build mock」（D9:114 的六类 V07 场景 —— 见 AC-9） |
+| AC-5（B2 build 特定 contract test） | **证据不足，暂不勾** | **已证**：`tests/build-side-orchestration-contract.test.ts`（task generation + terminal latch `:201-215`；两 adapter 同树 `:238`；陈旧回收 `:256`；AC-4 基线 `:123-178`）等。**缺口**：① 「新 adapter × 旧 `dispatch`」是 `claimSlot` 代理（同上）；② 「活跃写入者未排空回滚」**没执行任何 rollback**（`:266-287` 只验新准入被拒，随后直接 `releaseSlotAuthorized` 放行）；③ 「证据不足且 force 不可用」用例**没调用 cancel**（`:289-298` 只对 `mapStopControlResult` 传常量再断言已占槽仍拒新准入 —— 近乎恒真）→ 真实取消证据应引 `tests/front-d3-tool-surface.test.ts:325-335` / `tests/delegate-async.test.ts:1072-1091`；④ `interrupted` 三夹具直接传答案 `interruptedSource`（`:181-197`），未验来源推导 |
+| AC-6（C1 strangler 顺序） | **未达标（顺序偏离）+ 待用户裁定** | **事实**：切面 `f1efb58` 已把 4 个异步工具切 D3（`plugins/delegate.ts:4-20`），早于 AC-1 完整与 AC-9 未做；D9 明定切换前须 ADR Accepted + 功能对等 + contract test 通过（`ADR:110-116`），`proposal` AC-6 与 `tasks.md:11` 同。**纠正**：`5841496` 不是 2026-12-24 签批提交（其主题 = `docs(plan): improvement 头部同步 ADR 签批状态（Proposed → Accepted）`，在 D13 实现 `d620369`/`71bc615` 之后）。**范围**：`5f04c6b` 只修 4 篇 front ADR 的 D13.1/D13.2 取代面，**≠ D10 全矩阵**（D10 多行仍「后续具名 change（待立项）/另案未做」，`ADR:125-140`；`:121` 禁止在机制落点未落盘前宣称完整承接）。**定性边界**：用户 B2 裁定允许本切面批不含同步 `delegate`（`.rddf/reviews/front-switch-governance-review.md:22,30-35`）⇒ 不能定性为未经授权；但 B2 **未**扩大为对 AC-9 / D9 通过信号 / AC-6 顺序的豁免 ⇒ 交用户裁定追认/纠偏或改口径 |
+| AC-7（C1 回滚可演练） | **未证实达标，暂不勾** | **已证**：`.rddf/rollback/build-side-orchestration.json` 分块锚点 + `last_drill` 回填（`last_drill.sha = f1efb58…`，回填 commit `e17cb69`）；清单可执行（C/F 绿）。**缺口**：① 该清单回滚 `plugins/delegate.ts` 到 legacy（`:207-209`），但 `edits` 清单（`:20-240`）**无 `prompts/front.md` / `prompts/plan.md`** ⇒ 回滚后 prompt 仍写「异步面 D3 现行」而 runtime legacy（`prompts/front.md:254,259,263-266`）—— rollback README `:182` 明文「套件绿 ≠ 成功：看 prompt/文档/守卫是否仍宣称该能力」；② 清单还删/还原会发现该错位的守卫（`:227-234`），verify 只有 `bun test tests/`（`:242-249`）；③ 「活跃写入者未排空时不得回滚」无测试证明（仅新准入被拒）；`rollback-drill.ts` 无排空检查。⇒ 需补「单清单回滚后 prompt/runtime 一致」证据与联合回滚 runbook/drill |
+| AC-8（front 切换批治理面） | **有证据（按 B2 分面口径）** | `prompts/front.md` §八/§1–§7 分面现行态 + `prompts/plan.md` 分面读法 + `tests/config-guards.test.ts`「D12 front 分面现行态治理」（6 test）—— 切面批 `f1efb58`；`opencode.jsonc` 能力投影逐字不变；审稿 `.rddf/reviews/front-switch-governance-review.md`（oracle→critic；critic 第 3 轮 APPROVE_WITH_CONDITIONS，3 SHOULD_FIX + 3 NITS 已闭合 §3.3）。**边界**：这是「分面现行态」（同步面仍按 legacy 字段/outcome 分支），**不外推**「全 5 工具仅按 D2/D3 分支」 |
+| AC-9（同构：非 build mock） | **未做（未达标）** | 范围 = 非 build mock 与 build adapter 跑同一 front 同构 **+ `build↔build` 与角色 subagent 两形态同构**（`proposal:48`；V14）+ D9:114 真实 build adapter × 非 build mock 的六类 V07 场景（不支持 suspend / 部分 cancel / 状态陈旧 / unverified 完成 / 授权答复过期 / 恶意扩展字段）。**现状**：仅 `tests/build-side-orchestration-contract.test.ts:135` 的 V27 ⑤ 最小形状断言（v3 信封无 `delivery_evidence` / `null` 通过 `validateEnvelope`）—— **不构成** AC-9；`front-boundary-guard` B 组是 test double（见 AC-4）。⇒ 另立项（architect + builder） |
+| AC-10（registry 同批） | **部分有证据，暂不勾** | **已证**：`.rddf/rollback/registry.json`（29 entries）+ 15 份清单；F PASS（census 一致）；C 82 pass；4 篇 front ADR 修订 + 审稿（Task 7）。**缺口**：锚点重切也涉 G1（`delegate-slot-kernel`）与 G2（`delegate-knowledge-delivery`）⇒ 当前 7 条 `proving`（4×G1 + 3×G2）**均无新 `last_drill`**（§7 更新块：G1 缺、G2 drill FAIL）；G1 互锁①待裁（`.rddf/reviews/front-switch-governance-review.md:175,179`）；F PASS 只证明 registry 规则一致，≠ 7 条完成 drill 回填；D10 多数机制落点仍「待立项」⇒ 不算全矩阵完成 |
+
+### 8.3 ADR 判据（V02 / V04 / V20–V27）已证范围 / 未证或未满足子项
+
+| 判据 | 已证范围 | 未证 / 未满足子项 |
+|---|---|---|
+| V02 | 异步 D3 工具面 + 契约/测试无内部标识（`INTERNAL_LEAK` / `NOT_INTERNAL` 断言） | 全 front 字面：`prompts/front.md` 仍教同步面选 `role_class`（`:26,110`），含 `resume_session`/`scope`/`base`/`goal_key`（`:71,99-110`）；棘轮允许 `prompts/front.md` 保留 5 次 `role_class`（`tests/fixtures/front-boundary-allowlist.json:18-22`；`front-boundary-guard.test.ts:58-74`）；契约测试证明不了 prompt 面 ⇒ 待用户裁定是否收窄口径 |
+| V04 | `compileUserSubmit` 的 `role_class_invalid` 预检（`build-adapter.ts:498-500` → `delegate-async.ts:3131-3132`）；注入内部字段不采信（input-compile test） | 所引 `mapRoleClassFailure`（`build-adapter.ts:379`，`build-adapter.test.ts:207-210`）在 `lib/` **零调用点**（未接线纯函数，不能当运行时证据）；提交后失败（D2 failed/unknown）无 role_class 专项集成用例；现行 `delegate` schema 直接暴露 `role_class` 枚举（`delegate-core.ts:2396-2405`）且 prompt 让 front 选类（B2 保留）⇒ 字面冲突 |
+| V20 | 5 工具名不变（`front-d3-tool-surface.test.ts`「注册面 = 5 个工具」）；异步面入/出参无内部标识（`INTERNAL_LEAK`） | 不适用于仍注册的 `delegate`（入参 `resume_session`/`role_class`，出参 `session_id` — `delegate-core.ts:748,2381,2396`）；「注入泄漏判别力」未证（注入测试只断言 `pair.json` 未污染 `front-d3-tool-surface.test.ts:174-189`，`INTERNAL_LEAK` 只匹配字段名/固定码 ⇒ 回显 `injected`/`architect` 不会红）；`controlShapeOrUnknown` 原样返回 raw（`delegate-async.ts:3720-3723`）而 `validateControlResult` 只查 `action`/`result`（`front-contract.ts:426-433`）⇒ 控制分支键集封闭未钉住 |
+| V21 | `dispatch` = 用户级载荷 + `grants`/`remove`（`front-d3-tool-surface.test.ts:168`）；注入不采信；`goal_key` 派生 / `idempotency_key` 透传（input-compile test） | D12 前置 1 明写 submit 输入面是 **`dispatch`/`delegate`**（`ADR:152`）；现行 `delegate` 仍声明 `agent`/`scope`/`constraints`/`resume_session`/`base`/`plan_ref`/`role_class`（`additionalProperties:false`）且**无 `idempotency_key`**（`delegate-core.ts:2357-2408`）⇒ 全 submit 面未满足（B2 保留） |
+| V22 | `resume` 不进控制动作闭集；post-submit unknown 仍 accepted + handle（`front-d3-tool-surface.test.ts` / `build-orchestration-adapter-api.test.ts`） | 所引 D3 用例未覆盖 `dispatching` 暂停拒绝、`vanished`、停机守卫窗口分支的 D3 映射（覆盖多在 legacy 用例 / 纯函数） |
+| V23 | 11 例持久化测试（落盘 / 重启恢复 / 取消 latch / 基本 TTL·CAP / 版本·跨 front fail-closed，`tests/build-orchestration-task-handle-persistence.test.ts:123-346`）；评估 `.rddf/reviews/task-handle-persistence-evidence-isolation.md`（oracle 3 轮 APPROVE）+ ③类残余用户接受（`:89`）；实现 `26df158` | 评估自身 §10 最小判别集缺项（同文件 `:106`）：并发 terminal/non-terminal 单调合并 / 占槽前·投递前·返回前崩溃注入 / handle 首写失败 fail-closed（`delegate-async.ts:3200` 未测）/ CAP 并发同临界区 / TTL 不被 `updatedAt` 刷新；另 `openspec/changes/task-handle-mapping-persistence/proposal.md:41-46` 的 AC-1..6 仍全未勾（`tasks.md` 已全勾）→ builder/planner 待同步 |
+| V24 | 本节 §8 + 待 oracle 窄复审 → critic 第 4 轮（用户已批准）→ 用户签批 | 逐项「实现文件:函数 → commit → 命令+退出码 → 正/负向用例」链条不全（多数行只有测试文件 / describe 名 + 命令代号）；基线已如实写「HEAD `5f04c6b` + 未提交已跟踪文件」 |
+| V25 | `build-side-orchestration.json` 分块锚点（`≤ maxLen`、恰好命中 1 次）+ drill PASS 回填（`last_drill.sha = f1efb58…`）；C/F 绿 | G1/G2 7 条 `proving` 无新 `last_drill` 且 G1 互锁①待裁（`governance-review:175,179`）⇒ 具名例外待用户裁；回滚 prompt 一致性缺口见 AC-7 |
+| V26 | 单实例暂停真终止（`front-d3-tool-surface.test.ts:359-383`）+ legacy AC13b 隔离（`delegate-async.test.ts:1328-1345`）+ 墓碑无出边（`build-adapter-admission.test.ts:127-177`）+ 同树/force/证据不足（contract test） | 并发旧 `dispatch(resume)`/`delegate(resume_session)` 不得复活——用例均为串行（`delegate-async.test.ts:1876-1891`、`delegate-tool.test.ts:320-335`）；`force` 不跳授权门负向未在 force 前改 `claim_gen` 证伪（`delegate-async.test.ts:1347-1366`）；**⑤ 上游复活残留未关闭**（仅 `stop_raced` 缓解，`delegate-async.test.ts:2560-2583`）须登记 |
+| V27 | `front-d3-tool-surface.test.ts` V27 ③ 三条（含零交付 / 超时）；`front-contract.test.ts:122-186`（V27② 字段校验）；`build-side-orchestration-contract.test.ts` AC-4 组 | 除 AC-1 的 ①③④⑤（host 升级缺失 / delegate 未接 / 取消映射偏差 / 询问义务）外：V27③ 含「resume 后本轮零工作」，现有零交付用例是新 submit 后零交付（`:533-557`）——无 resume 切片；「超时耗时 ≈ W」测试只断言 `elapsed >= W`（`:572`）无上界；V27④ `delegate` 信封载体未在工具面落地 |
+
+### 8.4 未达标 / 证据不足 / 待用户裁决清单
+
+**A. 确认未满足原判据文本（需实现 / 修订 / 用户正式改口径）**
+1. **AC-6 顺序偏离**：`f1efb58` 切面早于完整 AC-1 与 AC-9 未做（D9 三项门槛未同时满足）；B2 是否构成对 AC-1/V02/V04/V20/V21 全 front 字面的正式收窄 — **待用户裁定**（B2 只裁定本切面批不含同步 `delegate`，未改 AC/V 判据）。
+2. **AC-7**：单清单回滚不恢复 `prompts/front.md`/`prompts/plan.md`，回滚后 prompt/runtime 错位，且会还原发现该错位的守卫；「活跃写入者未排空不得回滚」无实现/测试证明。
+3. **AC-1**：除 `host_observed` 升级通道未落地、`pipeline_check` 未实施外，还包括同步 `delegate` 未接 D2 信封（B2 保留）、取消分支 D2 映射与 D6 冲突（`partial/unknown` vs `failed/unknown`）、`unverified` 询问义务未闭环。
+4. **V02 / V04 / V20 / V21**：在 B2 保留同步 legacy `delegate` 的现状下与全 front 字面不一致；须用户明确是否收窄口径（不得默认豁免）。
+5. **V25 / AC-10**：G1（`delegate-slot-kernel`）与 G2（`delegate-knowledge-delivery`）的 7 条 `proving` 无新 `last_drill` + G1 互锁①待裁 — 具名例外待用户裁；D10 多数机制落点仍「待立项」。
+
+**B. 证据不足、不可建议勾选（不等于已证明 runtime 坏）**
+- AC-2（三入口引用失准/工具层缺项）、AC-3（旧工具入口被 `claimSlot` 代理）、AC-5（代理/恒真断言多处）、V04（未接线纯函数）、V20（注入标记判别力不足）、V22、V23（评估 §10 最小判别集缺项）、V26（并发/授权负向/上游残留登记缺项）、V27（resume 零工作 / 超时上界 / 字段校验引用缺项）、V24（逐项追溯字段）。
+
+**C. AC-9 未做（确认未达标，需另立项）**
+- AC-9（范围见 §8.2）：非 build mock 同构 + build 两形态同构 + D9:114 真实 adapter 六类 V07 场景。
+
+**待用户裁决（不要在证据稿里默认选择）**
+1. **B2 是否构成对 AC-1 / V02 / V04 / V20 / V21 全 front 字面的正式收窄？** 若是 ⇒ 授权 planner/architect 先改 ADR/proposal 口径，还是仅作带期限的 D12 例外？
+2. **`f1efb58` 在完整 AC-1/AC-9 之前落地的顺序偏离**：事后追认部分切面，还是要求纠偏？AC-6 是否按 B2 分面口径重述？
+3. **D12 本轮「收口」的定义**：是「完成 AC-1..AC-10 后签 readiness」，还是「确认未达标台账、D12 继续保持未收口」？AC-9 是否正式移出本 change 切换门槛（须改真源，非仅签批附注）？
+4. **`pipeline_check`** 因底层机制 not-implemented 而无旧行为可对等 ⇒ 裁定 N/A/另案承接，还是 AC-1 继续阻塞？
+5. **V25/AC-10** 是否接受 G1（互锁①仍待裁）与 G2 的 7 条 `proving` 无新 `last_drill` 作为具名例外？
+
+### 8.5 移交（非 architect 写权，另批 / 他角色）
+
+- **builder**：补真实入口 contract test（真实旧工具入口互斥 / 停机窗口 fresh·D3 `dispatch` 三入口守卫 / resume 零工作切片与有上下界超时 / 并发墓碑 vs resume / force 遇 `claim_gen` 变化仍拒）；修 `submitAndWaitBuildTask` 取消分支 D6 映射与 `no_work_evidence`，落实 `unverified` 询问义务（或经 ADR 明确专属 prompt）；持久化评估 §10 最小判别集（并发合并 / 三处崩溃注入 / 首写失败 fail-closed / 并发 CAP / TTL 抗刷新）；`delegate` 工具面 D2 接线（阻塞于宿主证据提供方）；接线或删除未接线纯函数（`mapRoleClassFailure` / `mapStopControlResult`）；回滚 prompt 一致性 + 排空门；G1 互锁①裁定 / G2 联合退役路径。
+- **builder / planner**：proposal AC checkbox、`tasks.md`（本 change Task 5 与 v2 残留字样）、`openspec/changes/task-handle-mapping-persistence` 的 AC 勾选与 tasks、`design.md:14` 滞后状态。
+- **D12 收口**：本轮**不请求「D12 readiness 达标签批」** —— 请用户先对 §8.4 裁决；裁决后按需由有写权角色改 ADR/proposal 真源 → oracle 窄复审 → critic 第 4 轮（已获用户批准）→ 用户签批。
