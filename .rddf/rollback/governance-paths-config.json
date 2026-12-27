@@ -2,7 +2,7 @@
   "version": 1,
   "mechanism": "governance-paths-config",
   "adr": "docs/adr/ADR-governance-paths-ownership.md",
-  "notes": "覆盖面 = **治理面路径清单配置化**（B1）的退役：机制文件 2 件（`lib/role-policy.ts` 的清单解析与消费 + `plugins/role-gate.ts` 的降级告警接线）+ 守卫族 2 份（`tests/config-guards.test.ts` 的 V1–V7 守卫族 + `tests/role-gate-plugin.test.ts` 的清单本体留痕用例）+ 散文 2 处（`prompts/build.md` 治理面作用域表新增一行 + 同表下方「审查口径 ≠ 门控清单」注记与 architect 行的门控口径；`docs/MULTI-AGENT-DESIGN.md` §2.7 的作用域投影同步）+ **删除**新配置 `.rddf/config/governance-paths.json`（清单真源）。⚠ **回滚 = 回到「清单写在机制代码里」的旧状态**：门控清单重新硬编码在 `lib/role-policy.ts::GOVERNANCE_PATHS` ⇒ 归属反转（architect 改不了自己的清单、builder 的 `**` 反而能改）随之回来 ⇒ 这是**已知代价**，ADR D4 的过渡期纪律（builder 代改 + architect 在场 + critic 复核）随之恢复。⚠ `docs/CHANGELOG.md` **不**在本清单内（历史不回改 —— 回滚后仍留有「机制曾落地」的记录，属刻意保留）。⚠ `drill_env.seed_files` **不属于回滚步骤**（是演练环境准备）：clone 缺 gitignored 运行态（`.rddf/state/role.json`）⇒ 验证会假红（`SUBAGENT-ORCHESTRATION.md` 路径存在性守卫）。⚠ `retire[]` 把 registry 条目按**身份**（机制名）转 `retired`（不依赖可变字段 ⇒ 无状态自指）；`delete[]` 同时删掉**本清单自身**（否则成孤儿清单 ⇒ M1 红）。 **2026-12-15（第二刀 handoff 落地）**：本清单 pin 的 `lib/role-policy.ts` / `plugins/role-gate.ts` 被 handoff 手术改动 ⇒ 5 条 find/replace 锚点刷新（保留 handoff 改动语义）⇒ 清单内容实质改动 ⇒ 按 V8 撤 `last_drill` 并退 `proving`（同批 drill 后回填并转回 `active`）。 **2026-12-27（切面批 · D12 注册面切 D3）**：治理面（`prompts/front.md` / `prompts/plan.md` / `tests/config-guards.test.ts`）+ 机制面（`plugins/delegate.ts` 注册面切 D3 工厂 + `lib/delegate-async.ts` 的 D3 description / 注释块同步）+ 消费面（`docs/front-delegate-*.md` / `openspec/changes/build-side-orchestration-adr/design.md` / `.rddf/plans/build-side-orchestration-task5-p1.md`）同批落 ⇒ 清单锚点**逐份重切**（find 锚到当前内容，replace 保持回退目标；分块 ≤ 基线 maxLen，基线未抬）⇒ **清单内容实质改动** ⇒ 按 ADR D5 **撤 `last_drill` 退 `proving`**；下一步：同批隔离副本 drill → 回填 `last_drill{sha,at,result,content_hash}` → 转回 `active`。",
+  "notes": "覆盖面 = **治理面路径清单配置化**（B1）的退役：机制文件 2 件（`lib/role-policy.ts` 的清单解析与消费 + `plugins/role-gate.ts` 的降级告警接线）+ 守卫族 2 份（`tests/config-guards.test.ts` 的 V1–V7 守卫族 + `tests/role-gate-plugin.test.ts` 的清单本体留痕用例）+ 散文 2 处（`prompts/build.md` 治理面作用域表新增一行 + 同表下方「审查口径 ≠ 门控清单」注记与 architect 行的门控口径；`docs/MULTI-AGENT-DESIGN.md` §2.7 的作用域投影同步）+ **删除**新配置 `.rddf/config/governance-paths.json`（清单真源）。⚠ **回滚 = 回到「清单写在机制代码里」的旧状态**：门控清单重新硬编码在 `lib/role-policy.ts::GOVERNANCE_PATHS` ⇒ 归属反转（architect 改不了自己的清单、builder 的 `**` 反而能改）随之回来 ⇒ 这是**已知代价**，ADR D4 的过渡期纪律（builder 代改 + architect 在场 + critic 复核）随之恢复。⚠ `docs/CHANGELOG.md` **不**在本清单内（历史不回改 —— 回滚后仍留有「机制曾落地」的记录，属刻意保留）。⚠ `drill_env.seed_files` **不属于回滚步骤**（是演练环境准备）：clone 缺 gitignored 运行态（`.rddf/state/role.json`）⇒ 验证会假红（`SUBAGENT-ORCHESTRATION.md` 路径存在性守卫）。⚠ `retire[]` 把 registry 条目按**身份**（机制名）转 `retired`（不依赖可变字段 ⇒ 无状态自指）；`delete[]` 同时删掉**本清单自身**（否则成孤儿清单 ⇒ M1 红）。 **2026-12-15（第二刀 handoff 落地）**：本清单 pin 的 `lib/role-policy.ts` / `plugins/role-gate.ts` 被 handoff 手术改动 ⇒ 5 条 find/replace 锚点刷新（保留 handoff 改动语义）⇒ 清单内容实质改动 ⇒ 按 V8 撤 `last_drill` 并退 `proving`（同批 drill 后回填并转回 `active`）。 **2026-12-27（切面批 · D12 注册面切 D3）**：治理面（`prompts/front.md` / `prompts/plan.md` / `tests/config-guards.test.ts`）+ 机制面（`plugins/delegate.ts` 注册面切 D3 工厂 + `lib/delegate-async.ts` 的 D3 description / 注释块同步）+ 消费面（`docs/front-delegate-*.md` / `openspec/changes/build-side-orchestration-adr/design.md` / `.rddf/plans/build-side-orchestration-task5-p1.md`）同批落 ⇒ 清单锚点**逐份重切**（find 锚到当前内容，replace 保持回退目标；分块 ≤ 基线 maxLen，基线未抬）⇒ **清单内容实质改动** ⇒ 按 ADR D5 **撤 `last_drill` 退 `proving`**；下一步：同批隔离副本 drill → 回填 `last_drill{sha,at,result,content_hash}` → 转回 `active`。 **2026-12-27 回填**：隔离副本演练（基线 `f1efb58a`）**PASS**（回滚后 `bun test tests/` exit 0）⇒ 已回填 `last_drill` 并转回 `active`。⚠ 切面批重切缺陷已修：`edits[10]` 原把 `tests/config-guards.test.ts` 的 `find/replace` 截断在 `lastCommitSha,`、且 `find` 未覆盖 `role-policy` 导入块 ⇒ 回滚后该文件语法错（整文件加载失败）；改为**只剥 `role-policy.ts` 导入块**（D3 导入保留不动）后复跑 PASS。",
   "delete": [
     ".rddf/config/governance-paths.json",
     ".rddf/rollback/governance-paths-config.json"
@@ -71,8 +71,8 @@
     },
     {
       "path": "tests/config-guards.test.ts",
-      "find": "  type GuardedAgent,\n} from \"../scripts/agent-guard-rules.ts\"\nimport { applyRules } from \"../scripts/agent-guard-gen.ts\"\nimport { CONTRACTS } from \"../lib/subagent-contract-core.ts\"\nimport {\n  cancelD3ToolDefinition,\n  dispatchD3ToolDefinition,\n  dispatchToolDefinition,\n  suspendD3ToolDefinition,\n} from \"../lib/delegate-async.ts\"\n",
-      "replace": "  type GuardedAgent,\n} from \"../scripts/agent-guard-rules.ts\"\nimport { applyRules } from \"../scripts/agent-guard-gen.ts\"\nimport { CONTRACTS } from \"../lib/subagent-contract-core.ts\"\nimport { dispatchToolDefinition } from \"../lib/delegate-async.ts\"\nimport {\n  REAL_REPO_GIT_TEST_TIMEOUT_MS,\n  isAncestor,\n  isAncestorInRepo,\n  lastCommitSha,"
+      "find": "import {\n  DEFAULT_GOVERNANCE_PATHS,\n  GOVERNANCE_CORE_PATHS,\n  coversMechanismRoot,\n  decideWrite,\n  resolveGovernancePaths,\n  writeGovernancePathsConfig,\n} from \"../lib/role-policy.ts\"\n",
+      "replace": ""
     },
     {
       "path": "tests/config-guards.test.ts",
@@ -173,5 +173,11 @@
         "tests/"
       ]
     ]
+  },
+  "last_drill": {
+    "sha": "f1efb58ad67f0bcb9fbf9425bff0ef0ad5a53ebe",
+    "at": "2026-12-27",
+    "result": "pass",
+    "content_hash": "d141c1b6b22da8e063363f508bc809e8e9da5051a2d218e843b03633a854cb7b"
   }
 }
