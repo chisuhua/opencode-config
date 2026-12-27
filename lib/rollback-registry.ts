@@ -26,7 +26,7 @@ import { createHash } from "node:crypto"
 import { existsSync, readFileSync, readdirSync } from "node:fs"
 import path from "node:path"
 
-import { parseManifest, type Manifest } from "./rollback-drill.ts"
+import { DEFAULT_VERIFY, parseManifest, type Manifest } from "./rollback-drill.ts"
 
 /**
  * registry 里的状态（ADR D1）。
@@ -96,6 +96,8 @@ export interface RegistryEntry {
 export interface RegistryFile {
   version: 1
   entries: RegistryEntry[]
+  /** V12：`verify.commands` 的**闭集**白名单（缺省空 ⇒ 只有 `DEFAULT_VERIFY` 合法）。 */
+  verify_allowlist?: string[][]
 }
 
 export class RegistryError extends Error {
@@ -134,6 +136,19 @@ export function parseRegistry(raw: string): RegistryFile {
   const r = parsed as Record<string, unknown>
   if (r.version !== 1) throw new RegistryError("schema_invalid", `registry.version 必须是 1（实际 ${JSON.stringify(r.version)}）`)
   if (!Array.isArray(r.entries)) throw new RegistryError("schema_invalid", "registry.entries 必须是数组")
+  // V12：verify_allowlist 形状（闭集白名单；可选）
+  let verifyAllowlist: string[][] | undefined
+  if (r.verify_allowlist !== undefined) {
+    if (!Array.isArray(r.verify_allowlist)) {
+      throw new RegistryError("schema_invalid", "registry.verify_allowlist 必须是数组")
+    }
+    for (const [i, c] of r.verify_allowlist.entries()) {
+      if (!Array.isArray(c) || c.length === 0 || c.some((x) => typeof x !== "string" || x.length === 0)) {
+        throw new RegistryError("schema_invalid", `registry.verify_allowlist[${i}] 必须是非空字符串数组`)
+      }
+    }
+    verifyAllowlist = r.verify_allowlist as string[][]
+  }
   const entries: RegistryEntry[] = []
   const seen = new Set<string>()
   for (const [i, raw2] of r.entries.entries()) {
@@ -160,7 +175,7 @@ export function parseRegistry(raw: string): RegistryFile {
     }
     entries.push(e as unknown as RegistryEntry)
   }
-  return { version: 1, entries }
+  return { version: 1, entries, ...(verifyAllowlist !== undefined ? { verify_allowlist: verifyAllowlist } : {}) }
 }
 
 const isSha = (s: unknown): boolean => typeof s === "string" && /^[0-9a-f]{40}$/.test(s)
@@ -581,6 +596,24 @@ export function checkRegistry(root: string, reg: RegistryFile, opts: CheckOption
     const meaningful = cmds.some((c) => ["bun", "bash", "node", "python3"].includes(c[0] ?? ""))
     if (!meaningful) {
       problems.push({ code: "M5", mechanism: name, detail: "verify.commands 里没有可判据的验证命令（如 bun/bash/node）" })
+    }
+  }
+
+  // ── V12（M5 的可执行形态 · 2026-12-27 补）：verify.commands 须至少一条 == DEFAULT_VERIFY
+  //    或 ∈ registry.verify_allowlist（闭集白名单，缺省空）。
+  //    ⚠ 口径与 M5 / rollback-manifests 的 V4 一致：**须显式声明**命令（缺省/空 ⇒ 不通过）。
+  //    执行层 `verifyCommands()` 的 `?? DEFAULT_VERIFY` 是另一层行为，不作登记口径。
+  const sameCmd = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i])
+  const allowCmd = reg.verify_allowlist ?? []
+  for (const [name, { m }] of manifests) {
+    const cmds = m.verify?.commands ?? []
+    const ok = cmds.some((c) => DEFAULT_VERIFY.some((d) => sameCmd(c, d)) || allowCmd.some((d) => sameCmd(c, d)))
+    if (!ok) {
+      problems.push({
+        code: "V12",
+        mechanism: name,
+        detail: "verify.commands 没有任何一条 == DEFAULT_VERIFY 或 ∈ registry.verify_allowlist（闭集白名单；不得收窄验证面）",
+      })
     }
   }
 

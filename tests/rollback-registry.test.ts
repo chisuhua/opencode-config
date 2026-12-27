@@ -296,3 +296,55 @@ describe("机制登记表：判别力（每条判据都有反例）", () => {
     expect(problems.some((p) => p.code === "M7" && p.detail.includes("只属 unmanifested"))).toBe(true)
   })
 })
+
+describe("V12（2026-12-27 补：verify.commands 闭集白名单）", () => {
+  /** 同 fixture，但允许给 registry 带可选顶层字段（verify_allowlist）。 */
+  function mk(regExtra: Record<string, unknown>, manifests: Record<string, unknown>) {
+    const dir = mkdtempSync(path.join(tmpdir(), "rb-registry-v12-"))
+    try {
+      mkdirSync(path.join(dir, "docs", "adr"), { recursive: true })
+      writeFileSync(path.join(dir, "docs", "adr", "ADR-x.md"), "# x\n")
+      mkdirSync(path.join(dir, ".rddf", "rollback"), { recursive: true })
+      for (const [name, m] of Object.entries(manifests)) {
+        writeFileSync(path.join(dir, ".rddf", "rollback", `${name}.json`), JSON.stringify(m, null, 2))
+      }
+      const reg = parseRegistry(
+        JSON.stringify({
+          version: 1,
+          ...regExtra,
+          entries: [{ mechanism: "x", adr_primary: "docs/adr/ADR-x.md", state: "active", manifest_ref: "x" }],
+        }),
+      )
+      return checkRegistry(dir, reg).problems
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+
+  const MAN = { version: 1, mechanism: "x", adr: "docs/adr/ADR-x.md", delete: ["a.txt"] }
+  const NARROW = { commands: [["bun", "test", "tests/rollback-registry.test.ts"]] }
+
+  test("verify.commands 收窄到非 DEFAULT_VERIFY 且不在白名单 ⇒ V12 红；入 verify_allowlist ⇒ V12 消", () => {
+    const red = mk({}, { x: { ...MAN, verify: NARROW } })
+    expect(red.some((p) => p.code === "V12" && p.detail.includes("DEFAULT_VERIFY"))).toBe(true)
+
+    const green = mk({ verify_allowlist: NARROW.commands }, { x: { ...MAN, verify: NARROW } })
+    expect(green.some((p) => p.code === "V12")).toBe(false)
+  })
+
+  test("verify.commands == DEFAULT_VERIFY ⇒ 无 V12", () => {
+    const probs = mk({}, { x: { ...MAN, verify: { commands: [["bun", "test", "tests/"]] } } })
+    expect(probs.some((p) => p.code === "V12")).toBe(false)
+  })
+
+  test("verify 缺失 / 空 ⇒ V12 红（与 M5 / V4「须显式声明非空 verify.commands」同口径）", () => {
+    const missing = mk({}, { x: MAN })
+    expect(missing.some((p) => p.code === "V12")).toBe(true)
+    expect(missing.some((p) => p.code === "M5")).toBe(true) // M5 亦红（既有判据，口径一致）
+  })
+
+  test("verify_allowlist 形状非法 ⇒ parseRegistry 抛 schema_invalid（fail-closed）", () => {
+    expect(() => parseRegistry(JSON.stringify({ version: 1, entries: [], verify_allowlist: "nope" }))).toThrow()
+    expect(() => parseRegistry(JSON.stringify({ version: 1, entries: [], verify_allowlist: [[""]] }))).toThrow()
+  })
+})
