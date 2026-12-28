@@ -56,40 +56,82 @@ describe("机制登记表：真源在位", () => {
 /**
  * **判别力（负向）**：在**临时 fixture 仓**上构造反例 ⇒ 每条判据都必须被抓到。
  *
- * ⚠ fixture 只放**判据用到的文件**（ADR 集合 / 清单 / 债指针）⇒ 不触真实仓历史、不 spawn。
+ * ⚠ fixture 只放**判据用到的文件**（ADR 集合 / 清单 / 债指针 / 评审真源）⇒ 不触真实仓历史、不 spawn。
  */
-describe("机制登记表：判别力（每条判据都有反例）", () => {
-  function fixture(entries: Array<Record<string, unknown>>, opts?: { adrs?: string[]; manifests?: Record<string, unknown> }) {
-    const dir = mkdtempSync(path.join(tmpdir(), "rb-registry-"))
-    try {
-      mkdirSync(path.join(dir, "docs", "adr"), { recursive: true })
-      for (const a of opts?.adrs ?? ["docs/adr/ADR-x.md"]) {
-        writeFileSync(path.join(dir, a), "# x\n")
-      }
-      mkdirSync(path.join(dir, ".rddf", "rollback", "pending"), { recursive: true })
-      for (const [name, m] of Object.entries(opts?.manifests ?? {})) {
-        writeFileSync(path.join(dir, ".rddf", "rollback", `${name}.json`), JSON.stringify(m, null, 2))
-      }
-      const reg = parseRegistry(JSON.stringify({ version: 1, entries }))
-      return { dir, problems: checkRegistry(dir, reg).problems }
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
+function fixture(
+  entries: Array<Record<string, unknown>>,
+  opts?: {
+    adrs?: string[]
+    manifests?: Record<string, unknown>
+    /** registry 的**顶层**字段（如 `proving_review_epoch` / `verify_allowlist`）。 */
+    extra?: Record<string, unknown>
+    /** 评审真源（`.rddf/reviews/rollback-proving-review.md`）的内容。 */
+    review?: string
+    /** 额外文件（如 `evidence` 指向的文件）。 */
+    files?: Record<string, string>
+  },
+) {
+  const dir = mkdtempSync(path.join(tmpdir(), "rb-registry-"))
+  try {
+    mkdirSync(path.join(dir, "docs", "adr"), { recursive: true })
+    for (const a of opts?.adrs ?? ["docs/adr/ADR-x.md"]) {
+      writeFileSync(path.join(dir, a), "# x\n")
     }
+    mkdirSync(path.join(dir, ".rddf", "rollback", "pending"), { recursive: true })
+    for (const [name, m] of Object.entries(opts?.manifests ?? {})) {
+      writeFileSync(path.join(dir, ".rddf", "rollback", `${name}.json`), JSON.stringify(m, null, 2))
+    }
+    if (opts?.review !== undefined) {
+      mkdirSync(path.join(dir, ".rddf", "reviews"), { recursive: true })
+      writeFileSync(path.join(dir, ".rddf", "reviews", "rollback-proving-review.md"), opts.review)
+    }
+    for (const [rel, content] of Object.entries(opts?.files ?? {})) {
+      const abs = path.join(dir, rel)
+      mkdirSync(path.dirname(abs), { recursive: true })
+      writeFileSync(abs, content)
+    }
+    const reg = parseRegistry(JSON.stringify({ version: 1, ...(opts?.extra ?? {}), entries }))
+    return { dir, problems: checkRegistry(dir, reg).problems }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
   }
+}
 
-  const okEntry = {
-    mechanism: "x",
-    adr_primary: "docs/adr/ADR-x.md",
-    state: "active",
-    manifest_ref: "x", // active ⇒ manifest_ref 必填（组清单：多机制可指向同一份）
-  }
-  const okManifest = {
-    version: 1,
-    mechanism: "x",
-    adr: "docs/adr/ADR-x.md",
-    delete: ["a.txt"],
-  }
+const okEntry = {
+  mechanism: "x",
+  adr_primary: "docs/adr/ADR-x.md",
+  state: "active",
+  manifest_ref: "x", // active ⇒ manifest_ref 必填（组清单：多机制可指向同一份）
+}
+const okManifest = {
+  version: 1,
+  mechanism: "x",
+  adr: "docs/adr/ADR-x.md",
+  delete: ["a.txt"],
+}
 
+// ── M10 / V18 的夹具件 ──────────────────────────────────────────────────
+/** 最小合法 `bootstrap` 债（当期自举；**不入**评审名单）。 */
+const BOOTSTRAP_DEBT = {
+  kind: "bootstrap",
+  review_epoch: 1,
+  close_conditions: ["drill_pass"],
+  since: "2026-12-28",
+}
+/** 评审真源（epoch 1 / 2026-12-28；名单为空 ⇒ 无长期债）。 */
+const REVIEW_EP1 = "<!-- proving-review-epoch: 1 -->\n<!-- proving-review-date: 2026-12-28 -->\n"
+/** `proving` 条目的最小合法形状（M10：必挂债）。 */
+const provingEntry = (over: Record<string, unknown> = {}) => ({
+  ...okEntry,
+  state: "proving",
+  watch: ["docs/adr/ADR-x.md"],
+  proving_debt: BOOTSTRAP_DEBT,
+  ...over,
+})
+/** 挂 `bootstrap` 债所需的评审期面（顶层投影 + 评审真源）。 */
+const bootstrapScope = { extra: { proving_review_epoch: 1 }, review: REVIEW_EP1 }
+
+describe("机制登记表：判别力（每条判据都有反例）", () => {
   test("基线：合规的 registry ⇒ 零问题（证明反例不是「本来就红」）", () => {
     const { problems } = fixture([okEntry], { manifests: { x: okManifest } })
     // 该 fixture 缺 last_drill / 债指针等 ⇒ 只断言「M1/M2/M3 类问题不出现」
@@ -187,22 +229,25 @@ describe("机制登记表：判别力（每条判据都有反例）", () => {
   })
 
   test("proving（过渡态）：缺清单 / 指针不一致 / watch 不存在 ⇒ 红；证据可缺失但存在即须新鲜", () => {
-    const noManifest = fixture([{ ...okEntry, state: "proving", watch: ["docs/adr/ADR-x.md"] }])
+    const noManifest = fixture([provingEntry()], bootstrapScope)
     expect(noManifest.problems.some((p) => p.code === "M2")).toBe(true)
 
-    const badWatch = fixture([{ ...okEntry, state: "proving", watch: ["docs/adr/ADR-none.md"] }], {
+    const badWatch = fixture([provingEntry({ watch: ["docs/adr/ADR-none.md"] })], {
+      ...bootstrapScope,
       manifests: { x: okManifest },
     })
     expect(badWatch.problems.some((p) => p.code === "M7" && p.detail.includes("watch 路径不存在"))).toBe(true)
 
     // 证据**可缺失**（过渡态的定义）⇒ 不得因此判红
-    const noEvidence = fixture([{ ...okEntry, state: "proving", watch: ["docs/adr/ADR-x.md"] }], {
+    const noEvidence = fixture([provingEntry()], {
+      ...bootstrapScope,
       manifests: { x: okManifest },
     })
     expect(noEvidence.problems.some((p) => p.code === "V8")).toBe(false)
 
     // 但**一旦存在就必须新鲜**（陈旧证据 ⇒ 红）
-    const stale = fixture([{ ...okEntry, state: "proving", watch: ["docs/adr/ADR-x.md"] }], {
+    const stale = fixture([provingEntry()], {
+      ...bootstrapScope,
       manifests: {
         x: {
           ...okManifest,
@@ -297,9 +342,9 @@ describe("机制登记表：判别力（每条判据都有反例）", () => {
   })
 })
 
-describe("V12（2026-12-27 补：verify.commands 闭集白名单）", () => {
+describe("V12（2026-12-27 第 9 轮收窄：verify.commands 闭集白名单）", () => {
   /** 同 fixture，但允许给 registry 带可选顶层字段（verify_allowlist）。 */
-  function mk(regExtra: Record<string, unknown>, manifests: Record<string, unknown>) {
+  function mk(regExtra: Record<string, unknown>, manifests: Record<string, unknown>, files?: Record<string, string>) {
     const dir = mkdtempSync(path.join(tmpdir(), "rb-registry-v12-"))
     try {
       mkdirSync(path.join(dir, "docs", "adr"), { recursive: true })
@@ -307,6 +352,11 @@ describe("V12（2026-12-27 补：verify.commands 闭集白名单）", () => {
       mkdirSync(path.join(dir, ".rddf", "rollback"), { recursive: true })
       for (const [name, m] of Object.entries(manifests)) {
         writeFileSync(path.join(dir, ".rddf", "rollback", `${name}.json`), JSON.stringify(m, null, 2))
+      }
+      for (const [rel, content] of Object.entries(files ?? {})) {
+        const abs = path.join(dir, rel)
+        mkdirSync(path.dirname(abs), { recursive: true })
+        writeFileSync(abs, content)
       }
       const reg = parseRegistry(
         JSON.stringify({
@@ -323,12 +373,23 @@ describe("V12（2026-12-27 补：verify.commands 闭集白名单）", () => {
 
   const MAN = { version: 1, mechanism: "x", adr: "docs/adr/ADR-x.md", delete: ["a.txt"] }
   const NARROW = { commands: [["bun", "test", "tests/rollback-registry.test.ts"]] }
+  const DEFAULT = { commands: [["bun", "test", "tests/"]] }
 
-  test("verify.commands 收窄到非 DEFAULT_VERIFY 且不在白名单 ⇒ V12 红；入 verify_allowlist ⇒ V12 消", () => {
+  test("verify.commands 收窄到非 DEFAULT_VERIFY 且不在白名单 ⇒ V12 红", () => {
     const red = mk({}, { x: { ...MAN, verify: NARROW } })
     expect(red.some((p) => p.code === "V12" && p.detail.includes("DEFAULT_VERIFY"))).toBe(true)
+  })
 
-    const green = mk({ verify_allowlist: NARROW.commands }, { x: { ...MAN, verify: NARROW } })
+  test("入 verify_allowlist 但**缺 DEFAULT_VERIFY** ⇒ 仍 V12 红（收窄后 `DEFAULT_VERIFY` 必含）", () => {
+    const red = mk({ verify_allowlist: NARROW.commands }, { x: { ...MAN, verify: NARROW } })
+    expect(red.some((p) => p.code === "V12" && p.detail.includes("DEFAULT_VERIFY"))).toBe(true)
+  })
+
+  test("DEFAULT_VERIFY + 白名单命令**并存** ⇒ V12 消（allowlist 是补充闭集，不替代）", () => {
+    const green = mk(
+      { verify_allowlist: NARROW.commands },
+      { x: { ...MAN, verify: { commands: [...DEFAULT.commands, ...NARROW.commands] } } },
+    )
     expect(green.some((p) => p.code === "V12")).toBe(false)
   })
 
@@ -346,5 +407,405 @@ describe("V12（2026-12-27 补：verify.commands 闭集白名单）", () => {
   test("verify_allowlist 形状非法 ⇒ parseRegistry 抛 schema_invalid（fail-closed）", () => {
     expect(() => parseRegistry(JSON.stringify({ version: 1, entries: [], verify_allowlist: "nope" }))).toThrow()
     expect(() => parseRegistry(JSON.stringify({ version: 1, entries: [], verify_allowlist: [[""]] }))).toThrow()
+    expect(() => parseRegistry(JSON.stringify({ version: 1, entries: [], verify_allowlist: [[]] }))).toThrow()
+  })
+
+  test("allowlist 的 argv 形态非法（内联执行 / 目录当脚本 / argv[0] 越界）⇒ V12 红", () => {
+    const badArgvs: string[][][] = [
+      [["bash", "-c", "true", "tests/"]],
+      [["bun", "-e", "x"]],
+      [["sh", "-c", "true"]],
+      [["bash", "tests/"]], // 目录不算普通文件
+      [["python3", "-c", "true"]],
+      [["curl", "https://example.com"]],
+      // 粘连 / 带值 / stdin 形态（与「独立 token」同义 ⇒ 同样禁）
+      [["bash", "-ctrue", "scripts/ok.sh"]],
+      [["node", "--eval=process.exit(0)", "scripts/ok.mjs"]],
+      [["python3", "-", "scripts/ok.py"]],
+    ]
+    for (const argv of badArgvs) {
+      const probs = mk({ verify_allowlist: argv }, { x: { ...MAN, verify: DEFAULT } })
+      expect(
+        probs.some((p) => p.code === "V12" && p.mechanism.startsWith("registry.verify_allowlist")),
+        `allowlist ${JSON.stringify(argv)} 应当判红`,
+      ).toBe(true)
+    }
+  })
+
+  test("allowlist 的 argv 形态合法（存在的脚本普通文件 / bun test）⇒ V12 消", () => {
+    const probs = mk(
+      { verify_allowlist: [["bun", "test", "tests/"], ["bash", "scripts/check-upstream-anchors.sh"]] },
+      { x: { ...MAN, verify: DEFAULT } },
+      { "scripts/check-upstream-anchors.sh": "#!/bin/bash\n" },
+    )
+    expect(probs.some((p) => p.code === "V12")).toBe(false)
+  })
+})
+
+// ═══════════════════════════════════════════════════════════════════════════
+// M10 / V18（`proving` 债务结构化 + 评审周期）—— ADR D5b
+// ═══════════════════════════════════════════════════════════════════════════
+
+describe("顶层 proving_review_epoch（parseRegistry 保留 + 校验）", () => {
+  test("缺省 ⇒ 不出现在解析结果里（判据侧按 0 处理）", () => {
+    const reg = parseRegistry(JSON.stringify({ version: 1, entries: [] }))
+    expect(reg.proving_review_epoch).toBeUndefined()
+  })
+
+  test("合法整数 ≥1 ⇒ 保留", () => {
+    const reg = parseRegistry(JSON.stringify({ version: 1, entries: [], proving_review_epoch: 1 }))
+    expect(reg.proving_review_epoch).toBe(1)
+  })
+
+  test("非整数 / 0 / 负数 ⇒ schema_invalid（fail-closed）", () => {
+    for (const bad of [0, -1, 1.5, "1", null]) {
+      expect(() => parseRegistry(JSON.stringify({ version: 1, entries: [], proving_review_epoch: bad }))).toThrow(
+        /proving_review_epoch/,
+      )
+    }
+  })
+})
+
+describe("M10 / V18（proving 债务结构化）", () => {
+  const REVIEW = "<!-- proving-review-epoch: 1 -->\n<!-- proving-review-date: 2026-12-28 -->\n- x upstream_consumer\n"
+
+  /** 长期债（`upstream_consumer`）的最小合法形状。 */
+  const debt = (over: Record<string, unknown> = {}) => ({
+    kind: "upstream_consumer",
+    review_epoch: 1,
+    close_conditions: ["upstream_retired", "adr_decision"],
+    retirement_requires: ["up"],
+    evidence: ".rddf/reviews/ev.md",
+    ...over,
+  })
+  /** 长期债条目（机制 `x` 依赖上游 `up`）。 */
+  const debtEntry = (over: Record<string, unknown> = {}) => ({
+    mechanism: "x",
+    adr_primary: "docs/adr/ADR-x.md",
+    state: "proving",
+    watch: ["docs/adr/ADR-x.md"],
+    manifest_ref: "x",
+    proving_debt: debt(),
+    ...over,
+  })
+  /** 挂长期债所需的评审期面（顶层投影 + 评审真源 + 上游条目 + 证据文件）。 */
+  const debtScope = (review = REVIEW) => ({
+    extra: { proving_review_epoch: 1 },
+    review,
+    manifests: { x: okManifest },
+    files: { ".rddf/reviews/ev.md": "# ev\n", ".rddf/rollback/registry.json": "{}\n" },
+  })
+  /** 上游机制条目（`up`）。 */
+  const upEntry = { mechanism: "up", adr_primary: "docs/adr/ADR-up.md", state: "active", watch: ["docs/adr/ADR-up.md"] }
+
+  const m10 = (problems: Array<{ code: string; detail: string }>) =>
+    problems.filter((p) => p.code === "M10").map((p) => p.detail)
+
+  test("正例：长期债（upstream_consumer）+ 合法上下游 + 合法 evidence ⇒ 无 M10", () => {
+    const { problems } = fixture([debtEntry(), upEntry], debtScope())
+    expect(m10(problems)).toEqual([])
+  })
+
+  test("proving 缺 proving_debt ⇒ 红", () => {
+    const { problems } = fixture(
+      [{ ...debtEntry(), proving_debt: undefined }],
+      debtScope(),
+    )
+    expect(m10(problems).some((d) => d.includes("缺 proving_debt"))).toBe(true)
+  })
+
+  test("非 proving 态残留 proving_debt ⇒ 红", () => {
+    const { problems } = fixture([{ ...debtEntry(), state: "active" }], debtScope())
+    expect(m10(problems).some((d) => d.includes("非 proving 态残留"))).toBe(true)
+  })
+
+  test("kind 非法 / review_epoch 非整数 ⇒ 红", () => {
+    const badKind = fixture([debtEntry({ proving_debt: debt({ kind: "nope" }) })], debtScope())
+    expect(m10(badKind.problems).some((d) => d.includes("kind 非法"))).toBe(true)
+    const badEpoch = fixture([debtEntry({ proving_debt: debt({ review_epoch: 0 }) })], debtScope())
+    expect(m10(badEpoch.problems).some((d) => d.includes("review_epoch"))).toBe(true)
+  })
+
+  test("proving_debt 含未知字段 ⇒ 红（键集闭集）", () => {
+    const { problems } = fixture([debtEntry({ proving_debt: debt({ extra: 1 }) })], debtScope())
+    expect(m10(problems).some((d) => d.includes("未知字段"))).toBe(true)
+  })
+
+  test("retirement_requires 缺失 / 空 / 重复 / 自指 / 指向不存在 ⇒ 红", () => {
+    const missing = fixture([debtEntry({ proving_debt: debt({ retirement_requires: undefined }) })], debtScope())
+    expect(m10(missing.problems).some((d) => d.includes("retirement_requires 必须非空"))).toBe(true)
+    const dup = fixture([debtEntry({ proving_debt: debt({ retirement_requires: ["up", "up"] }) })], debtScope())
+    expect(m10(dup.problems).some((d) => d.includes("重复"))).toBe(true)
+    const self = fixture([debtEntry({ proving_debt: debt({ retirement_requires: ["x"] }) })], debtScope())
+    expect(m10(self.problems).some((d) => d.includes("自指"))).toBe(true)
+    const ghost = fixture([debtEntry({ proving_debt: debt({ retirement_requires: ["nope"] }) })], debtScope())
+    expect(m10(ghost.problems).some((d) => d.includes("不存在的机制"))).toBe(true)
+  })
+
+  test("retirement_requires 三节点成环 ⇒ 红（必须是 DAG）", () => {
+    const cycle = ["a", "b", "c"]
+    const entries = cycle.map((m, i) => ({
+      mechanism: m,
+      adr_primary: `docs/adr/ADR-${m}.md`,
+      state: "proving",
+      watch: [`docs/adr/ADR-${m}.md`],
+      manifest_ref: m,
+      proving_debt: debt({ retirement_requires: [cycle[(i + 1) % cycle.length]!] }),
+    }))
+    const { problems } = fixture(entries, {
+      extra: { proving_review_epoch: 1 },
+      review: "<!-- proving-review-epoch: 1 -->\n<!-- proving-review-date: 2026-12-28 -->\n" +
+        cycle.map((m) => `- ${m} upstream_consumer`).join("\n") + "\n",
+      manifests: { a: okManifest, b: okManifest, c: okManifest },
+      files: { ".rddf/reviews/ev.md": "# ev\n" },
+    })
+    expect(m10(problems).some((d) => d.includes("成环"))).toBe(true)
+  })
+
+  test("close_conditions 越界 / 重复 / 缺 upstream_retired ⇒ 红", () => {
+    const bad = fixture([debtEntry({ proving_debt: debt({ close_conditions: ["nope"] }) })], debtScope())
+    expect(m10(bad.problems).some((d) => d.includes("越界"))).toBe(true)
+    const dup = fixture([debtEntry({ proving_debt: debt({ close_conditions: ["adr_decision", "adr_decision"] }) })], debtScope())
+    expect(m10(dup.problems).some((d) => d.includes("重复"))).toBe(true)
+    const miss = fixture([debtEntry({ proving_debt: debt({ close_conditions: ["adr_decision"] }) })], debtScope())
+    expect(m10(miss.problems).some((d) => d.includes("upstream_retired"))).toBe(true)
+  })
+
+  test("close_conditions **跨 kind 子集渗透**（upstream_consumer 带 drill_pass）⇒ 红", () => {
+    // ⚠ 越界判定必须**按 kind 取子集** —— 拿全集（{upstream_retired, adr_decision, drill_pass}）
+    //   判 ⇒ `["upstream_retired","drill_pass"]` 会零报错通过（假绿）。
+    const { problems } = fixture(
+      [debtEntry({ proving_debt: debt({ close_conditions: ["upstream_retired", "drill_pass"] }) })],
+      debtScope(),
+    )
+    expect(m10(problems).some((d) => d.includes("越界"))).toBe(true)
+    expect(m10(problems).some((d) => d.includes("kind=upstream_consumer"))).toBe(true)
+  })
+
+  test("interlocked：带 retirement_requires 或 close_conditions != [adr_decision] ⇒ 红", () => {
+    const withRR = fixture(
+      [debtEntry({ proving_debt: debt({ kind: "interlocked", retirement_requires: ["up"], close_conditions: ["adr_decision"] }) })],
+      { ...debtScope("<!-- proving-review-epoch: 1 -->\n<!-- proving-review-date: 2026-12-28 -->\n- x interlocked\n") },
+    )
+    expect(m10(withRR.problems).some((d) => d.includes("interlocked 不得带 retirement_requires"))).toBe(true)
+    const badCC = fixture(
+      [debtEntry({ proving_debt: debt({ kind: "interlocked", close_conditions: ["upstream_retired"] }) })],
+      { ...debtScope("<!-- proving-review-epoch: 1 -->\n<!-- proving-review-date: 2026-12-28 -->\n- x interlocked\n") },
+    )
+    expect(m10(badCC.problems).some((d) => d.includes('interlocked 的 close_conditions 必须恰为 ["adr_decision"]'))).toBe(true)
+  })
+
+  test("bootstrap：缺 since / 带 retirement_requires / close_conditions != [drill_pass] ⇒ 红", () => {
+    const bootScope = {
+      extra: { proving_review_epoch: 1 },
+      review: "<!-- proving-review-epoch: 1 -->\n<!-- proving-review-date: 2026-12-28 -->\n",
+      manifests: { x: okManifest },
+    }
+    const noSince = fixture(
+      [provingEntry({ proving_debt: { kind: "bootstrap", review_epoch: 1, close_conditions: ["drill_pass"] } })],
+      bootScope,
+    )
+    expect(m10(noSince.problems).some((d) => d.includes("bootstrap 缺 since"))).toBe(true)
+    const withRR = fixture(
+      [provingEntry({ proving_debt: { ...BOOTSTRAP_DEBT, retirement_requires: ["up"] } })],
+      bootScope,
+    )
+    expect(m10(withRR.problems).some((d) => d.includes("bootstrap 不得带 retirement_requires"))).toBe(true)
+    const badCC = fixture(
+      [provingEntry({ proving_debt: { ...BOOTSTRAP_DEBT, close_conditions: ["adr_decision"] } })],
+      bootScope,
+    )
+    expect(m10(badCC.problems).some((d) => d.includes('bootstrap 的 close_conditions 必须恰为 ["drill_pass"]'))).toBe(true)
+  })
+
+  test("非 bootstrap 带 since ⇒ 红", () => {
+    const { problems } = fixture([debtEntry({ proving_debt: debt({ since: "2026-12-28" }) })], debtScope())
+    expect(m10(problems).some((d) => d.includes("不得带 since"))).toBe(true)
+  })
+
+  test("evidence：./x / 绝对路径 / 目录 / adr_primary / registry.json / 不存在 ⇒ 红", () => {
+    const rel = fixture([debtEntry({ proving_debt: debt({ evidence: "./.rddf/reviews/ev.md" }) })], debtScope())
+    expect(m10(rel.problems).some((d) => d.includes("归一化相对路径"))).toBe(true)
+    const abs = fixture([debtEntry({ proving_debt: debt({ evidence: "/etc/hosts" }) })], debtScope())
+    expect(m10(abs.problems).some((d) => d.includes("绝对路径"))).toBe(true)
+    const dir = fixture([debtEntry({ proving_debt: debt({ evidence: ".rddf/reviews" }) })], debtScope())
+    expect(m10(dir.problems).some((d) => d.includes("普通文件"))).toBe(true)
+    const selfEv = fixture([debtEntry({ proving_debt: debt({ evidence: "docs/adr/ADR-x.md" }) })], debtScope())
+    expect(m10(selfEv.problems).some((d) => d.includes("自证"))).toBe(true)
+    const regEv = fixture([debtEntry({ proving_debt: debt({ evidence: ".rddf/rollback/registry.json" }) })], debtScope())
+    expect(m10(regEv.problems).some((d) => d.includes("自证"))).toBe(true)
+    const ghost = fixture([debtEntry({ proving_debt: debt({ evidence: ".rddf/reviews/none.md" }) })], debtScope())
+    expect(m10(ghost.problems).some((d) => d.includes("普通文件"))).toBe(true)
+  })
+})
+
+describe("M10 / V18（评审周期与名单）", () => {
+  const review = (epoch: string, date: string, lines: string[] = []) =>
+    `<!-- proving-review-epoch: ${epoch} -->\n<!-- proving-review-date: ${date} -->\n${lines.join("\n")}\n`
+
+  const longTerm = (mechanism: string, kind = "upstream_consumer") => ({
+    mechanism,
+    adr_primary: `docs/adr/ADR-${mechanism}.md`,
+    state: "proving",
+    watch: [`docs/adr/ADR-${mechanism}.md`],
+    manifest_ref: mechanism,
+    proving_debt: {
+      kind,
+      review_epoch: 1,
+      close_conditions: kind === "interlocked" ? ["adr_decision"] : ["upstream_retired", "adr_decision"],
+      retirement_requires: kind === "interlocked" ? undefined : ["up"],
+      evidence: ".rddf/reviews/ev.md",
+    },
+  })
+
+  /** 长期债条目 + 上游条目（`up`）—— `retirement_requires` 指向的机制必须在 registry 里存在。 */
+  const withUp = (es: Array<Record<string, unknown>>) => [
+    ...es,
+    { mechanism: "up", adr_primary: "docs/adr/ADR-up.md", state: "active", watch: ["docs/adr/ADR-up.md"] },
+  ]
+
+  const scope = (reviewText: string, extra: Record<string, unknown> = { proving_review_epoch: 1 }) => ({
+    extra,
+    review: reviewText,
+    manifests: { x: okManifest, up: okManifest },
+    files: { ".rddf/reviews/ev.md": "# ev\n" },
+  })
+
+  const m10 = (problems: Array<{ code: string; detail: string }>) =>
+    problems.filter((p) => p.code === "M10").map((p) => p.detail)
+
+  test("三方精确相等（债 / 顶层 / 评审文件）⇒ 绿", () => {
+    const { problems } = fixture(
+      withUp([longTerm("x")]),
+      scope(review("1", "2026-12-28", ["- x upstream_consumer"])),
+    )
+    expect(m10(problems)).toEqual([])
+  })
+
+  test("epoch 三方不等（评审文件 2 / 顶层与债 1）⇒ 红", () => {
+    const { problems } = fixture(
+      withUp([longTerm("x")]),
+      scope(review("2", "2026-12-28", ["- x upstream_consumer"])),
+    )
+    expect(m10(problems).some((d) => d.includes("≠ 当期评审 epoch") || d.includes("≠ 评审真源 epoch"))).toBe(true)
+  })
+
+  test("顶层 epoch 缺省但存在债 ⇒ 红（投影必填）", () => {
+    const { problems } = fixture(
+      withUp([longTerm("x")]),
+      scope(review("1", "2026-12-28", ["- x upstream_consumer"]), {}),
+    )
+    expect(m10(problems).some((d) => d.includes("顶层 proving_review_epoch"))).toBe(true)
+  })
+
+  test("评审真源缺失但存在债 ⇒ 红", () => {
+    const { problems } = fixture(withUp([longTerm("x")]), {
+      extra: { proving_review_epoch: 1 },
+      manifests: { x: okManifest, up: okManifest },
+      files: { ".rddf/reviews/ev.md": "# ev\n" },
+    })
+    expect(m10(problems).some((d) => d.includes("评审真源必须存在"))).toBe(true)
+  })
+
+  test("名单缺一条 / 多一条 / kind 不一致 ⇒ 红", () => {
+    const missing = fixture(withUp([longTerm("x"), longTerm("y")]), scope(review("1", "2026-12-28", ["- x upstream_consumer"])))
+    expect(m10(missing.problems).some((d) => d.includes("不在当期评审名单"))).toBe(true)
+    const extra = fixture(withUp([longTerm("x")]), scope(review("1", "2026-12-28", ["- x upstream_consumer", "- z upstream_consumer"])))
+    expect(m10(extra.problems).some((d) => d.includes("没有对应的长期债"))).toBe(true)
+    const kind = fixture(withUp([longTerm("x")]), scope(review("1", "2026-12-28", ["- x interlocked"])))
+    expect(m10(kind.problems).some((d) => d.includes("kind"))).toBe(true)
+  })
+
+  test("epoch 注释重复 / date 缺失 / 非法日历日期 / 非十进制 epoch ⇒ 红", () => {
+    const dup = fixture(
+      withUp([longTerm("x")]),
+      scope(
+        "<!-- proving-review-epoch: 1 -->\n<!-- proving-review-epoch: 1 -->\n<!-- proving-review-date: 2026-12-28 -->\n- x upstream_consumer\n",
+      ),
+    )
+    expect(m10(dup.problems).some((d) => d.includes("proving-review-epoch"))).toBe(true)
+    const noDate = fixture(
+      withUp([longTerm("x")]),
+      scope("<!-- proving-review-epoch: 1 -->\n- x upstream_consumer\n"),
+    )
+    expect(m10(noDate.problems).some((d) => d.includes("proving-review-date"))).toBe(true)
+    const badDate = fixture(
+      withUp([longTerm("x")]),
+      scope(review("1", "2026-13-01", ["- x upstream_consumer"])),
+    )
+    expect(m10(badDate.problems).some((d) => d.includes("proving-review-date"))).toBe(true)
+    // ⚠ 非十进制（`0x1` / `1e0` / `+1`）不是合法 epoch
+    //   （`Number()` 会把它们解析成 1 ⇒ 必须用**字面**校验，不能只靠 `Number.isInteger`）
+    for (const epoch of ["0x1", "1e0", "+1"]) {
+      const nonDec = fixture(
+        withUp([longTerm("x")]),
+        scope(review(epoch, "2026-12-28", ["- x upstream_consumer"])),
+      )
+      expect(m10(nonDec.problems).some((d) => d.includes("proving-review-epoch"))).toBe(true)
+    }
+  })
+
+  test("名单里出现 bootstrap / 机制重复 / 行格式非法 ⇒ 红", () => {
+    const boot = fixture(withUp([longTerm("x")]), scope(review("1", "2026-12-28", ["- x bootstrap"])))
+    expect(m10(boot.problems).some((d) => d.includes("kind 非法"))).toBe(true)
+    const dup = fixture(withUp([longTerm("x")]), scope(review("1", "2026-12-28", ["- x upstream_consumer", "- x upstream_consumer"])))
+    expect(m10(dup.problems).some((d) => d.includes("重复"))).toBe(true)
+    const badLine = fixture(withUp([longTerm("x")]), scope(review("1", "2026-12-28", ["x upstream_consumer extra"])))
+    expect(m10(badLine.problems).some((d) => d.includes("名单行格式非法"))).toBe(true)
+  })
+
+  test("空行 / 标题行 / HTML 注释行被容忍 ⇒ 绿", () => {
+    const { problems } = fixture(
+      withUp([longTerm("x")]),
+      scope(
+        "# 回滚评审记录\n\n<!-- proving-review-epoch: 1 -->\n<!-- proving-review-date: 2026-12-28 -->\n\n- x upstream_consumer\n\n",
+      ),
+    )
+    expect(m10(problems)).toEqual([])
+  })
+
+  test("bootstrap 的 since 早于评审日期 ⇒ 红；同日 ⇒ 绿", () => {
+    const boot = (since: string) => ({
+      mechanism: "x",
+      adr_primary: "docs/adr/ADR-x.md",
+      state: "proving",
+      watch: ["docs/adr/ADR-x.md"],
+      manifest_ref: "x",
+      proving_debt: { kind: "bootstrap", review_epoch: 1, close_conditions: ["drill_pass"], since },
+    })
+    const early = fixture([boot("2026-12-27")], {
+      extra: { proving_review_epoch: 1 },
+      review: review("1", "2026-12-28"),
+      manifests: { x: okManifest },
+    })
+    expect(m10(early.problems).some((d) => d.includes("早于当期评审日期"))).toBe(true)
+    const same = fixture([boot("2026-12-28")], {
+      extra: { proving_review_epoch: 1 },
+      review: review("1", "2026-12-28"),
+      manifests: { x: okManifest },
+    })
+    expect(m10(same.problems)).toEqual([])
+  })
+
+  test("bootstrap 出现在名单 ⇒ 红", () => {
+    const boot = {
+      mechanism: "x",
+      adr_primary: "docs/adr/ADR-x.md",
+      state: "proving",
+      watch: ["docs/adr/ADR-x.md"],
+      manifest_ref: "x",
+      proving_debt: { kind: "bootstrap", review_epoch: 1, close_conditions: ["drill_pass"], since: "2026-12-28" },
+    }
+    const { problems } = fixture([boot], {
+      extra: { proving_review_epoch: 1 },
+      review: review("1", "2026-12-28", ["- x upstream_consumer"]),
+      manifests: { x: okManifest },
+    })
+    expect(m10(problems).some((d) => d.includes("bootstrap 不得进当期评审名单"))).toBe(true)
+  })
+
+  test("零债 ⇒ 评审文件与顶层 epoch 均可缺省 ⇒ 绿", () => {
+    const { problems } = fixture([okEntry], { manifests: { x: okManifest } })
+    expect(m10(problems)).toEqual([])
   })
 })

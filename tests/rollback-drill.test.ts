@@ -401,6 +401,81 @@ describe("retire[]（结构化退役）", () => {
   })
 })
 
+// ── ⑥bis `retire[]` 退役**顺序**前置（V16⑦）──────────────────────────────
+//
+// ⚠ 与 V16①–⑥ 的**结构**约束分开：顺序未满足是独立 kind（`retire_order_blocked`），
+//   不与 `retire_invalid` 混 —— 混了 ⇒ 真树守卫无法只放行顺序类（碰撞 A）。
+
+/** 带「长期债 + 上游机制」的 fixture 仓（`m2` 挂 `retirement_requires: ["up"]`）。 */
+function debtRepo(upstreamState: string): string {
+  const d = registryRepo()
+  const reg = JSON.parse(readFileSync(path.join(d, ".rddf/rollback/registry.json"), "utf8"))
+  reg.entries.find((e: any) => e.mechanism === "m2").proving_debt = {
+    kind: "upstream_consumer",
+    review_epoch: 1,
+    close_conditions: ["upstream_retired", "adr_decision"],
+    retirement_requires: ["up"],
+    evidence: "docs/adr/ADR-m1.md",
+  }
+  reg.entries.push({
+    mechanism: "up",
+    adr_primary: "docs/adr/ADR-up.md",
+    state: upstreamState,
+    watch: ["lib/up.ts"],
+    manifest_ref: "grp",
+  })
+  write(d, ".rddf/rollback/registry.json", JSON.stringify(reg, null, 2) + "\n")
+  return d
+}
+
+describe("retire[] 退役顺序前置（V16⑦）", () => {
+  test("上游尚未 retired ⇒ retire_order_blocked（且**不**混入 retire_invalid）", () => {
+    const d = debtRepo("active")
+    const plan = planDrill(parseManifest(base({ mechanism: "grp", retire: ["m2"] })), d)
+    expect(plan.problems.map((p) => p.kind)).toEqual(["retire_order_blocked"])
+    expect(plan.problems[0]!.mechanism).toBe("m2")
+    expect(plan.problems[0]!.detail).toContain("up")
+  })
+
+  test("上游未 retired ⇒ applyDrill 抛，且 registry **字节未变**（校验在变异之前）", () => {
+    const d = debtRepo("active")
+    const before = readFileSync(path.join(d, ".rddf/rollback/registry.json"), "utf8")
+    const m = parseManifest(base({ mechanism: "grp", retire: ["m2"] }))
+    expect(() => applyDrill(m, d)).toThrow(/plan_failed/)
+    expect(readFileSync(path.join(d, ".rddf/rollback/registry.json"), "utf8")).toBe(before)
+  })
+
+  test("上游**已** retired ⇒ 放行（退役成立）", () => {
+    const d = debtRepo("retired")
+    const plan = planDrill(parseManifest(base({ mechanism: "grp", retire: ["m2"] })), d)
+    expect(plan.problems).toEqual([])
+  })
+
+  test("上游在**同一 retire[]** 内 ⇒ 放行（同批联合退役）", () => {
+    const d = debtRepo("active")
+    const plan = planDrill(parseManifest(base({ mechanism: "grp", retire: ["m2", "up"] })), d)
+    expect(plan.problems).toEqual([])
+  })
+
+  test("退役转态 ⇒ 清 proving_debt（非 proving 态不得残留）+ 撤 watch / manifest_ref", () => {
+    const d = debtRepo("retired")
+    const m = parseManifest(base({ mechanism: "grp", retire: ["m2"] }))
+    applyDrill(m, d)
+    const entries = regOf(d)
+    const m2 = entries.find((e) => e.mechanism === "m2")!
+    expect(m2.state).toBe("retired")
+    expect(m2.proving_debt).toBeUndefined()
+    expect(m2.watch).toBeUndefined()
+    expect(m2.manifest_ref).toBeUndefined()
+  })
+
+  test("不挂长期债的条目不受影响（V16⑦ 只看有 retirement_requires 的条目）", () => {
+    const d = debtRepo("active")
+    const plan = planDrill(parseManifest(base({ mechanism: "grp", retire: ["m1"] })), d)
+    expect(plan.problems).toEqual([])
+  })
+})
+
 // ── ④ 演练环境准备 ─────────────────────────────────────────────────────────
 
 describe("seedDrillEnv", () => {
