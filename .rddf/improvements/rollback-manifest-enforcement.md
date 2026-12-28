@@ -1,5 +1,5 @@
 ---
-状态: "已立项（openspec/changes/rollback-manifest-enforcement/）"
+状态: "✅ **已完成并归档**（2026-12-29 归档） · 原记录：已立项（openspec/changes/rollback-manifest-enforcement/）；归档路径 openspec/changes/archive/2026-12-29-rollback-manifest-enforcement/"
 优先级: P1
 revision_count: 0
 ---
@@ -9,7 +9,7 @@ revision_count: 0
 > 5 段草稿（Why / What Changes / Acceptance / Capabilities / Impact）。planner 产出（**内置流程**：`rdd-skills.sh --json` 显示增强层已装，但 rdd-planner skill canonical 前置 `.rddf/state/.arch-handoff.json` 缺失且不在 planner 写集；`add-improve` 的 brainstorm gate 要求 roadmap `主题:` 行，本仓无该 roadmap 结构 ⇒ 按 `.rddf/state/.planner-handoff.json` 既有先例走内置流程）。
 > 依据：`docs/adr/ADR-rollback-manifest-enforcement.md`（Accepted，第 9 轮 2026-12-27：**M10 / V18**、**V16⑦**、**U12 T3 / U14**、**M5 / V12 收窄**）；`.rddf/reviews/front-switch-readiness.md` §8.5 3b（2026-12-28 architect 回填）；`.rddf/reviews/rollback-g1-retirement-decision.md`（G1 裁定 `upstream_consumer`）；`.rddf/reviews/rollback-proving-review.md`（epoch 1 / 2026-12-28，7 行全 `upstream_consumer`）；oracle 2026-12-28 复核（碰撞 A/B/C、M5/V12 漏列、G2 evidence 路径）；metis 2026-12-28 审查（见文末）。
 > **性质**：ADR 决策已 Accepted；本项是**实现与数据迁移**（`lib/**` + `registry.json` + G2 清单/旧债清理 + 测试），**不改 ADR 决策语义**；当前仓是绿的（`bun scripts/rollback-registry.ts` PASS、`bun test tests/` 2241 pass / 1 skip / 0 fail）⇒ 目标是**保持绿**。
-> **关联 change**：`openspec/changes/rollback-manifest-enforcement/`（rdd-builder P0 生成 proposal / design / tasks，2026-12-28）；ADR 元数据第 11 行「关联 change」与 AC 映射由 architect 在立项后回填。
+> **关联 change**：`openspec/changes/rollback-manifest-enforcement/`（rdd-builder P0 生成 proposal / design / tasks，2026-12-28）；**已归档**：`openspec/changes/archive/2026-12-29-rollback-manifest-enforcement/`（2026-12-29）；ADR 元数据第 11 行「关联 change」与 AC 映射由 architect 在立项后回填。
 > **边界**：A0（BSO 回滚清单未回退 `plugins/delegate.ts` import 块 ⇒ 回滚后 `setup` 抛 `dispatchToolDefinition is not defined`）**不在本项范围**，属 `build-side-orchestration` 回滚线单独 builder 修复项（见 readiness §8.5 3a/3b 与 §8.2 AC-7）；不把 A0 混进 M10 批。
 > **隐藏约束（metis 核对）**：`tests/README.md:36` 的 `rollback-registry.test.ts` 覆盖行被 `.rddf/rollback/rollback-manifest-enforcement.json:21` 的 `find` 逐字 pin 住，且 L2 清单为 `active` + 带 `last_drill`。改该行会触发漂移红 + V8 哈希失效（须同批 rebase L2 清单 + 重跑隔离 drill + 回填 `last_drill`）。**本 change 明确不改 `tests/README.md`**（列入 Impact「不在本 change」），避免把 L2 清单重演练拖进 M10 批。
 > **metis 审查**：1 轮（2026-12-28）已处置 —— 见文末「metis 结论」。
