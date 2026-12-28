@@ -22,8 +22,8 @@
 | D3 task generation 绑定 + terminal latch 不可逆；A 终态后同 session 跑 B 查 A 仍 `terminal` | `TaskGenerationTracker` |
 | D6 `interrupted` 按控制意图分支：suspend⇒`suspended`/`terminal=false`；cancel/force/tombstone/vanished⇒终态 `failed`/`unknown`（force 风险文案）；来源不明⇒`unknown` 且不生成终态信封 | `mapInterrupted()` / `mapLegacyOutcome({outcome:"interrupted",...})` |
 | D6 交付证据→D2 最小映射（succeeded∧verified→completed/verified；unverified/no_work_evidence→partial/unverified；failed；unknown→verification=unknown；busy→submit rejected；有可验证证据的中断⇒partial/unverified） | `mapLegacyOutcome()` |
-| D5 控制结果映射：成功⇒`succeeded`；force 成功⇒`succeeded` + `envelopeVerification=unknown` + 风险文案；证据不足/授权拒绝⇒`rejected`（证据不足可带 `forcedAvailable`）；不可判/部分 cancel⇒`unknown`；不支持⇒`unsupported` | `mapStopControlResult()` |
-| D3 提交前 `role_class` 校验失败⇒submit `rejected`；提交后失败⇒D2 `failed`/`verification=unknown`（不追溯） | `mapRoleClassFailure()` |
+| D5 控制结果映射：成功⇒`succeeded`；force 成功⇒`succeeded` + `envelopeVerification=unknown` + 风险文案；证据不足/授权拒绝⇒`rejected`（证据不足可带 `forcedAvailable`）；不可判/部分 cancel⇒`unknown`；不支持⇒`unsupported` | 真实控制入口（`lib/delegate-async.ts`：`controlBuildTask` → `mapSuspendPayload()`/`mapCancelPayload()` + `controlShapeOrUnknown()` 键集闭集投影）；`tests/build-side-orchestration-contract.test.ts` / `tests/front-d3-tool-surface.test.ts`（真实入口用例） |
+| D3 提交前 `role_class` 校验失败⇒submit `rejected`；提交后失败⇒D2 `failed`/`verification=unknown`（不追溯） | `lib/build-adapter.ts::compileUserSubmit()` 预检（`role_class_invalid` ⇒ submit `rejected`，`tests/build-orchestration-input-compile.test.ts`）；提交后失败经 `lib/build-adapter.ts::mapLegacyOutcome({outcome:"failed"})` → D2 `failed`/`verification=unknown`（`tests/build-adapter.test.ts` / `tests/build-orchestration-input-compile.test.ts`） |
 | D5 八项最小安全不变量（停机判据 / 证据不足整单拒绝 / claim_gen 重验 / cancel_pending 钉住 / NotFound 特例 / per-call force / suspend 分支 / 进程内准入守卫） | 复用既有单写者 API：`claimSlot`（唯一准入 + 守卫 + reconcile 跳过 cancel_pending）、`releaseSlotAuthorized`、`markCancelPending`、`enterStopGuard`/`leaveStopGuard`/`stopGuardAt`、`waitStopped`/`snapshotStopBaseline`；`mapReleaseAuthToControl()`；`tests/build-adapter-admission.test.ts` |
 
 ## 不做 / 边界
@@ -31,4 +31,5 @@
 - 本模块**无 I/O、无锁、无持久状态**（测试 `tests/build-adapter.test.ts` 断言无 `node:fs`/锁/`pair.json`/`ledger` 导入）。
 - 不裁定 build 内部编排形态；不实现 front 切换；不改登记/审计面（`pair`/`ledger`/`.role.lock`）。
 - `lib/build-adapter.ts` 已登记进 `tests/config-guards.test.ts` 的新增文件闸门 `EXPECTED.lib`（治理面审稿：`.rddf/reviews/build-side-orchestration-adapter-governance-review.md`；oracle PASS-WITH-NOTES → critic APPROVE）。
+- ⚠ 2026-12-28（D9 场景验收层级规则）：未接线纯函数 `mapStopControlResult()` / `mapRoleClassFailure()` **已删除**（`lib`/`plugins` 零调用）；控制结果映射与 `role_class` 失败分流的证据改由**真实工具入口**给出（见上表落点）。
 - 回滚：Task 1–3 新增文件（`lib/build-adapter.ts` / `tests/build-adapter*.test.ts` / `tests/build-side-orchestration-contract.test.ts`）+ `tests/config-guards.test.ts` EXPECTED 条目 + `lib/delegate-async.ts::admitBuildTask` 块 由 `.rddf/rollback/build-side-orchestration.json` 覆盖（delete ×5 + edits ×2 + retire）；registry `build-side-orchestration` 已 `active`（隔离副本 drill PASS，基线 `81472ff`；证据 `.rddf/reviews/build-side-orchestration-rollback-drill.md`）。⚠ Task 5 落地后须追加其 edit 锚点并同批重跑 drill。

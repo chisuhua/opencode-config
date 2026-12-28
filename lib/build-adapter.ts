@@ -12,7 +12,6 @@
 import { createHash, randomBytes } from "node:crypto"
 
 import {
-  CONTROL_ACTIONS,
   SCHEMA_VERSION,
   isOpaqueTaskHandle,
   isValidScopeId,
@@ -305,57 +304,6 @@ export function mapLegacyOutcome(input: LegacyOutcomeInput): OutcomeMapping {
   }
 }
 
-export type StopControlOutcome =
-  | "success"
-  | "evidence_insufficient"
-  | "authorization_denied"
-  | "stale_or_unknown"
-  | "partial"
-  | "unsupported"
-
-export interface StopControlMappingInput {
-  action: string
-  outcome: StopControlOutcome
-  /** per-call cancel force 成功：只跳过证据门控 ⇒ `verification=unknown` + 风险文案（墓碑≠已停机）。 */
-  forced?: boolean
-  forcedAvailable?: boolean
-}
-
-export interface StopControlMapping {
-  result: ControlResult
-  envelopeVerification?: Verification
-  riskText?: string
-  forcedAvailable?: boolean
-}
-
-/** 停机/取消 → D3 控制结果枚举（ADR D5）。 */
-export function mapStopControlResult(input: StopControlMappingInput): StopControlMapping {
-  if (!(CONTROL_ACTIONS as readonly string[]).includes(input.action)) throw new Error("control_action_invalid")
-  switch (input.outcome) {
-    case "success":
-      if (input.forced) {
-        return {
-          result: "succeeded",
-          envelopeVerification: "unknown",
-          riskText: "槽位已释放但未确认停机（该后端可能仍在写这个工作树）",
-        }
-      }
-      return { result: "succeeded" }
-    case "evidence_insufficient":
-      return { result: "rejected", ...(input.forcedAvailable ? { forcedAvailable: true } : {}) }
-    case "authorization_denied":
-      return { result: "rejected" }
-    case "stale_or_unknown":
-      return { result: "unknown" }
-    case "partial":
-      return { result: "unknown" }
-    case "unsupported":
-      return { result: "unsupported" }
-    default:
-      return { result: "unknown" }
-  }
-}
-
 /** 释放授权结果 → D3 控制结果（ADR D5 映射）：成功 / 幂等 no-op ⇒ succeeded；授权类拒绝 ⇒ rejected。 */
 export function mapReleaseAuthToControl(outcome: { ok: boolean; reason?: string }): ControlResult {
   if (outcome.ok) return "succeeded"
@@ -367,23 +315,6 @@ export function mapReleaseAuthToControl(outcome: { ok: boolean; reason?: string 
   )
     return "rejected"
   return "unknown"
-}
-
-export type RoleClassFailurePhase = "pre_submit" | "post_submit"
-
-/**
- * `role_class` 校验失败分流（ADR D3）：
- * - 提交前校验失败 ⇒ submit `rejected`（无 handle、不排队）
- * - 提交后执行期失败 ⇒ D2 `failed`/`verification=unknown`（不得追溯改判为 submit rejected）
- */
-export function mapRoleClassFailure(phase: RoleClassFailurePhase): {
-  submit?: "rejected"
-  user_outcome?: UserOutcome
-  verification?: Verification
-} {
-  return phase === "pre_submit"
-    ? { submit: "rejected" }
-    : { user_outcome: "failed", verification: "unknown" }
 }
 
 // ───────────────────────────── D12 前置1：用户级输入编译 ─────────────────────────────

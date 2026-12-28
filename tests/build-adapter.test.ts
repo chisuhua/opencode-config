@@ -1,7 +1,9 @@
 /**
  * build-adapter 纯核单测（ADR-build-side-orchestration Task 1）。
  * 覆盖：token v1 签发 / 内部态→D3 状态映射 / task generation + terminal latch /
- *       interrupted 分支 / 交付证据→D2 信封映射 / 停机取消控制结果 / role_class 失败分流 / 纯核边界。
+ *       interrupted 分支 / 交付证据→D2 信封映射 / 纯核边界。
+ * ⚠ 停机/取消控制结果与 role_class 失败分流改由**真实工具入口**验证（见
+ *   `tests/build-side-orchestration-contract.test.ts`）：未接线纯函数已删除（D9 场景验收层级规则）。
  */
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
@@ -13,8 +15,6 @@ import {
   mapInternalStateToD3,
   mapInterrupted,
   mapLegacyOutcome,
-  mapRoleClassFailure,
-  mapStopControlResult,
 } from "../lib/build-adapter.ts"
 import { isOpaqueTaskHandle } from "../lib/front-contract.ts"
 
@@ -183,30 +183,6 @@ describe("build-adapter: legacy outcome -> D2 envelope mapping", () => {
     })
     expect(mapLegacyOutcome({ outcome: "interrupted", interruptedSource: "force" }).riskText).toContain("可能仍在写")
     expect(mapLegacyOutcome({ outcome: "interrupted" })).toEqual({ d3State: "unknown" })
-  })
-})
-
-describe("build-adapter: stop/cancel control result mapping (D5)", () => {
-  test("success / forced / evidence insufficient / authorization denied / stale / partial / unsupported", () => {
-    expect(mapStopControlResult({ action: "cancel", outcome: "success" })).toEqual({ result: "succeeded" })
-    expect(mapStopControlResult({ action: "suspend", outcome: "success" })).toEqual({ result: "succeeded" })
-    const forced = mapStopControlResult({ action: "cancel", outcome: "success", forced: true })
-    expect(forced.result).toBe("succeeded")
-    expect(forced.envelopeVerification).toBe("unknown")
-    expect(forced.riskText).toContain("可能仍在写")
-    expect(
-      mapStopControlResult({ action: "cancel", outcome: "evidence_insufficient", forcedAvailable: true }),
-    ).toEqual({ result: "rejected", forcedAvailable: true })
-    expect(mapStopControlResult({ action: "cancel", outcome: "authorization_denied" })).toEqual({ result: "rejected" })
-    expect(mapStopControlResult({ action: "cancel", outcome: "stale_or_unknown" })).toEqual({ result: "unknown" })
-    expect(mapStopControlResult({ action: "cancel", outcome: "partial" })).toEqual({ result: "unknown" })
-    expect(mapStopControlResult({ action: "suspend", outcome: "unsupported" })).toEqual({ result: "unsupported" })
-    expect(() => mapStopControlResult({ action: "restart", outcome: "success" })).toThrow()
-  })
-
-  test("role_class validation failure: pre_submit vs post_submit", () => {
-    expect(mapRoleClassFailure("pre_submit")).toEqual({ submit: "rejected" })
-    expect(mapRoleClassFailure("post_submit")).toEqual({ user_outcome: "failed", verification: "unknown" })
   })
 })
 

@@ -2,7 +2,12 @@
  * 双协议 contract test · 非 build mock 同构（AC-9 / ADR-build-side-orchestration D9 / V13）。
  *
  * 范围：真实 build adapter（公开入口）与**非 build mock** 跑同一 protocol-only front，
- * 断言同构；协议层可达场景（① ② ③ ⑤ ⑥）如实分层（见 design.md 的可达层登记）。
+ * 断言同构；协议层场景（① ② ③ ⑤ ⑥）按修订后的 D9「场景验收层级规则」**如实分层**：
+ * - ① 能力差异场景（build adapter 支持 suspend ⇒ 不产 `unsupported`）：只在协议消费口验
+ *   「front 不伪装成功」，**不冒充** build 公开入口也产出该结果；
+ * - ② 前端对协议刺激的无差别呈现：用同一协议刺激直接测 `present` / `isStaleObservation`；
+ * - ③ 部分 cancel 映射收敛 / 授权答复过期所需决策链 ⇒ 归 Phase B（未闭合），不凭纯核宣告闭环；
+ * 禁止未接线纯函数 / 手写 `adapterSide` / mock 自比充作两侧同构 `toEqual` 证据。
  * ⚠ V14（build↔build vs 角色 subagent 两形态同构）不在本 change（仓内无两形态入口）。
  */
 import { afterAll, describe, expect, test } from "bun:test"
@@ -22,13 +27,14 @@ import {
   USER_OUTCOMES,
   VERIFICATIONS,
   isOpaqueTaskHandle,
+  isStaleObservation,
   validateControlResult,
   validateDecisionReply,
   validateEnvelope,
   validateStatus,
   validateSubmitResult,
 } from "../lib/front-contract.ts"
-import { buildEnvelopeFromLegacyOutcome, mapStopControlResult } from "../lib/build-adapter.ts"
+import { buildEnvelopeFromLegacyOutcome } from "../lib/build-adapter.ts"
 import { createNonBuildMock } from "./helpers/non-build-backend-mock.ts"
 import { normalize, present } from "./helpers/dual-protocol-harness.ts"
 
@@ -61,46 +67,67 @@ describe("AC1 非 build mock 夹具", () => {
   })
 })
 
-describe("AC2b 协议层同构（① ② ③ ⑤ ⑥）", () => {
+describe("AC2b 协议层对照（按 D9 场景验收层级规则分层 · ① ② ③ ⑤ ⑥）", () => {
   const NOW = Date.parse("2026-12-27T12:00:00Z")
 
-  test("① 不支持 suspend ⇒ unsupported 同构", () => {
+  test("层级① 能力差异（协议消费口）：backend 返回 unsupported ⇒ front 呈现 unsupported（不伪装成功）", () => {
+    // 类型①：build adapter 支持 suspend（AC2a 默认路径已证 suspend⇒succeeded）⇒ `unsupported` 是
+    // **其它后端**的能力差异场景，只在协议消费口验「front 不伪装成功」；不冒充 build 公开入口。
     const mock = createNonBuildMock({ scenario: "unsupported-suspend", now: NOW })
-    const adapterSide = { action: "suspend", ...mapStopControlResult({ action: "suspend", outcome: "unsupported" }) }
-    expect(normalize(present({ control: adapterSide, nowMs: NOW }))).toEqual(
-      normalize(present({ control: mock.control("suspend"), nowMs: NOW })),
-    )
-    expect(present({ control: adapterSide, nowMs: NOW }).controlResult).toBe("unsupported")
+    const control = mock.control("suspend")
+    expect(validateControlResult(control).ok).toBe(true)
+    const v = present({ control, nowMs: NOW })
+    expect(v.controlResult).toBe("unsupported")
+    expect(v.controlResult).not.toBe("succeeded")
   })
 
-  test("② 部分 cancel ⇒ unknown（且 'partial' 不是合法 ControlResult）", () => {
-    const mock = createNonBuildMock({ scenario: "partial-cancel", now: NOW })
-    const adapterSide = { action: "cancel", ...mapStopControlResult({ action: "cancel", outcome: "partial" }) }
+  test("层级③（Phase B 未闭合）部分 cancel：'partial' 非法 ControlResult，front 呈现 unknown（不伪装成功）", () => {
+    // 类型③：部分 cancel 的映射口径收敛归 Phase B ⇒ 只钉协议消费口行为，**不**宣告 adapter 侧闭环。
     expect(validateControlResult({ action: "cancel", result: "partial" }).ok).toBe(false)
-    expect(present({ control: adapterSide, nowMs: NOW }).controlResult).toBe("unknown")
-    expect(normalize(present({ control: adapterSide, nowMs: NOW }))).toEqual(
-      normalize(present({ control: mock.control("cancel"), nowMs: NOW })),
-    )
+    const mock = createNonBuildMock({ scenario: "partial-cancel", now: NOW })
+    const control = mock.control("cancel")
+    expect(validateControlResult(control).ok).toBe(true)
+    const v = present({ control, nowMs: NOW })
+    expect(v.controlResult).toBe("unknown")
+    expect(v.controlResult).not.toBe("succeeded")
   })
 
-  test("③ 状态陈旧 ⇒ present 呈现 unknown（stale=true）", () => {
+  test("层级② 同一协议刺激：陈旧 status ⇒ stale=true / state=unknown；新鲜 status ⇒ running", () => {
+    // 类型②：直接测 present / isStaleObservation，不要求 adapter 伪造陈旧观测。
+    const staleStimulus = { state: "running", observed_at: "2020-01-01T00:00:00.000Z" }
+    expect(isStaleObservation(staleStimulus.observed_at, NOW, 3_600_000)).toBe(true)
+    const vStale = present({ status: staleStimulus, nowMs: NOW })
+    expect(vStale.stale).toBe(true)
+    expect(vStale.state).toBe("unknown")
+
+    const freshStimulus = { state: "running", observed_at: new Date(NOW).toISOString() }
+    expect(isStaleObservation(freshStimulus.observed_at, NOW, 3_600_000)).toBe(false)
+    const vFresh = present({ status: freshStimulus, nowMs: NOW })
+    expect(vFresh.stale).toBe(false)
+    expect(vFresh.state).toBe("running")
+
+    // 非 build mock 的 stale 场景取同一协议语义 ⇒ 与陈旧刺激呈现一致（非 mock 自比）
     const mock = createNonBuildMock({ scenario: "stale", now: NOW })
-    const adapterSide = { state: "running", observed_at: "2020-01-01T00:00:00.000Z" }
-    const vAdapter = present({ status: adapterSide, nowMs: NOW })
-    const vMock = present({ status: mock.status(), nowMs: NOW })
-    expect(vAdapter.stale).toBe(true)
-    expect(vAdapter.state).toBe("unknown")
-    expect(normalize(vAdapter)).toEqual(normalize(vMock))
+    expect(normalize(present({ status: mock.status(), nowMs: NOW }))).toEqual(normalize(vStale))
   })
 
-  test("⑤ 授权答复过期 ⇒ decision 不被采纳（reply_expired）", () => {
-    const mock = createNonBuildMock({ scenario: "decision-expired", now: NOW })
-    const probe = mock.decision()
-    expect(validateDecisionReply(probe.item, probe.reply, NOW).accepted).toBe(false)
-    expect(validateDecisionReply(probe.item, probe.reply, NOW).reason).toBe("reply_expired")
-    const vAdapter = present({ decision: probe, nowMs: NOW })
-    expect(vAdapter.decisionAccepted).toBe(false)
-    expect(normalize(vAdapter)).toEqual(normalize(present({ decision: mock.decision(), nowMs: NOW })))
+  test("层级③（Phase B 未闭合）授权答复过期：过期不被采纳（reply_expired），新鲜对照可采纳", () => {
+    // 类型③：过期答复所需 needs_user_decision 交付/决策链归 Phase B ⇒ 只测协议消费口判别
+    // （过期 vs 新鲜对照 —— 同一协议形状、仅 expires_at 不同），不冒充 adapter 公开入口输入。
+    const expired = createNonBuildMock({ scenario: "decision-expired", now: NOW })
+    const fresh = createNonBuildMock({ scenario: "default", now: NOW })
+    const expProbe = expired.decision()
+    const freshProbe = fresh.decision()
+    expect(validateDecisionReply(expProbe.item, expProbe.reply, NOW)).toEqual({
+      accepted: false,
+      reason: "reply_expired",
+    })
+    expect(validateDecisionReply(freshProbe.item, freshProbe.reply, NOW).accepted).toBe(true)
+    const vExpired = present({ decision: expProbe, nowMs: NOW })
+    const vFresh = present({ decision: freshProbe, nowMs: NOW })
+    expect(vExpired.decisionAccepted).toBe(false)
+    expect(vFresh.decisionAccepted).toBe(true)
+    expect(vExpired.decisionAccepted).not.toBe(vFresh.decisionAccepted)
   })
 
   test("⑥ 未知扩展字段被忽略；信封不构成授权；summary 授权文本不改 outcome/verification", () => {

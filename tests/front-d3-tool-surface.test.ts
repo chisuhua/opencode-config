@@ -626,9 +626,65 @@ describe("D3 工具面 · delegate = submit+wait 的 D2 信封映射（机制面
     expect(r.result).toBe("accepted")
     if (r.result !== "accepted") return
     expect(elapsed).toBeGreaterThanOrEqual(W)
+    // 有上下界：超时后应立即返回（不得无限挂起/拖到远超 W）
+    expect(elapsed).toBeLessThan(W + 1500)
     const de = r.envelope.delivery_evidence as any
     expectDeliveryEvidenceShape(de)
     expect(de.still_running).toBe(true)
     expect(r.envelope.terminal).toBe(false)
+  }, { timeout: 30_000 })
+
+  test("V27 ③ resume 后本轮零工作 ⇒ no_work_evidence=true（上一轮交付不进入本轮窗口切片）", async () => {
+    const dir = repo("sw-resume-zero")
+    const { ctx, sessions } = createFakeCtx({ idPrefix: "ses_swrz" })
+    const tc = { sessionID: "ses_front_swrz" }
+
+    // 第一轮：有交付（写 b.txt）并落定
+    const p1 = submitAndWaitBuildTask(ctx, payload(dir) as any, {
+      toolContext: tc,
+      waitTimeoutMs: 6000,
+      pollIntervalMs: 100,
+    })
+    const s = await waitForSession(sessions, (x) => x.messages.length > 0)
+    writeFileSync(path.join(dir, "b.txt"), "b\n")
+    completeSession(s, "succeeded", [
+      { id: "msg_r1", type: "assistant", content: [{ type: "text", text: "done" }] },
+    ])
+    const r1 = await p1
+    expect(r1.result).toBe("accepted")
+    if (r1.result !== "accepted") return
+    const de1 = r1.envelope.delivery_evidence as any
+    expect(de1.no_work_evidence).toBe(false)
+    expect(de1.changed_files).toContain("b.txt")
+
+    // 第二轮：resume 同一 session，本轮零工作（无新文件变更 / 无写盘调用）
+    const sid = [...sessions.keys()][0]
+    const p2 = submitAndWaitBuildTask(ctx, payload(dir) as any, {
+      toolContext: tc,
+      overrides: { resume_session: sid },
+      waitTimeoutMs: 6000,
+      pollIntervalMs: 100,
+    })
+    // 第一轮已有 2 条消息（简报 + 落定回复）⇒ 等第二轮简报投递（≥3）再落定
+    const s2 = await waitForSession(sessions, (x) => x.messages.length >= 3)
+    completeSession(s2, "succeeded", [
+      { id: "msg_r2", type: "assistant", content: [{ type: "text", text: "【角色: builder】我可实施代码修改。" }] },
+    ])
+    const r2 = await p2
+    expect(r2.result).toBe("accepted")
+    if (r2.result !== "accepted") return
+    expect(sessions.size).toBe(1) // resume 复用同一 session（未新建）
+    expect(validateEnvelope(r2.envelope).ok).toBe(true)
+    expect(r2.envelope.terminal).toBe(true)
+    expect(r2.envelope.user_outcome).toBe("partial")
+    expect(r2.envelope.verification).toBe("unverified")
+    const de2 = r2.envelope.delivery_evidence as any
+    expectDeliveryEvidenceShape(de2)
+    // 上一轮交付的 b.txt 不得计入本轮切片 ⇒ 本轮零工作
+    expect(de2.no_work_evidence).toBe(true)
+    expect(de2.changed_files).toEqual([])
+    expect(de2.artifacts).toBe(0)
+    expect(de2.still_running).toBe(false)
+    expect(de2.final_is_role_opening).toBe(true)
   }, { timeout: 30_000 })
 })
