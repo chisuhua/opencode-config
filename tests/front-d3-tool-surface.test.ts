@@ -26,6 +26,7 @@ process.env.RDDF_STOP_TIMEOUT_MS = "300"
 //   （切面未生效；见 `.rddf/reviews/front-switch-readiness.md` §5）⇒ 本文件直接调用它们来钉住契约面。
 import {
   cancelD3ToolDefinition,
+  controlShapeOrUnknown,
   dispatchD3ToolDefinition,
   sessionsD3ToolDefinition,
   submitAndWaitBuildTask,
@@ -394,6 +395,50 @@ describe("D3 工具面 · suspend / cancel（D3 控制动作）", () => {
     const after = await runTool(sessionsD3ToolDefinition(ctx), { task_handle: submitted.task_handle }, tc)
     expect(after.tasks[0].state).toBe("terminal")
   }, { timeout: 30_000 })
+
+  test("controlShapeOrUnknown：键集闭集投影（多余/注入键丢弃）+ 枚举/类型非法 ⇒ fail-closed", () => {
+    const injected = {
+      action: "cancel",
+      result: "rejected",
+      forcedAvailable: true,
+      message: "stop_evidence_insufficient",
+      session_id: "ses_leak_123",
+      role_class: "architect",
+      injected: "architect",
+      run_id: "r-1",
+      pipeline_check: true,
+    }
+    const out = controlShapeOrUnknown(injected, "cancel")
+    expect(Object.keys(out).sort()).toEqual(["action", "forcedAvailable", "message", "result"])
+    expect(JSON.stringify(out)).not.toMatch(INTERNAL_LEAK)
+    expect(JSON.stringify(out)).not.toContain("architect")
+    expect(JSON.stringify(out)).not.toContain("injected")
+    // 枚举非法 ⇒ fail-closed unknown（不保留任何附加字段）
+    expect(controlShapeOrUnknown({ action: "cancel", result: "partial", message: "x", forcedAvailable: true }, "cancel")).toEqual({
+      action: "cancel",
+      result: "unknown",
+    })
+    // 可选字段类型/取值非法 ⇒ 丢弃
+    expect(
+      controlShapeOrUnknown(
+        { action: "suspend", result: "succeeded", forcedAvailable: "yes", envelopeVerification: "verified", message: 42 },
+        "suspend",
+      ),
+    ).toEqual({ action: "suspend", result: "succeeded" })
+    // 允许的可选字段保留
+    expect(
+      controlShapeOrUnknown(
+        { action: "cancel", result: "succeeded", envelopeVerification: "unknown", riskText: "r", persistenceDegraded: true },
+        "cancel",
+      ),
+    ).toEqual({
+      action: "cancel",
+      result: "succeeded",
+      envelopeVerification: "unknown",
+      riskText: "r",
+      persistenceDegraded: true,
+    })
+  })
 })
 
 describe("D3 工具面 · delegate = submit+wait 的 D2 信封映射（机制面能力）", () => {
@@ -446,8 +491,14 @@ describe("D3 工具面 · delegate = submit+wait 的 D2 信封映射（机制面
     if (r.result !== "accepted") return
     expect(validateEnvelope(r.envelope).ok).toBe(true)
     expect(r.envelope.terminal).toBe(true)
+    // D6 中断/终止映射：cancel / tombstone ⇒ failed/unknown（不得 partial）
     expect(r.envelope.verification).toBe("unknown")
-    expect(r.envelope.user_outcome).toBe("partial")
+    expect(r.envelope.user_outcome).toBe("failed")
+    expect(String(r.envelope.summary)).toContain("failed")
+    // 终止态观测不是「落定轮次」⇒ 不得断言 no_work_evidence（不得断言没有产出）
+    const de = r.envelope.delivery_evidence as any
+    expect(de.still_running).toBe(false)
+    expect(de.no_work_evidence).toBe(false)
   }, { timeout: 30_000 })
 
   // ── V27 ③ 行为判据（D13.2 假绿防线）：落定判据 / 有交付 / 零交付 / 非 null 子字段齐全 ──
@@ -514,6 +565,9 @@ describe("D3 工具面 · delegate = submit+wait 的 D2 信封映射（机制面
     expect(r.envelope.user_outcome).toBe("partial")
     expect(r.envelope.verification).toBe("unverified")
     expect(r.envelope.provenance).toBe("backend_self_report")
+    // unverified 询问义务（不得当完成 / 不得断言没有产出 / 问用户重试还是换做法）
+    expect(r.envelope.open_questions).toContain("重试还是换做法？")
+    expect(String(r.envelope.summary)).toContain("重试还是换做法")
     const de = r.envelope.delivery_evidence as any
     expectDeliveryEvidenceShape(de)
     expect(de.still_running).toBe(false)
@@ -547,6 +601,8 @@ describe("D3 工具面 · delegate = submit+wait 的 D2 信封映射（机制面
     expect(r.envelope.terminal).toBe(true)
     expect(r.envelope.user_outcome).toBe("partial")
     expect(r.envelope.verification).toBe("unverified")
+    expect(r.envelope.open_questions).toContain("重试还是换做法？")
+    expect(String(r.envelope.summary)).toContain("重试还是换做法")
     const de = r.envelope.delivery_evidence as any
     expectDeliveryEvidenceShape(de)
     expect(de.still_running).toBe(false)

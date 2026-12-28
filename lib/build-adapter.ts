@@ -563,7 +563,16 @@ export interface LegacyOutcomeEnvelopeInput {
   terminal?: boolean
   /** D13.2 交付证据通道：给出且非 `null` ⇒ 信封携带 `delivery_evidence`；缺省 ⇒ 省略（不可用）。 */
   deliveryEvidence?: DeliveryEvidence | null
+  /** 未决问题（可选；缺省见 `open_questions` 默认规则）。 */
+  openQuestions?: string[]
 }
+
+/**
+ * `unverified` 的**询问义务**（`ADR-delegate-delivery-evidence` D1 消费方契约）：不得当完成、
+ * 不得断言「没有产出」，并**问用户重试还是换做法**。`unverified` / `no_work_evidence` ⇒ envelope 的
+ * `open_questions` 至少含本问句（调用方未显式给 `openQuestions` 时默认写入）。
+ */
+export const UNVERIFIED_USER_QUESTION = "重试还是换做法？"
 
 export type LegacyOutcomeEnvelopeResult =
   | { submit: "rejected" }
@@ -605,13 +614,15 @@ export function buildEnvelopeFromLegacyOutcome(input: LegacyOutcomeEnvelopeInput
   if (input.riskText) risks.push(input.riskText)
   else if (mapped.riskText) risks.push(mapped.riskText)
 
+  const unverified = userOutcome === "partial" && verification === "unverified"
+  const openQuestions = input.openQuestions ?? (unverified ? [UNVERIFIED_USER_QUESTION] : [])
   const envelope: Record<string, unknown> = {
     schema_version: SCHEMA_VERSION,
     user_outcome: userOutcome,
     terminal,
     summary: input.summary,
     decisions: [],
-    open_questions: [],
+    open_questions: openQuestions,
     risks,
     needs_user_decision: [],
     verification,

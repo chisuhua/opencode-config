@@ -3716,11 +3716,23 @@ function statusShapeOrUnknown(item: any): any {
   return { ...item, state: "unknown" }
 }
 
-/** D3 控制结果的形状校验（fail-closed：枚举非法 ⇒ `unknown`）。 */
-function controlShapeOrUnknown(raw: any, action: "suspend" | "cancel"): any {
+/**
+ * D3 控制结果的形状校验（fail-closed：枚举非法 ⇒ `unknown`；**键集闭集投影**）。
+ *
+ * ⚠ 控制出参面只允许契约白名单键（`action` / `result` + 可选 `message` / `forcedAvailable` /
+ *   `riskText` / `envelopeVerification` / `persistenceDegraded`）；**多余键一律丢弃** ⇒
+ *   内部字段或注入字段不得经控制结果原样外泄（`validateControlResult` 只查枚举，不负责键集）。
+ */
+export function controlShapeOrUnknown(raw: any, action: "suspend" | "cancel"): any {
   const v = validateControlResult(raw)
-  if (v.ok) return raw
-  return { action, result: "unknown" }
+  if (!v.ok) return { action, result: "unknown" }
+  const out: Record<string, unknown> = { action: raw.action, result: raw.result }
+  if (typeof raw.message === "string") out.message = raw.message
+  if (typeof raw.forcedAvailable === "boolean") out.forcedAvailable = raw.forcedAvailable
+  if (typeof raw.riskText === "string") out.riskText = raw.riskText
+  if (raw.envelopeVerification === "unknown") out.envelopeVerification = "unknown"
+  if (raw.persistenceDegraded === true) out.persistenceDegraded = true
+  return out
 }
 
 export function dispatchD3ToolDefinition(ctx: any): any {
@@ -4035,6 +4047,7 @@ export async function submitAndWaitBuildTask(
     stillRunning,
     hostOutcome,
     roundMessages,
+    terminalOnly: terminalByState,
   })
 
   let outcome: LegacyOutcome
@@ -4047,7 +4060,8 @@ export async function submitAndWaitBuildTask(
     outcome = "unverified"
     terminal = true
   } else if (terminalByState) {
-    outcome = "unknown"
+    // D6 中断/终止映射：cancel / force / tombstone ⇒ terminal=true + failed/unknown（不得 partial）
+    outcome = "failed"
     terminal = true
   } else {
     outcome = "unknown"
@@ -4061,10 +4075,10 @@ export async function submitAndWaitBuildTask(
     : settled && hostOutcome === "failed"
       ? "本轮已落定，宿主报失败（verification=unknown）。"
       : settled && deliveryEvidence.no_work_evidence
-        ? "本轮已落定但无可归因交付（不得当完成，不得断言没有产出）。"
+        ? "本轮已落定但无可归因交付（不得当完成，不得断言没有产出）；请告知重试还是换做法。"
         : settled
-          ? "本轮已落定且有窗口内交付证据；无宿主证据提供方 ⇒ verification=unverified（不宣称已完成）。"
-          : "任务已被终止（终态）；状态面不携带交付证据与终止成因 ⇒ 不据此宣称完成。"
+          ? "本轮已落定且有窗口内交付证据；无宿主证据提供方 ⇒ verification=unverified（不宣称已完成）；请告知重试还是换做法。"
+          : "任务已被终止（终态）：按 D6 映射 failed / verification=unknown；状态面不携带交付证据与终止成因 ⇒ 不据此宣称完成，也不断言没有产出。"
 
   const built = buildEnvelopeFromLegacyOutcome({
     outcome,
@@ -4128,6 +4142,8 @@ function assembleDeliveryEvidence(args: {
   stillRunning: boolean
   hostOutcome: string | null
   roundMessages: any[]
+  /** 终止态观测（cancel/tombstone）而非落定轮次 ⇒ 不据此断言 `no_work_evidence`（不得断言没有产出）。 */
+  terminalOnly?: boolean
 }): DeliveryEvidence {
   const baseline = args.baseline
   const sessionID = baseline?.sessionId ?? args.sessionID
@@ -4177,7 +4193,7 @@ function assembleDeliveryEvidence(args: {
     evidence_basis: evidenceBasis,
     scope_check: vcs ? "ok" : "unavailable",
     host_outcome: args.hostOutcome,
-    no_work_evidence: !args.stillRunning && changed.length === 0,
+    no_work_evidence: !args.stillRunning && args.terminalOnly !== true && changed.length === 0,
     still_running: args.stillRunning,
     artifacts: changed.length,
     write_tool_calls: delivery.write_tool_calls,
