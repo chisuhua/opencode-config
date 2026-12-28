@@ -38,9 +38,9 @@
 
 ## Acceptance
 
-- [ ] AC-1 落点/记录 schema v1（必需字段 + `terminalAt` 条件校验 + 未知版本/跨 front fail-closed）
-- [ ] AC-2 durability point：占槽/投递前持久化；首写失败 rejected；claim 结果未知保留记录 + accepted+handle
-- [ ] AC-3 盘为共享真源 + 单调合并（terminal/terminalAt 不可逆、phase 单调；新任务不复活旧 handle）
-- [ ] AC-4 候选根遍历（跨工程 A front→B 任务重启恢复 / 无参名册聚合；全未命中 ⇒ unknown）
-- [ ] AC-5 容量/TTL（TTL 按 terminalAt；CAP 逐出最旧 terminal；同临界区 prune）
-- [ ] AC-6 `.gitignore` 登记 + `git check-ignore` 正例；host-write-inventory W12（architect 同批）；rollback 清单/registry + drill
+- [x] AC-1 落点/记录 schema v1（必需字段 + `terminalAt` 条件校验 + 未知版本/跨 front fail-closed）
+- [x] AC-2 durability point：占槽/投递前持久化；首写失败 rejected；claim 结果未知保留记录 + accepted+handle
+- [x] AC-3 盘为共享真源 + 单调合并（terminal/terminalAt 不可逆、phase 单调；新任务不复活旧 handle）
+- [x] AC-4 候选根遍历（跨工程 A front→B 任务重启恢复 / 无参名册聚合；全未命中 ⇒ unknown）
+- [x] AC-5 容量/TTL（TTL 按 terminalAt；CAP 逐出最旧 terminal；同临界区 prune）
+- [x] AC-6 `.gitignore` 登记 + `git check-ignore` 正例；host-write-inventory W12（architect 同批）；rollback 清单/registry + drill
