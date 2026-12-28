@@ -19,9 +19,12 @@
  * - `delete` 的目标**必须存在**（不存在 ⇒ 清单已漂移，红）；
  * - `edits.find` 在目标文件里**必须出现恰好 1 次**（0 次 ⇒ 漂移；≥2 次 ⇒ 无法确定改哪一处 ⇒ 红）；
  * - 路径**必须**是仓库内相对路径（拒绝绝对路径与 `..`）—— 否则 drill 可能改写仓库外的文件。
- * - `retire[]`（**结构化退役**，ADR 第 7 轮 / V16）⇒ 六条 fail-closed 约束：registry 存在可解析、
+ * - `retire[]`（**结构化退役**，ADR 第 7 轮 / V16）⇒ 七条 fail-closed 约束：registry 存在可解析、
  *   条目存在且组内不重名、来源态 ∈ {`active`,`proving`}、同清单归属、与「删登记面」互斥、
- *   与「edits 触碰登记面」互斥；校验材料 = **应用前**的 registry 原文（不按可变字段 ⇒ 无状态自指）。
+ *   与「edits 触碰登记面」互斥、**退役顺序前置（V16⑦：上游未 `retired` ⇒ 不得退下游）**；
+ *   校验材料 = **应用前**的 registry 原文（不按可变字段 ⇒ 无状态自指）。
+ *   ⚠ 第 ⑦ 条与前六条**分属两类**：前六条是**结构**错配（`retire_invalid`），
+ *     第 ⑦ 条是**顺序**未满足（`retire_order_blocked`）⇒ 两类分开报，不混。
  *
  * ⚠ **已知理论面（当前不可触发）**：读写会**跟随**仓库内**被追踪的符号链接** ⇒ 若清单的 `path` 落在一条
  *   指向 clone 外的被追踪链接上，理论上可改写 clone 外文件。本仓唯一的被追踪链接
@@ -225,12 +228,32 @@ export function parseManifest(raw: string): Manifest {
   }
 }
 
-export type ProblemKind = "missing_file" | "find_count" | "path_overlap" | "retire_invalid" | "drain_blocked"
+/**
+ * 清单问题类型。
+ *
+ * ⚠ **`retire_order_blocked` 与 `retire_invalid` 必须分开**（V16⑦ vs V16①–⑥）：
+ *   - `retire_invalid` = **结构**错配（条目不存在 / 来源态非法 / 跨清单 / 两条写入通道互斥）；
+ *   - `retire_order_blocked` = **顺序**未满足（上游尚未 `retired`，且不在同一 `retire[]`）。
+ *   ⇒ 两者混在一类 ⇒ 「结构没问题，只是顺序未到」会被误读成「清单写错了」；
+ *     反之把顺序门塞进 `retire_invalid` ⇒ 真树守卫无法只放行顺序类（碰撞 A）。
+ */
+export type ProblemKind =
+  | "missing_file"
+  | "find_count"
+  | "path_overlap"
+  | "retire_invalid"
+  | "retire_order_blocked"
+  | "drain_blocked"
 
 export interface DrillProblem {
   kind: ProblemKind
   path: string
   detail: string
+  /**
+   * 被牵涉的**机制名**（V16⑦ 的 `retire_order_blocked` 专用 —— 供守卫逐条核对
+   * 「被放行的顺序门确实落在登记的长期债机制上」，避免静默吞掉真正的错配）。
+   */
+  mechanism?: string
 }
 
 /** 槽位登记面（`pair.json`）的仓库内相对路径。 */
@@ -316,8 +339,11 @@ export interface DrillPlan {
  *   （`..` 与绝对路径已在 `assertSafeRelPath` 拒绝 ⇒ 这里不会因归一化引入越界。）
  * 不做归一化时有两个真实后果：`delete`/`edits` 重叠漏检（部分应用），以及同一文件被分成两组
  * 各产出一条 `PlannedWrite` ⇒ 后者覆盖前者（静默丢失）。
+ *
+ * ⚠ **导出**（M10 / V18）：`lib/rollback-registry.ts` 的 `evidence` 归一化判据
+ *   （`normRel(p) === p`）必须与本处**同一口径** ⇒ 单一真源，不复制第二份实现。
  */
-const normRel = (p: string) => path.posix.normalize(p.replace(/\\/g, "/"))
+export const normRel = (p: string) => path.posix.normalize(p.replace(/\\/g, "/"))
 
 /** 登记面的仓库内相对路径（`retire[]` 的作用对象）。 */
 export const REGISTRY_REL = ".rddf/rollback/registry.json"
@@ -446,6 +472,36 @@ export function planDrill(m: Manifest, root: string): DrillPlan {
             continue
           }
         }
+
+        // ── V16⑦：退役**顺序**前置（上游未 retired ⇒ 不得退下游）────────────────
+        // ⚠ 校验材料 = **应用前**的 registry 原文（与 V16①–⑥ 同源；不按可变字段 ⇒ 无状态自指）。
+        // ⚠ 与 V16①–⑥ 的**结构**约束分开：顺序未满足是独立 kind（`retire_order_blocked`），
+        //    不与 `retire_invalid` 混（混了 ⇒ 真树守卫无法只放行顺序类，见碰撞 A）。
+        // ⚠ 目标 T 满足其一即可放行：① **应用前** registry 里 `T.state === "retired"`；
+        //    ② T 也在**本清单同一 `retire[]`** 内（跨清单联合退役当前不支持 ⇒ 另案）。
+        // ⚠ 本段落在**任何** `e.state = "retired"` / `delete` 之前 ⇒ 命中即 `bad`
+        //    ⇒ 不产生 registry 写入 ⇒ `applyDrill` 抛错且**字节未变**。
+        const sameBatch = new Set(names)
+        for (const name of names) {
+          const e = byName.get(name)
+          if (!e) continue // 条目不存在 ⇒ 已由 V16② 报 `retire_invalid`
+          const req = (e.proving_debt as { retirement_requires?: unknown } | undefined)?.retirement_requires
+          if (!Array.isArray(req) || req.length === 0) continue
+          const blocked = req.filter(
+            (t): t is string =>
+              typeof t === "string" && !sameBatch.has(t) && String(byName.get(t)?.state) !== "retired",
+          )
+          if (blocked.length > 0) {
+            problems.push({
+              kind: "retire_order_blocked",
+              path: REGISTRY_REL,
+              mechanism: name,
+              detail: `退役顺序前置不满足：${name} 的 retirement_requires 目标尚未 retired（且不在同一 retire[] 内）：${blocked.join(", ")} ⇒ 先退上游`,
+            })
+            bad = true
+          }
+        }
+
         if (!bad) {
           // 结构化转态：**按身份**，不按可变字段 ⇒ 无状态自指
           for (const name of names) {
@@ -456,6 +512,8 @@ export function planDrill(m: Manifest, root: string): DrillPlan {
             delete e.watch
             delete e.manifest_ref
             delete e.pending_backlog
+            // M10：非 `proving` 态**不得残留** `proving_debt`（ADR D5b 的状态转移纪律）
+            delete e.proving_debt
           }
           writes.push({
             path: REGISTRY_REL,

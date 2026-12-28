@@ -1,5 +1,5 @@
 ---
-状态: "待立项"
+状态: "已立项（openspec/changes/rollback-manifest-enforcement/）"
 优先级: P1
 revision_count: 0
 ---
@@ -9,7 +9,7 @@ revision_count: 0
 > 5 段草稿（Why / What Changes / Acceptance / Capabilities / Impact）。planner 产出（**内置流程**：`rdd-skills.sh --json` 显示增强层已装，但 rdd-planner skill canonical 前置 `.rddf/state/.arch-handoff.json` 缺失且不在 planner 写集；`add-improve` 的 brainstorm gate 要求 roadmap `主题:` 行，本仓无该 roadmap 结构 ⇒ 按 `.rddf/state/.planner-handoff.json` 既有先例走内置流程）。
 > 依据：`docs/adr/ADR-rollback-manifest-enforcement.md`（Accepted，第 9 轮 2026-12-27：**M10 / V18**、**V16⑦**、**U12 T3 / U14**、**M5 / V12 收窄**）；`.rddf/reviews/front-switch-readiness.md` §8.5 3b（2026-12-28 architect 回填）；`.rddf/reviews/rollback-g1-retirement-decision.md`（G1 裁定 `upstream_consumer`）；`.rddf/reviews/rollback-proving-review.md`（epoch 1 / 2026-12-28，7 行全 `upstream_consumer`）；oracle 2026-12-28 复核（碰撞 A/B/C、M5/V12 漏列、G2 evidence 路径）；metis 2026-12-28 审查（见文末）。
 > **性质**：ADR 决策已 Accepted；本项是**实现与数据迁移**（`lib/**` + `registry.json` + G2 清单/旧债清理 + 测试），**不改 ADR 决策语义**；当前仓是绿的（`bun scripts/rollback-registry.ts` PASS、`bun test tests/` 2241 pass / 1 skip / 0 fail）⇒ 目标是**保持绿**。
-> **关联 change**：待立项（`backlog: rollback-manifest-enforcement`；ADR 元数据第 11 行「关联 change」与 AC 映射由 architect 在立项后回填）。
+> **关联 change**：`openspec/changes/rollback-manifest-enforcement/`（rdd-builder P0 生成 proposal / design / tasks，2026-12-28）；ADR 元数据第 11 行「关联 change」与 AC 映射由 architect 在立项后回填。
 > **边界**：A0（BSO 回滚清单未回退 `plugins/delegate.ts` import 块 ⇒ 回滚后 `setup` 抛 `dispatchToolDefinition is not defined`）**不在本项范围**，属 `build-side-orchestration` 回滚线单独 builder 修复项（见 readiness §8.5 3a/3b 与 §8.2 AC-7）；不把 A0 混进 M10 批。
 > **隐藏约束（metis 核对）**：`tests/README.md:36` 的 `rollback-registry.test.ts` 覆盖行被 `.rddf/rollback/rollback-manifest-enforcement.json:21` 的 `find` 逐字 pin 住，且 L2 清单为 `active` + 带 `last_drill`。改该行会触发漂移红 + V8 哈希失效（须同批 rebase L2 清单 + 重跑隔离 drill + 回填 `last_drill`）。**本 change 明确不改 `tests/README.md`**（列入 Impact「不在本 change」），避免把 L2 清单重演练拖进 M10 批。
 > **metis 审查**：1 轮（2026-12-28）已处置 —— 见文末「metis 结论」。
@@ -42,6 +42,20 @@ revision_count: 0
 | W7 | **碰撞 C（G2 旧债同批清理 + 指针）**：删 `.rddf/rollback/debt/delegate-knowledge-delivery.json` 的**同一提交**里：① 从 `.rddf/rollback/delegate-knowledge-delivery.json:24` 的 `delete[]` 移除该路径；② 改指 `registry.json` 的 G2 三条 `notes`（`:135` / `:145` / `:221`）与 `delegate-knowledge-delivery.json` 的 `notes`（`:9`）中的旧债指针（改指 `registry.json` 的 `proving_debt` 或加迁移注记）；③ `.rddf/rollback/README.md:115` 改指迁移后位置；④ 核验 `grep -rn 'debt/delegate-knowledge-delivery'` 仅剩历史记述（`front-switch-readiness.md` / `docs/CHANGELOG.md` / 旧 review）与测试夹具；不修改历史文档 | `.rddf/rollback/**` |
 | W8 | **测试（含既有用例改口）与全量验证**：`tests/rollback-registry.test.ts` 补 M10/V18 全部正/负向（见 AC1/AC2/AC5 变红清单）；**既有用例同步**：`:327-333` 的 `green` 夹具改为 `commands: [DEFAULT_VERIFY, ...NARROW]` 并把 allowlist 用例拆开；`:189-214` 的 `proving` 夹具补最小合法 `proving_debt`（否则被 M10 判红）；`:153-165` / `:182-187` / `:340-344` 的 detail 子串断言保持可过；`tests/rollback-drill.test.ts:291` 附近补带 `proving_debt` 的 V16⑦ 正/负向夹具；全量验证：`bun scripts/rollback-registry.ts`（exit 0）+ `bun test tests/rollback-registry.test.ts tests/rollback-manifests.test.ts tests/rollback-drill.test.ts`（exit 0）+ **非 drill 环境**全量 `bun test tests/`（exit 0）+ `bash scripts/check-upstream-anchors.sh`（exit 0） | `tests/**` |
 | W9 | **审查链与原子批次**：`lib/**` 机制面改动由 **治理面** oracle（显式声明 `审查域: 治理面`）→ critic 审；`registry.json` + `lib/**` + G2 清单/旧债删除/指针 + tests **同批原子提交**（避免无关中间红窗/epoch 不等）；`rollback-proving-review.md`（epoch 1）与 G1 裁定文件已由 architect 于 `b8befb2` 落盘；**U14（评审是否真发生、`retirement_requires` 边是否真对应依赖、`interlocked` 凭据真实性、手工 `proving→active` 上游前置）不在机判面**，仍归评审 | 审稿报告 `.rddf/reviews/**`、commit |
+
+## 关键场景
+
+> **本段为 P0 生成器输入契约（contract B）补齐**：内容全部由上方 W1–W9 与下方 AC1–AC9 推导，**未新增任何决策**（2026-12-28，builder 实施批；planner 走内置流程时绕过了 `add-improve` 的 brainstorm gate ⇒ 该段从未被强制）。
+
+- **S1（M10 形状）**：`registry.json` 里任一 `state=proving` 条目缺 `proving_debt`，或 `kind` / `close_conditions` / `retirement_requires` / `evidence` / `review_epoch` 违反判别联合（W1）⇒ `bun scripts/rollback-registry.ts` 非 0 退出并逐条打印 `[判据编号] 机制：详情`；非 `proving` 态残留 `proving_debt` ⇒ 同样红。
+- **S2（评审周期三方相等）**：`.rddf/reviews/rollback-proving-review.md` 的 `<!-- proving-review-epoch: N -->` / `<!-- proving-review-date: YYYY-MM-DD -->` 与 `registry.proving_review_epoch`、各条 `proving_debt.review_epoch` 三方不等，或名单与挂长期债的机制集合不双向相等 / kind 不一致（W2）⇒ 红。
+- **S3（V16⑦ 退役顺序）**：待退役条目挂着 `retirement_requires`，而其目标尚未 `retired`（也不在同一 `retire[]`）⇒ `planDrill` 报独立 `ProblemKind` `retire_order_blocked` 且 `applyDrill` 拒绝（隔离副本内 `registry.json` 与清单**字节未变**）；上游已 `retired` 或同批 `retire[]` ⇒ 放行（W3）。
+- **S4（`retire[]` 清债）**：退役转态后条目不得残留 `proving_debt`，`last_drill` 保留（W3）。
+- **S5（真树断言不放水）**：`tests/rollback-manifests.test.ts` 的真树断言只允许过滤 `retire_order_blocked` 一类，其余 `ProblemKind` 一律判红；被过滤项须全部落在 `registry.json` + 当前 7 条挂长期债的 `proving` 机制 + 目标当前非 `retired`（W4）。
+- **S6（M5 / V12 收窄）**：`verify.commands` 缺 `DEFAULT_VERIFY`、含未入 `verify_allowlist` 的额外命令，或白名单含 `bash -c` / `bun -e` / `sh -c` 之类形态（W5）⇒ 红。
+- **S7（存量零误红）**：M10 数据落地后，14 份存量清单的 `verify.commands` 全为 `[["bun","test","tests/"]]` 且 `registry.verify_allowlist` 未设置 ⇒ 收窄后零误红；`bun scripts/rollback-registry.ts` 仍 `PASS`，census 仍 `active=15 / proving=7 / exempt=6 / unmanifested=1`（W6 / AC6）。
+- **S8（碰撞 C 清理闭环）**：`.rddf/rollback/debt/delegate-knowledge-delivery.json` 删除后，清单 `delete[]`、registry G2 三条 `notes`、G2 清单 `notes`、`.rddf/rollback/README.md` 的旧债指针**同批**改指迁移后位置 ⇒ 真树 `planDrill` 不报 `missing_file`，`grep` 只剩历史记述（W7）。
+- **S9（原子批次 + 审查链）**：`lib/**` + `registry.json` + G2 旧债删除/指针 + tests 同批原子提交；`lib/**` 机制面改动经治理面 oracle（`审查域: 治理面`）→ critic 且 0 BLOCKER（W9 / AC9）。
 
 ## Acceptance
 

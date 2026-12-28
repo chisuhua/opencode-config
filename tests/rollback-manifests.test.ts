@@ -32,6 +32,76 @@ const ROOT = path.join(import.meta.dir, "..")
 const ROLLBACK_DIR = path.join(ROOT, ".rddf", "rollback")
 
 /**
+ * 真仓 registry（**只读**）—— 供真树守卫核对「被放行的 `retire_order_blocked` 是否落在登记范围内」。
+ *
+ * ⚠ 为什么需要它：M10 落地后，BSO（`build-side-orchestration`）仍 `active` ⇒ G1 / G2 的
+ *   `planDrill` 会**如实**报 `retire_order_blocked`（V16⑦ 的顺序门：上游未先退 ⇒ 不得退下游）。
+ *   ⇒ 真树断言**只**放行这一类；但「只放行这一类」不等于「放行任何这一类」⇒
+ *   被放行的每一条都必须逐条落在**登记的长期债机制**上，且其 `retirement_requires` 目标
+ *   至少**存在一个**未 `retired` 的目标（全部已 retired ⇒ 那条门本不该触发 ⇒ 用例红，不静默吞掉真正的错配）。
+ */
+const REGISTRY_RAW = JSON.parse(
+  readFileSync(path.join(ROLLBACK_DIR, "registry.json"), "utf8"),
+) as {
+  entries: Array<{
+    mechanism: string
+    state: string
+    proving_debt?: { kind: string; retirement_requires?: string[] }
+  }>
+}
+const REGISTRY_BY_MECHANISM = new Map(REGISTRY_RAW.entries.map((e) => [e.mechanism, e]))
+/** 挂**长期债**（`upstream_consumer` / `interlocked`）的条目 —— `bootstrap` 不算。 */
+const LONG_TERM_DEBT = new Map(
+  REGISTRY_RAW.entries
+    .filter((e) => e.state === "proving" && e.proving_debt && e.proving_debt.kind !== "bootstrap")
+    .map((e) => [e.mechanism, e]),
+)
+
+/**
+ * 真树断言的**结构问题**筛选（**只**放行 `retire_order_blocked` ⇒ 其余一律判红）。
+ *
+ * ⚠ 单独抽成纯函数 ⇒ 「放宽成忽略全部 problems」这一退化形态可被 fixture 判别力抓住。
+ */
+function structuralProblems<T extends { kind: string }>(problems: T[]): T[] {
+  return problems.filter((p) => p.kind !== "retire_order_blocked")
+}
+
+/**
+ * 被放行的 `retire_order_blocked` 是否落在**登记范围内**（纯函数 ⇒ 可用 fixture 自证判别力）。
+ *
+ * 三条边界（缺一即「静默吞掉真正的错配」）：
+ * ① `path` 必须是 `.rddf/rollback/registry.json`；
+ * ② 机制必须**当前挂长期债**（`upstream_consumer` / `interlocked`）；
+ * ③ 其 `retirement_requires` **至少存在一个**未 `retired` 的目标（全部已 retired ⇒ 那条门本不该触发）。
+ */
+function retireOrderBlockedScopeProblems(
+  problems: Array<{ kind: string; path: string; mechanism?: string }>,
+  longTerm: Map<string, { proving_debt?: { retirement_requires?: string[] } }>,
+  byMechanism: Map<string, { state: string }>,
+): string[] {
+  const out: string[] = []
+  for (const p of problems.filter((x) => x.kind === "retire_order_blocked")) {
+    if (p.path !== ".rddf/rollback/registry.json") {
+      out.push(`retire_order_blocked 只允许落在 registry.json（实际 ${p.path}）`)
+      continue
+    }
+    const entry = longTerm.get(p.mechanism ?? "")
+    if (!entry) {
+      out.push(`retire_order_blocked 的机制不是当前挂长期债的 proving 机制：${p.mechanism}`)
+      continue
+    }
+    const rr = entry.proving_debt?.retirement_requires ?? []
+    // ⚠ 量词 = **存在**至少一个未 `retired` 的目标（不是「全部都未 retired」）：
+    //   `planDrill` 只在**存在**未退目标时报 `retire_order_blocked` ⇒ 若只有**部分**目标
+    //   已 retired，它仍是合法阻塞 ⇒ 用全称量词会**假红**。
+    if (!rr.some((t) => byMechanism.get(t)?.state !== "retired")) {
+      out.push(`retirement_requires 的目标全部已 retired ⇒ 不该再报 retire_order_blocked：${rr.join(", ")}`)
+    }
+  }
+  return out
+}
+
+/**
  * ⚠ **在 drill 的副本里跳过**：副本正是「清单已执行完」的状态 ⇒ 清单的 `find` 必然不再匹配、
  * `delete` 目标也已被删 ⇒ 在这里跑本判据会**恒红**。这不是漏洞：本判据的覆盖面是**真实工作树**
  * （`bun test tests/` 的常规运行），副本里的「清单与内容不一致」是预期状态。
@@ -200,9 +270,17 @@ describe.skipIf(IN_DRILL)("回滚清单：在场性 + 可执行性（当前工�
 
     test(`${name}：在当前工作树上可执行（delete 存在 / find 恰好 1 次 / 无路径重叠）`, () => {
       const problems = planDrill(parseManifest(raw), ROOT).problems
+      // ⚠ V16⑦ 的**顺序门**是设计内的（G1 / G2 在上游 BSO 先退并 rebase 前不得退役）
+      //   ⇒ 只放行这一类；其余任何 kind（`retire_invalid` / `find_count` / `missing_file` /
+      //   `path_overlap` …）一律判红 —— **不放水**。
       expect(
-        problems.map((p) => `[${p.kind}] ${p.path}: ${p.detail}`),
+        structuralProblems(problems).map((p) => `[${p.kind}] ${p.path}: ${p.detail}`),
         `${name} 已漂移 —— 改措辞/删文件后须同步更新清单（或按 drift 修清单，不要改判据）`,
+      ).toEqual([])
+      // ⚠ 「只放行这一类」**不等于**「放行任何这一类」⇒ 逐条核对被放行项落在登记范围内。
+      expect(
+        retireOrderBlockedScopeProblems(problems, LONG_TERM_DEBT, REGISTRY_BY_MECHANISM),
+        `${name} 的 retire_order_blocked 超出登记范围（路径 / 机制 / 目标状态）`,
       ).toEqual([])
     })
   }
@@ -306,6 +384,60 @@ describe.skipIf(IN_DRILL)("回滚清单：在场性 + 可执行性（当前工�
     ).toBeGreaterThan(0)
     // 不落在已登记锚点上的 find ⇒ 不该报（锚点过滤生效）
     expect(sharedClaimProblems([one("a.json", "x\n"), one("b.json", "y\n")])).toEqual([])
+  })
+
+  test("判别力：真树断言的放行范围不得放宽（忽略全部 problems / 不校验条目范围 ⇒ 必红）", () => {
+    // 正例：落在 registry.json + 挂长期债的机制 + 至少一个目标未 retired ⇒ 无问题
+    const longTerm = new Map([["m", { proving_debt: { retirement_requires: ["up"] } }]])
+    const active = new Map([["up", { state: "active" }]])
+    const blocked = (path: string, mechanism: string) => [
+      { kind: "retire_order_blocked", path, mechanism },
+    ]
+    expect(
+      retireOrderBlockedScopeProblems(blocked(".rddf/rollback/registry.json", "m"), longTerm, active),
+    ).toEqual([])
+
+    // 反例①：路径不在 registry.json ⇒ 红
+    expect(
+      retireOrderBlockedScopeProblems(blocked("other.json", "m"), longTerm, active).length,
+    ).toBeGreaterThan(0)
+    // 反例②：机制不在长期债集合 ⇒ 红
+    expect(
+      retireOrderBlockedScopeProblems(blocked(".rddf/rollback/registry.json", "x"), longTerm, active).length,
+    ).toBeGreaterThan(0)
+    // 反例③：**全部**目标已 retired ⇒ 红（真正的错配不得被放行）
+    expect(
+      retireOrderBlockedScopeProblems(
+        blocked(".rddf/rollback/registry.json", "m"),
+        longTerm,
+        new Map([["up", { state: "retired" }]]),
+      ).length,
+    ).toBeGreaterThan(0)
+    // 反例④：把过滤放宽成「忽略全部 problems」⇒ 结构问题仍在（不得被吞）
+    expect(
+      structuralProblems([
+        { kind: "retire_invalid" },
+        { kind: "retire_order_blocked" },
+        { kind: "find_count" },
+      ]).map((p) => p.kind),
+    ).toEqual(["retire_invalid", "find_count"])
+    // 反例⑤：**部分**目标已 retired（其余未退）⇒ 仍是合法顺序阻塞（∃ 量词）⇒ 不得判红
+    const twoUp = new Map([["m", { proving_debt: { retirement_requires: ["up1", "up2"] } }]])
+    const mixed = new Map([
+      ["up1", { state: "retired" }],
+      ["up2", { state: "active" }],
+    ])
+    expect(
+      retireOrderBlockedScopeProblems(blocked(".rddf/rollback/registry.json", "m"), twoUp, mixed),
+    ).toEqual([])
+    // 反例⑥：**全部**目标已 retired ⇒ 顺序门本不该触发 ⇒ 真错配 ⇒ 红
+    const allRetired = new Map([
+      ["up1", { state: "retired" }],
+      ["up2", { state: "retired" }],
+    ])
+    expect(
+      retireOrderBlockedScopeProblems(blocked(".rddf/rollback/registry.json", "m"), twoUp, allRetired).length,
+    ).toBeGreaterThan(0)
   })
 
   test("判别力：清单漂移必须被抓到（fixture，不触真仓）", () => {

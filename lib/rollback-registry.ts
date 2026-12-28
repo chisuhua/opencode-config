@@ -23,10 +23,10 @@
  *   `readAt(sha, rel)`；**未注入时只判形状**（形状红、内容比对判不了 ⇒ 如实登记，不假装）。
  */
 import { createHash } from "node:crypto"
-import { existsSync, readFileSync, readdirSync } from "node:fs"
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs"
 import path from "node:path"
 
-import { DEFAULT_VERIFY, parseManifest, type Manifest } from "./rollback-drill.ts"
+import { DEFAULT_VERIFY, normRel, parseManifest, type Manifest } from "./rollback-drill.ts"
 
 /**
  * registry 里的状态（ADR D1）。
@@ -66,6 +66,70 @@ export const ROLLBACK_DIR = ".rddf/rollback/"
 /** 债指针目录（相对仓库根）—— 每个 `unmanifested` 机制一个文件。 */
 export const PENDING_DIR = ".rddf/rollback/pending/"
 
+// ── M10 / V18：`proving` 债务的结构化形状（ADR D5b）────────────────────────
+
+/** `proving_debt.kind` 闭集 —— 之外的值一律红（不发明新分类）。 */
+export const PROVING_DEBT_KINDS = ["bootstrap", "upstream_consumer", "interlocked"] as const
+export type ProvingDebtKind = (typeof PROVING_DEBT_KINDS)[number]
+
+/** **长期债**的两种 `kind`（进当期评审名单）；`bootstrap` 是当期自举，不进名单。 */
+export type ProvingLongTermKind = "upstream_consumer" | "interlocked"
+
+/** `close_conditions` 的取值**全集**（= 各 kind 允许集的并集）。 */
+export const PROVING_CLOSE_CONDITIONS = ["upstream_retired", "adr_decision", "drill_pass"] as const
+
+/**
+ * `close_conditions` 的**逐 kind 允许集**（ADR D5b 的判别联合）。
+ *
+ * ⚠ **为什么不能只用一个全集判「越界」**：`upstream_consumer` 的允许集是
+ *   `{upstream_retired, adr_decision}` —— 若拿全集 `{upstream_retired, adr_decision, drill_pass}`
+ *   去判，`["upstream_retired","drill_pass"]` 会**零报错通过** ⇒ 跨 kind 子集渗透（假绿）。
+ *   ⇒ 越界判定必须**按 kind 取子集**。
+ */
+export const PROVING_CLOSE_CONDITIONS_BY_KIND: Record<ProvingDebtKind, readonly string[]> = {
+  upstream_consumer: ["upstream_retired", "adr_decision"],
+  interlocked: ["adr_decision"],
+  bootstrap: ["drill_pass"],
+}
+
+/** 评审真源（**architect 写面**；builder 技术上可写、流程上不得动）。 */
+export const PROVING_REVIEW_PATH = ".rddf/reviews/rollback-proving-review.md"
+
+/**
+ * `proving_debt` 的**键集闭集** —— 未知字段 ⇒ 红。
+ *
+ * ⚠ 为什么闭集：字段拼错（如 `retirement_require`）若被静默忽略 ⇒ 债务登记「看着齐了」，
+ *   而机器判不到 ⇒ 假绿。
+ */
+const PROVING_DEBT_KEYS: ReadonlySet<string> = new Set([
+  "kind",
+  "review_epoch",
+  "close_conditions",
+  "retirement_requires",
+  "evidence",
+  "since",
+])
+
+/**
+ * `proving` 条目的**结构化债务**（M10）—— `state=proving` 必填。
+ *
+ * ⚠ **唯一真源 = `registry.json`**；`.rddf/reviews/rollback-proving-review.md` 是评审真源，
+ *   registry 里的 `review_epoch` 只是它的**投影**（三方须精确相等）。
+ */
+export interface ProvingDebt {
+  kind: ProvingDebtKind
+  /** 当期评审 epoch（= `registry.proving_review_epoch` = 评审文件所载 N，三方精确相等）。 */
+  review_epoch: number
+  /** 关闭凭据的**声明集合**（机器只判形状，不作机器旁路）。 */
+  close_conditions: string[]
+  /** 上游依赖（registry `mechanism` 名；跨条目成 DAG）。仅 `upstream_consumer` 可带且必填。 */
+  retirement_requires?: string[]
+  /** 归一化相对路径的**普通文件**（人读叙事；不得自证）。 */
+  evidence?: string
+  /** 首次挂债日期（`YYYY-MM-DD`）。仅 `bootstrap` 可带且必填。 */
+  since?: string
+}
+
 export interface RegistryEntry {
   mechanism: string
   adr_primary: string
@@ -91,6 +155,12 @@ export interface RegistryEntry {
   retired_at?: string
   retired_evidence?: string
   notes?: string
+  /**
+   * **结构化债务**（M10 / V18）—— `state=proving` **必填**；非 `proving` 态**不得残留**。
+   *
+   * ⚠ 形状（唯一真源 = 本字段；旧债文件的对象数组形状**不兼容**）见 `ProvingDebt`。
+   */
+  proving_debt?: ProvingDebt
 }
 
 export interface RegistryFile {
@@ -98,6 +168,12 @@ export interface RegistryFile {
   entries: RegistryEntry[]
   /** V12：`verify.commands` 的**闭集**白名单（缺省空 ⇒ 只有 `DEFAULT_VERIFY` 合法）。 */
   verify_allowlist?: string[][]
+  /**
+   * M10 / V18：**评审周期 epoch 的投影**（真源 = `.rddf/reviews/rollback-proving-review.md`）。
+   *
+   * ⚠ 缺省按 `0`（= 无评审记录）；出现则须为 ≥1 整数（`parseRegistry` 判）。
+   */
+  proving_review_epoch?: number
 }
 
 export class RegistryError extends Error {
@@ -149,6 +225,19 @@ export function parseRegistry(raw: string): RegistryFile {
     }
     verifyAllowlist = r.verify_allowlist as string[][]
   }
+  // M10 / V18：顶层 `proving_review_epoch`（评审真源的**投影**）—— 出现则须为 ≥1 整数。
+  // ⚠ 缺省**不出现**（判据侧按 0 = 无评审记录处理）；显式写 `0` 是非法值（不是「缺省」的写法）。
+  let provingEpoch: number | undefined
+  if (r.proving_review_epoch !== undefined) {
+    const v = r.proving_review_epoch
+    if (typeof v !== "number" || !Number.isInteger(v) || v < 1) {
+      throw new RegistryError(
+        "schema_invalid",
+        `registry.proving_review_epoch 必须是 ≥1 的整数（实际 ${JSON.stringify(v)}）`,
+      )
+    }
+    provingEpoch = v
+  }
   const entries: RegistryEntry[] = []
   const seen = new Set<string>()
   for (const [i, raw2] of r.entries.entries()) {
@@ -175,7 +264,12 @@ export function parseRegistry(raw: string): RegistryFile {
     }
     entries.push(e as unknown as RegistryEntry)
   }
-  return { version: 1, entries, ...(verifyAllowlist !== undefined ? { verify_allowlist: verifyAllowlist } : {}) }
+  return {
+    version: 1,
+    entries,
+    ...(verifyAllowlist !== undefined ? { verify_allowlist: verifyAllowlist } : {}),
+    ...(provingEpoch !== undefined ? { proving_review_epoch: provingEpoch } : {}),
+  }
 }
 
 const isSha = (s: unknown): boolean => typeof s === "string" && /^[0-9a-f]{40}$/.test(s)
@@ -233,6 +327,97 @@ export interface CheckOptions {
    *   （补上「`sha` 与哈希各说各话」的那个窗口，见 ADR U10②）。
    */
   readAt?: (sha: string, rel: string) => string | null
+}
+
+// ── M10 / V18：评审真源的解析（周期面）──────────────────────────────────
+
+/** 合法**日历日期**（`2026-13-01` / `2026-02-30` 之类 ⇒ false）。 */
+export function isCalendarDate(s: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false
+  const [y, m, d] = s.split("-").map(Number)
+  if (m < 1 || m > 12 || d < 1) return false
+  const dt = new Date(Date.UTC(y, m - 1, d))
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d
+}
+
+export interface ProvingReview {
+  /** 当期评审 epoch（N ≥ 1）。 */
+  epoch: number
+  /** 当期评审日期（合法日历日期）。 */
+  date: string
+  /** 当期**长期债名单**（机制名 → kind）。 */
+  members: Map<string, ProvingLongTermKind>
+}
+
+/**
+ * 解析评审真源 `.rddf/reviews/rollback-proving-review.md`（M10 / V18）。
+ *
+ * 判据（ADR D5b）：
+ * - **恰好 1 个** `<!-- proving-review-epoch: <N> -->`（N ≥ 1 整数）；
+ * - **恰好 1 个** `<!-- proving-review-date: YYYY-MM-DD -->`（合法日历日期）；
+ * - 名单逐行 `- <mechanism> <kind>`（**恰好两个 token**；kind ∈ {`upstream_consumer`, `interlocked`}；
+ *   `bootstrap` 出现在名单 ⇒ 红 —— bootstrap 只能当期）；
+ * - 机制在名单内不重复；
+ * - 容忍：空行、标题行（`#` 开头）、HTML 注释行；行尾空白与 CRLF 归一。
+ *
+ * ⚠ 非法 ⇒ 抛 `RegistryError`（由调用方转成 `M10` problem —— **不**让整个 registry 不可判）。
+ */
+export function parseProvingReview(raw: string): ProvingReview {
+  const norm = raw.replace(/\r\n/g, "\n")
+  const epochs = [...norm.matchAll(/<!--\s*proving-review-epoch:\s*([^\s>]+)\s*-->/g)].map((m) => m[1]!)
+  if (epochs.length !== 1) {
+    throw new RegistryError(
+      "schema_invalid",
+      `评审真源的 proving-review-epoch 注释必须恰好 1 个（实际 ${epochs.length} 个）`,
+    )
+  }
+  const epoch = Number(epochs[0])
+  if (!/^\d+$/.test(epochs[0]!) || !Number.isInteger(epoch) || epoch < 1) {
+    throw new RegistryError(
+      "schema_invalid",
+      `评审真源的 proving-review-epoch 必须是 ≥1 的十进制整数（实际 ${epochs[0]}）`,
+    )
+  }
+  const dates = [...norm.matchAll(/<!--\s*proving-review-date:\s*([^\s>]+)\s*-->/g)].map((m) => m[1]!)
+  if (dates.length !== 1) {
+    throw new RegistryError(
+      "schema_invalid",
+      `评审真源的 proving-review-date 注释必须恰好 1 个（实际 ${dates.length} 个）`,
+    )
+  }
+  if (!isCalendarDate(dates[0]!)) {
+    throw new RegistryError(
+      "schema_invalid",
+      `评审真源的 proving-review-date 必须是合法日历日期（实际 ${dates[0]}）`,
+    )
+  }
+  const members = new Map<string, ProvingLongTermKind>()
+  for (const line of norm.split("\n")) {
+    const t = line.trim()
+    if (t === "") continue
+    if (t.startsWith("#")) continue // 标题行
+    if (t.startsWith("<!--")) continue // HTML 注释行
+    const m = /^-\s+(\S+)\s+(\S+)\s*$/.exec(t)
+    if (!m) {
+      throw new RegistryError(
+        "schema_invalid",
+        `评审真源的名单行格式非法（须为 "- <mechanism> <kind>"）：${t}`,
+      )
+    }
+    const mechanism = m[1]!
+    const kind = m[2]!
+    if (kind !== "upstream_consumer" && kind !== "interlocked") {
+      throw new RegistryError(
+        "schema_invalid",
+        `评审真源的名单 kind 非法：${kind}（闭集：upstream_consumer | interlocked；bootstrap 只允许当期，不进名单）`,
+      )
+    }
+    if (members.has(mechanism)) {
+      throw new RegistryError("schema_invalid", `评审真源的名单机制重复：${mechanism}`)
+    }
+    members.set(mechanism, kind)
+  }
+  return { epoch, date: dates[0]!, members }
 }
 
 export function checkRegistry(root: string, reg: RegistryFile, opts: CheckOptions = {}): RegistryCheckResult {
@@ -570,6 +755,251 @@ export function checkRegistry(root: string, reg: RegistryFile, opts: CheckOption
     }
   }
 
+  // ── M10 / V18：`proving` 债务结构化 + 评审周期 ──────────────────────────
+  // ⚠ 判据面 = **形状 / 周期 / DAG / 证据存在**；**语义面**（评审是否真发生、依赖边是否真对应、
+  //   `since` 是否伪造、手工 `proving→active` 的上游前置）⇒ **U14 人审**，机器不覆盖。
+  {
+    const m10 = (mechanism: string, detail: string) => problems.push({ code: "M10", mechanism, detail })
+    const mechanismSet = new Set(reg.entries.map((e) => e.mechanism))
+    const isPlainFile = (rel: string): boolean => {
+      try {
+        return statSync(abs(rel)).isFile()
+      } catch {
+        return false
+      }
+    }
+    /** `evidence` 的形状判据（归一化相对路径的**普通文件**，且不得自证）。 */
+    const evidenceProblem = (evidence: unknown, adrPrimary: string): string | null => {
+      if (typeof evidence !== "string" || evidence.length === 0) return "evidence 必须是非空字符串"
+      if (path.isAbsolute(evidence)) return `evidence 不得是绝对路径：${evidence}`
+      if (evidence.split("/").some((seg) => seg === "..")) return `evidence 不得含 ".."：${evidence}`
+      if (normRel(evidence) !== evidence) {
+        return `evidence 必须是归一化相对路径（normRel(p)===p）：${evidence}`
+      }
+      const rootAbs = path.resolve(root)
+      const resolved = path.resolve(root, evidence)
+      if (resolved !== rootAbs && !resolved.startsWith(rootAbs + path.sep)) {
+        return `evidence 不得解析出仓：${evidence}`
+      }
+      if (!isPlainFile(evidence)) return `evidence 必须指向存在的**普通文件**（目录不算）：${evidence}`
+      if (normRel(evidence) === normRel(adrPrimary)) {
+        return `evidence 不得指向自身 adr_primary（自证不算证据）：${evidence}`
+      }
+      if (normRel(evidence) === normRel(REGISTRY_PATH)) {
+        return `evidence 不得指向 registry.json（自证不算证据）：${evidence}`
+      }
+      return null
+    }
+
+    // ① 非 `proving` 态**不得残留** `proving_debt`（表态与债务必须一致）
+    for (const e of reg.entries) {
+      if (e.proving_debt !== undefined && e.state !== "proving") {
+        m10(e.mechanism, `非 proving 态残留 proving_debt（当前 state=${e.state}）⇒ 债务必须与状态一致`)
+      }
+    }
+    // ② `proving` 条目**必挂** `proving_debt`
+    for (const e of reg.entries) {
+      if (e.state === "proving" && !e.proving_debt) {
+        m10(e.mechanism, "proving 条目缺 proving_debt（M10：债务必填）")
+      }
+    }
+
+    // ③ 逐条判别联合
+    for (const e of reg.entries) {
+      const debt = e.proving_debt as unknown as Record<string, unknown> | undefined
+      if (!debt) continue
+      for (const k of Object.keys(debt)) {
+        if (!PROVING_DEBT_KEYS.has(k)) m10(e.mechanism, `proving_debt 含未知字段：${k}（键集闭集）`)
+      }
+      const kind = debt.kind
+      if (typeof kind !== "string" || !(PROVING_DEBT_KINDS as readonly string[]).includes(kind)) {
+        m10(e.mechanism, `proving_debt.kind 非法：${JSON.stringify(kind)}（闭集：${PROVING_DEBT_KINDS.join(" | ")}）`)
+        continue // kind 非法 ⇒ 逐 kind 约束无从判（已报红）
+      }
+      if (typeof debt.review_epoch !== "number" || !Number.isInteger(debt.review_epoch) || debt.review_epoch < 1) {
+        m10(e.mechanism, `proving_debt.review_epoch 必须是 ≥1 的整数（实际 ${JSON.stringify(debt.review_epoch)}）`)
+      }
+      const ccRaw = debt.close_conditions
+      const cc: string[] =
+        Array.isArray(ccRaw) && ccRaw.every((x) => typeof x === "string") ? (ccRaw as string[]) : []
+      if (!Array.isArray(ccRaw) || ccRaw.length === 0 || cc.length !== ccRaw.length) {
+        m10(e.mechanism, "proving_debt.close_conditions 必须是非空字符串数组")
+      } else {
+        const dup = cc.filter((x, i) => cc.indexOf(x) !== i)
+        if (dup.length > 0) m10(e.mechanism, `proving_debt.close_conditions 重复：${[...new Set(dup)].join(", ")}`)
+        // ⚠ 越界判定**按 kind 取子集**（不是全集）—— 否则 `upstream_consumer` 带
+        //   `drill_pass` 会零报错通过（跨 kind 子集渗透 ⇒ 假绿）。
+        const allowedCc = PROVING_CLOSE_CONDITIONS_BY_KIND[kind as ProvingDebtKind]
+        const bad = cc.filter((x) => !allowedCc.includes(x))
+        if (bad.length > 0) {
+          m10(
+            e.mechanism,
+            `proving_debt.close_conditions 越界（kind=${kind}）：${bad.join(", ")}（允许集：${allowedCc.join(" | ")}）`,
+          )
+        }
+      }
+      const rrRaw = debt.retirement_requires
+      const rr: string[] =
+        Array.isArray(rrRaw) && rrRaw.every((x) => typeof x === "string" && x.length > 0) ? (rrRaw as string[]) : []
+      if (rrRaw !== undefined) {
+        if (!Array.isArray(rrRaw) || rr.length !== rrRaw.length) {
+          m10(e.mechanism, "proving_debt.retirement_requires 必须是非空字符串组成的数组")
+        } else {
+          const dup = rr.filter((x, i) => rr.indexOf(x) !== i)
+          if (dup.length > 0) m10(e.mechanism, `proving_debt.retirement_requires 重复：${[...new Set(dup)].join(", ")}`)
+          for (const t of rr) {
+            if (t === e.mechanism) m10(e.mechanism, `proving_debt.retirement_requires 自指：${t}`)
+            else if (!mechanismSet.has(t)) m10(e.mechanism, `proving_debt.retirement_requires 指向不存在的机制：${t}`)
+          }
+        }
+      }
+      if (debt.evidence !== undefined) {
+        const p = evidenceProblem(debt.evidence, e.adr_primary)
+        if (p) m10(e.mechanism, `proving_debt.${p}`)
+      }
+      if (debt.since !== undefined && (typeof debt.since !== "string" || !isCalendarDate(debt.since))) {
+        m10(e.mechanism, `proving_debt.since 必须是合法日历日期（YYYY-MM-DD；实际 ${JSON.stringify(debt.since)}）`)
+      }
+      // 逐 kind 的专属约束（判别联合）
+      if (kind === "upstream_consumer") {
+        if (rrRaw === undefined || rr.length === 0) m10(e.mechanism, "upstream_consumer 的 retirement_requires 必须非空")
+        if (!cc.includes("upstream_retired")) {
+          m10(e.mechanism, "upstream_consumer 的 close_conditions 必须含 upstream_retired")
+        }
+        if (debt.evidence === undefined) m10(e.mechanism, "upstream_consumer 缺 evidence")
+        if (debt.since !== undefined) m10(e.mechanism, "upstream_consumer 不得带 since（since 只属 bootstrap）")
+      } else if (kind === "interlocked") {
+        if (rrRaw !== undefined) m10(e.mechanism, "interlocked 不得带 retirement_requires（无单向解）")
+        if (cc.length !== 1 || cc[0] !== "adr_decision") {
+          m10(e.mechanism, `interlocked 的 close_conditions 必须恰为 ["adr_decision"]（实际 ${JSON.stringify(ccRaw)}）`)
+        }
+        if (debt.evidence === undefined) m10(e.mechanism, "interlocked 缺 evidence")
+        if (debt.since !== undefined) m10(e.mechanism, "interlocked 不得带 since（since 只属 bootstrap）")
+      } else {
+        // bootstrap
+        if (rrRaw !== undefined) m10(e.mechanism, "bootstrap 不得带 retirement_requires")
+        if (cc.length !== 1 || cc[0] !== "drill_pass") {
+          m10(e.mechanism, `bootstrap 的 close_conditions 必须恰为 ["drill_pass"]（实际 ${JSON.stringify(ccRaw)}）`)
+        }
+        if (debt.since === undefined) m10(e.mechanism, "bootstrap 缺 since（首次挂债日期）")
+      }
+    }
+
+    // ④ `retirement_requires` 跨条目必须成 **DAG**（成环 ⇒ 红）
+    {
+      const edges = new Map<string, string[]>()
+      for (const e of reg.entries) {
+        const debt = e.proving_debt as unknown as Record<string, unknown> | undefined
+        const rrRaw = debt?.retirement_requires
+        if (!Array.isArray(rrRaw)) continue
+        const targets = (rrRaw as unknown[]).filter((t): t is string => typeof t === "string" && t !== e.mechanism)
+        if (targets.length > 0) edges.set(e.mechanism, targets)
+      }
+      const mark = new Map<string, 0 | 1 | 2>() // 0=未访问 1=在栈 2=已完成
+      const stack: string[] = []
+      const visit = (n: string): string[] | null => {
+        const s = mark.get(n) ?? 0
+        if (s === 1) return [...stack.slice(stack.indexOf(n)), n]
+        if (s === 2) return null
+        mark.set(n, 1)
+        stack.push(n)
+        for (const t of edges.get(n) ?? []) {
+          const cyc = visit(t)
+          if (cyc) return cyc
+        }
+        stack.pop()
+        mark.set(n, 2)
+        return null
+      }
+      for (const n of edges.keys()) {
+        const cyc = visit(n)
+        if (cyc) {
+          m10(n, `retirement_requires 跨条目成环（必须是 DAG）：${cyc.join(" → ")}`)
+          break
+        }
+      }
+    }
+
+    // ⑤ 评审周期（真源 = `.rddf/reviews/rollback-proving-review.md`；registry 只是投影）
+    {
+      const hasDebt = reg.entries.some((e) => e.proving_debt !== undefined)
+      const reviewExists = exists(PROVING_REVIEW_PATH)
+      const topEpoch = reg.proving_review_epoch ?? 0
+      let review: ProvingReview | null = null
+      if (reviewExists) {
+        try {
+          review = parseProvingReview(read(PROVING_REVIEW_PATH))
+        } catch (e: any) {
+          problems.push({
+            code: "M10",
+            mechanism: PROVING_REVIEW_PATH,
+            detail: `评审真源非法：${e?.message ?? e}`,
+          })
+        }
+      }
+      if (hasDebt && !reviewExists) {
+        m10(
+          PROVING_REVIEW_PATH,
+          "存在 proving_debt ⇒ 评审真源必须存在（首次挂任一 proving_debt 必须同批建评审文件 + 写顶层投影）",
+        )
+      }
+      if (!reviewExists && !hasDebt && topEpoch !== 0) {
+        m10(REGISTRY_PATH, `顶层 proving_review_epoch=${topEpoch} 但评审真源不存在（投影无源）`)
+      }
+      if (!review) {
+        if (hasDebt) m10(REGISTRY_PATH, "存在 proving_debt ⇒ 顶层 proving_review_epoch 必填（评审真源的投影）")
+      } else {
+        if (topEpoch !== review.epoch) {
+          m10(
+            REGISTRY_PATH,
+            `顶层 proving_review_epoch（${topEpoch}）≠ 评审真源 epoch（${review.epoch}）⇒ 投影须精确相等`,
+          )
+        }
+        for (const e of reg.entries) {
+          const debt = e.proving_debt as unknown as Record<string, unknown> | undefined
+          if (!debt) continue
+          if (debt.review_epoch !== review.epoch) {
+            m10(
+              e.mechanism,
+              `proving_debt.review_epoch（${String(debt.review_epoch)}）≠ 当期评审 epoch（${review.epoch}）⇒ 三方须精确相等`,
+            )
+          }
+        }
+        // 名单 ↔ 长期债**双向相等**且 kind 一致
+        const longTerm = new Map<string, ProvingLongTermKind>()
+        for (const e of reg.entries) {
+          const kind = (e.proving_debt as unknown as Record<string, unknown> | undefined)?.kind
+          if (kind === "upstream_consumer" || kind === "interlocked") longTerm.set(e.mechanism, kind)
+        }
+        for (const [m, kind] of longTerm) {
+          const listed = review.members.get(m)
+          if (!listed) m10(m, `长期债（${kind}）不在当期评审名单 ⇒ 名单须同步`)
+          else if (listed !== kind) m10(m, `长期债 kind（${kind}）≠ 评审名单 kind（${listed}）⇒ 须一致`)
+        }
+        for (const [m, kind] of review.members) {
+          const actual = longTerm.get(m)
+          if (!actual) m10(m, `评审名单里的机制没有对应的长期债（名单 kind=${kind}）⇒ 名单须同步`)
+          else if (actual !== kind) m10(m, `评审名单 kind（${kind}）≠ registry 长期债 kind（${actual}）`)
+        }
+        // `bootstrap`：不入名单 + `since` 不早于评审日期（同日允许）
+        for (const e of reg.entries) {
+          const debt = e.proving_debt as unknown as Record<string, unknown> | undefined
+          if (!debt || debt.kind !== "bootstrap") continue
+          if (review.members.has(e.mechanism)) {
+            m10(e.mechanism, "bootstrap 不得进当期评审名单（只允许当期）")
+          }
+          const since = debt.since
+          if (typeof since === "string" && isCalendarDate(since) && since < review.date) {
+            m10(
+              e.mechanism,
+              `bootstrap 的 since（${since}）早于当期评审日期（${review.date}）⇒ 跨评审日的 bootstrap 须重新定性`,
+            )
+          }
+        }
+      }
+    }
+  }
+
   // ── M7 债文件集合 == unmanifested 集合（双向）──────────────────────────────
   const pendingFiles = listDir(root, PENDING_DIR).filter((f) => f.endsWith(".md"))
   const unmanifested = new Set(reg.entries.filter((e) => e.state === "unmanifested").map((e) => e.mechanism))
@@ -599,21 +1029,95 @@ export function checkRegistry(root: string, reg: RegistryFile, opts: CheckOption
     }
   }
 
-  // ── V12（M5 的可执行形态 · 2026-12-27 补）：verify.commands 须至少一条 == DEFAULT_VERIFY
-  //    或 ∈ registry.verify_allowlist（闭集白名单，缺省空）。
+  // ── V12（M5 的可执行形态 · 2026-12-27 第 9 轮收窄）：verify.commands 须**必含** DEFAULT_VERIFY
+  //    且**每条** ∈ {DEFAULT_VERIFY} ∪ verify_allowlist（闭集白名单，缺省空）。
+  //    ⚠ **旧口径**（`some(...) == DEFAULT_VERIFY || ∈ allowlist`）允许「清单只留一条收窄命令、
+  //      把默认整包验证删掉」而仍绿 ⇒ 收窄（ADR 第 9 轮 M5 / V12）。
   //    ⚠ 口径与 M5 / rollback-manifests 的 V4 一致：**须显式声明**命令（缺省/空 ⇒ 不通过）。
   //    执行层 `verifyCommands()` 的 `?? DEFAULT_VERIFY` 是另一层行为，不作登记口径。
   const sameCmd = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i])
   const allowCmd = reg.verify_allowlist ?? []
+  const allowedCmds = [...DEFAULT_VERIFY, ...allowCmd]
   for (const [name, { m }] of manifests) {
     const cmds = m.verify?.commands ?? []
-    const ok = cmds.some((c) => DEFAULT_VERIFY.some((d) => sameCmd(c, d)) || allowCmd.some((d) => sameCmd(c, d)))
-    if (!ok) {
+    if (cmds.length === 0) {
+      problems.push({ code: "V12", mechanism: name, detail: "verify.commands 为空（须显式声明验证命令）" })
+      continue
+    }
+    if (!cmds.some((c) => DEFAULT_VERIFY.some((d) => sameCmd(c, d)))) {
       problems.push({
         code: "V12",
         mechanism: name,
-        detail: "verify.commands 没有任何一条 == DEFAULT_VERIFY 或 ∈ registry.verify_allowlist（闭集白名单；不得收窄验证面）",
+        detail: "verify.commands 必须至少一条 == DEFAULT_VERIFY（bun test tests/）",
       })
+    }
+    if (!cmds.every((c) => allowedCmds.some((d) => sameCmd(c, d)))) {
+      problems.push({
+        code: "V12",
+        mechanism: name,
+        detail: "verify.commands 的每一条都必须 ∈ {DEFAULT_VERIFY} ∪ registry.verify_allowlist（闭集白名单；不得收窄验证面）",
+      })
+    }
+  }
+
+  // ── V12（allowlist 的 argv 形态约束 · ADR 第 9 轮）─────────────────────────
+  // ⚠ 为什么在这里判（不在 `parseRegistry`）：部分约束需要**文件系统**（脚本文件是否存在）
+  //   ⇒ `parseRegistry`（无 root）判不了 ⇒ 形态约束归 `checkRegistry`。
+  // ⚠ 白名单是**补充**命令闭集（不替代 `DEFAULT_VERIFY`）⇒ 白名单自身也须形态合法，
+  //   否则「往白名单里塞 `bash -c true`」就是一条现成的假验证通道。
+  // ⚠ 粘连形（`-ctrue` / `--eval=…`）与 stdin 形（`-`）一并禁 —— 否则「禁内联执行」可被
+  //   绕过（`bash -ctrue` 与 `bash -c true` 同义；`--eval=x` 与 `--eval x` 同义）。
+  {
+    const ALLOWED_ARGV0 = ["bun", "bash", "node", "python3"]
+    /**
+     * 禁「内联执行」的 token 形态（独立 / 单横线前缀粘连 / `--eval=` / stdin）。
+     *
+     * ⚠ **已知残留（如实登记，不宣称已封死）**：**短选项簇**（如 `-lc` = `-l` + `-c`）
+     *   不被本规则拦（`bash -lc true <script>` 与 `bash -c true` 同义）。
+     *   ⇒ 不在此用「单横线内任意位置含 c/e/p」的粗正则收口 —— 那会误伤带参数的合法短选项
+     *   （如 `-r<module>`）；彻底封死需**按解释器维护允许 flag 的闭集**（另案）。
+     *   ⇒ 残留的影响面受限：`DEFAULT_VERIFY` **必含** + drill **执行全部**命令且任一非 0 即 break
+     *   ⇒ 白名单命令只可能**追加**一条信号，**不能替代**全量套件。
+     */
+    const isInlineExecFlag = (t: string): boolean =>
+      t === "-" ||
+      t === "--eval" ||
+      t.startsWith("--eval=") ||
+      ["-c", "-e", "-p"].some((f) => t === f || t.startsWith(f))
+    const isRepoScriptFile = (p: string): boolean => {
+      const n = normRel(p)
+      if (!/^(tests|scripts)\//.test(n)) return false
+      try {
+        return statSync(abs(n)).isFile()
+      } catch {
+        return false
+      }
+    }
+    for (const [i, argv] of allowCmd.entries()) {
+      const label = `registry.verify_allowlist[${i}]`
+      const bad = (detail: string) => problems.push({ code: "V12", mechanism: label, detail })
+      if (!ALLOWED_ARGV0.includes(argv[0] ?? "")) {
+        bad(`argv[0] 非法：${argv[0]}（闭集：${ALLOWED_ARGV0.join(" | ")}）`)
+        continue
+      }
+      if (argv[0] === "bun") {
+        if (argv.length < 2) {
+          bad("bun 命令缺第二 token（须为 test 或存在的 scripts/、tests/ 普通文件）")
+        } else if (argv[1] !== "test" && !isRepoScriptFile(argv[1])) {
+          bad(`bun 的第二 token 必须是 test 或存在的 scripts/、tests/ 普通文件：${argv[1]}`)
+        }
+        continue
+      }
+      // shell / 解释器：首个脚本操作数之前禁内联执行参数，且须含至少一个存在的脚本普通文件
+      const operand = argv.findIndex((t, idx) => idx >= 1 && isRepoScriptFile(t))
+      if (operand < 0) {
+        bad("argv 须含至少一个存在的 tests/、scripts/ 普通文件（目录不算）")
+        continue
+      }
+      const forbidden = argv.slice(1, operand).filter((t) => isInlineExecFlag(t))
+      if (forbidden.length > 0) {
+        bad(`首个脚本操作数之前禁 ${forbidden.join(" / ")}（禁内联执行）`)
+      }
     }
   }
 
