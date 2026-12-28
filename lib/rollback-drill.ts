@@ -32,6 +32,8 @@
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
+// 占槽状态集（单源）：活跃写入者 = 仍占槽（`dispatching` / `active`）的条目
+import { SLOT_OCCUPYING } from "./delegate-core.ts"
 
 export class DrillError extends Error {
   constructor(
@@ -223,12 +225,63 @@ export function parseManifest(raw: string): Manifest {
   }
 }
 
-export type ProblemKind = "missing_file" | "find_count" | "path_overlap" | "retire_invalid"
+export type ProblemKind = "missing_file" | "find_count" | "path_overlap" | "retire_invalid" | "drain_blocked"
 
 export interface DrillProblem {
   kind: ProblemKind
   path: string
   detail: string
+}
+
+/** 槽位登记面（`pair.json`）的仓库内相对路径。 */
+export const PAIR_REL = ".rddf/state/pair.json"
+
+/**
+ * **排空门**（`ADR-build-side-orchestration` D4/D10 / V12）：**活跃写入者未排空时不得回滚**。
+ *
+ * 判据 = `<root>/.rddf/state/pair.json` 里仍**占槽**（`SLOT_OCCUPYING`：`dispatching` / `active`）
+ * 的条目 ⇒ 返回 `drain_blocked` 问题（非空 ⇒ 拒回滚；先停止新提交并排空/确认活跃写入者）。
+ *
+ * - `pair.json` 缺失 ⇒ 无活跃写入者（`[]`）—— 隔离 clone 是干净树（`pair.json` gitignored）⇒ drill 不误红；
+ * - `pair.json` 损坏 / 不可解析 ⇒ **fail-closed**（无法确认已排空 ⇒ 按未排空处理）。
+ *
+ * ⚠ 检查对象必须是**要回滚的那个仓**（CLI 传 `mirrorRoot`），不是演练副本。
+ */
+export function drainGateProblems(root: string): DrillProblem[] {
+  const abs = path.resolve(root, PAIR_REL)
+  if (!existsSync(abs)) return []
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(readFileSync(abs, "utf8"))
+  } catch (e: any) {
+    return [
+      {
+        kind: "drain_blocked",
+        path: PAIR_REL,
+        detail: `pair.json 不是合法 JSON ⇒ 无法确认活跃写入者已排空（fail-closed）：${e?.message ?? e}`,
+      },
+    ]
+  }
+  const pairs =
+    parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as any).pairs && typeof (parsed as any).pairs === "object"
+        ? ((parsed as any).pairs as Record<string, unknown>)
+        : (parsed as Record<string, unknown>)
+      : {}
+  const out: DrillProblem[] = []
+  for (const [sid, entry] of Object.entries(pairs)) {
+    if (!entry || typeof entry !== "object") continue
+    const state = (entry as any).state
+    if (typeof state === "string" && (SLOT_OCCUPYING as readonly string[]).includes(state)) {
+      const wr = (entry as any).work_root
+      out.push({
+        kind: "drain_blocked",
+        path: PAIR_REL,
+        detail: `活跃写入者未排空：${sid}（state=${state}${typeof wr === "string" ? `，work_root=${wr}` : ""}）⇒ 先停止新提交并排空/确认活跃写入者后才可回滚`,
+      })
+    }
+  }
+  return out
 }
 
 /** 统计 `needle` 在 `haystack` 里的出现次数（不重叠）。 */

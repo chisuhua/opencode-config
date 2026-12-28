@@ -36,6 +36,7 @@ import { promisify } from "node:util"
 import {
   DrillError,
   applyDrill,
+  drainGateProblems,
   parseManifest,
   planDrill,
   seedDrillEnv,
@@ -118,6 +119,10 @@ try {
   throw e
 }
 
+// ③' 排空门（ADR-build-side-orchestration D4/D10 / V12）：活跃写入者未排空时不得回滚
+//    ⚠ 检查对象 = 真仓 `mirrorRoot`（不是后面的隔离 clone）
+const drainProblems = drainGateProblems(mirrorRoot)
+
 // ④ 隔离副本（真仓只读）
 const sandboxParent = mkdtempSync(path.join(tmpdir(), "rollback-drill-"))
 const cloneDir = path.join(sandboxParent, "repo")
@@ -139,7 +144,7 @@ if (relToTmp.startsWith("..") || path.isAbsolute(relToTmp) || path.resolve(clone
 // ⑤ 演练环境准备（补 clone 必然缺的 gitignored 运行态；不属于回滚步骤）+ 全量校验（不做部分应用）
 const seeded = seedDrillEnv(manifest, cloneDir)
 const plan = planDrill(manifest, cloneDir)
-const problems: DrillProblem[] = plan.problems
+const problems: DrillProblem[] = [...drainProblems, ...plan.problems]
 
 if (args.dryRun || problems.length > 0) {
   const payload = { mechanism: manifest.mechanism, ok: problems.length === 0, problems, seeded, clone: args.keep ? cloneDir : undefined }

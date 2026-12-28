@@ -2,7 +2,7 @@
   "version": 1,
   "mechanism": "build-side-orchestration",
   "adr": "docs/adr/ADR-build-side-orchestration.md",
-  "notes": "build 侧编排承接（ADR-build-side-orchestration，Accepted 2026-12-24）：build adapter 纯核 + 唯一原子准入点门面 + 双协议 contract test 基线（Task 1–3）+ D12 前置1 用户级输入编译/adapter 编排 API + 前置2 task_handle 映射持久化（`<stateRoot>/.rddf/state/task-handles/`）。回滚 = 删 adapter/测试文件 + 撤 tests/config-guards.test.ts EXPECTED.lib 登记 + 撤 lib/delegate-async.ts admitBuildTask 门面与 D12 前置1/2 新增段（导入/hook/Symbol/adapter API）+ 撤 .gitignore task-handles 段 + 撤 tests/README 新行 + 结构化退役本条目 + 删本清单；决策记录（ADR / change / 审稿与评估报告 / 计划）保留。⚠ 回滚顺序（ADR D4/D10 / V12）：先停止新提交并排空/确认活跃写入者 → 按本清单回退；活跃写入者未排空时不得回滚。⚠ Task 5（front 切换批）落地后须追加其锚点并同批重跑 drill。【2026-12-25 Task 6 机制面最小切片已落地】四个异步工具的 **D3 形状实现**就位（`dispatchD3ToolDefinition`/`sessionsD3ToolDefinition`/`suspendD3ToolDefinition`/`cancelD3ToolDefinition`；**切面未生效 ⇒ 注册面逐字未改**，`plugins/delegate.ts` 仍注册旧形状实现 ⇒ front 行为零变化；D3 段含 `submitAndWaitBuildTask` = submit+wait 的 D2 信封映射，**证据通道缺口见 readiness 登记**）；`lib/build-adapter.ts` 增 `terminal` 权威终态覆盖（回滚即删）；新增 `tests/front-d3-tool-surface.test.ts`（D3 面正/负向用例，**回滚即删**）。⚠ `plugins/delegate.ts` / `tests/delegate-async.test.ts` / `tests/probes/probe-cancel-release.ts` **逐字未改**（⇒ 组清单 `delegate-slot-kernel.json` 与其它清单的锚点保持有效）。retire 自己 + 删本清单文件。 **2026-12-26（D13.1 机制批 · 隔离开关 + 墓碑无出边）**：目标态 D3 控制路径的 `cancel` 对 `suspended` 条目**真终止**（墓碑）⇒ ① `cancelToolDefinition` 增**隔离开关**（legacy 注册路径**不传** ⇒ 逐字保持 S5）；② 授权释放的 `suspended` 早退**可放行**（期望状态集含 `suspended`；⚠ 只扩集合不生效 ⇒ 早退须显式放行）；③ 映射层「真终止 ⇒ `succeeded`」；④ 「墓碑无出边」写面守卫（认领锁内拒墓碑 / 状态回填禁回翻 / 同步 `delegate(resume_session)` 硬拒）⇒ 锚点逐字漂移（`controlBuildTask` 块落在既有锚点内）⇒ **清单内容实质改动** ⇒ 按 ADR D5 **撤 `last_drill` 退 `proving`**；演练（隔离副本）后回填并转回 `active`。 **2026-12-26（D13.2 机制批 · G-1）**：D2 信封升 `schema_version=3` + 可选 `delivery_evidence`（契约文档升 v3 + `lib/front-contract.ts` `validateDeliveryEvidence` + `lib/build-adapter.ts` 生产者 + `lib/delegate-async.ts` `submitAndWaitBuildTask` 本轮基线/窗口归因/落定判据）；测试夹具迁 v3 + V27 行为判据 ⇒ 清单锚点重切（导入块 / dispatch persist `await` / `submitBuildTask` 基线捕获段 / `submitAndWaitBuildTask` 新实现 + 尾部证据装配段）⇒ 清单内容实质改动 ⇒ 按 ADR D5 **撤 `last_drill` 退 `proving`**；同批隔离副本 drill PASS 后回填 `last_drill` 并转回 `active`。 **2026-12-27（切面批 · D12 注册面切 D3）**：治理面（`prompts/front.md` / `prompts/plan.md` / `tests/config-guards.test.ts`）+ 机制面（`plugins/delegate.ts` 注册面切 D3 工厂 + `lib/delegate-async.ts` 的 D3 description / 注释块同步）+ 消费面（`docs/front-delegate-*.md` / `openspec/changes/build-side-orchestration-adr/design.md` / `.rddf/plans/build-side-orchestration-task5-p1.md`）同批落 ⇒ 清单锚点**逐份重切**（find 锚到当前内容，replace 保持回退目标；分块 ≤ 基线 maxLen，基线未抬）⇒ **清单内容实质改动** ⇒ 按 ADR D5 **撤 `last_drill` 退 `proving`**；下一步：同批隔离副本 drill → 回填 `last_drill{sha,at,result,content_hash}` → 转回 `active`。 **2026-12-27 回填**：隔离副本演练（基线 `f1efb58a`）**PASS**（回滚后 `bun test tests/` exit 0）⇒ 已回填 `last_drill` 并转回 `active`。",
+  "notes": "build 侧编排承接（ADR-build-side-orchestration，Accepted 2026-12-24）：build adapter 纯核 + 唯一原子准入点门面 + 双协议 contract test 基线（Task 1–3）+ D12 前置1 用户级输入编译/adapter 编排 API + 前置2 task_handle 映射持久化（`<stateRoot>/.rddf/state/task-handles/`）。回滚 = 删 adapter/测试文件 + 撤 tests/config-guards.test.ts EXPECTED.lib 登记 + 撤 lib/delegate-async.ts admitBuildTask 门面与 D12 前置1/2 新增段（导入/hook/Symbol/adapter API）+ 撤 .gitignore task-handles 段 + 撤 tests/README 新行 + 结构化退役本条目 + 删本清单；决策记录（ADR / change / 审稿与评估报告 / 计划）保留。⚠ 回滚顺序（ADR D4/D10 / V12）：先停止新提交并排空/确认活跃写入者 → 按本清单回退；活跃写入者未排空时不得回滚。⚠ Task 5（front 切换批）落地后须追加其锚点并同批重跑 drill。【2026-12-25 Task 6 机制面最小切片已落地】四个异步工具的 **D3 形状实现**就位（`dispatchD3ToolDefinition`/`sessionsD3ToolDefinition`/`suspendD3ToolDefinition`/`cancelD3ToolDefinition`；**切面未生效 ⇒ 注册面逐字未改**，`plugins/delegate.ts` 仍注册旧形状实现 ⇒ front 行为零变化；D3 段含 `submitAndWaitBuildTask` = submit+wait 的 D2 信封映射，**证据通道缺口见 readiness 登记**）；`lib/build-adapter.ts` 增 `terminal` 权威终态覆盖（回滚即删）；新增 `tests/front-d3-tool-surface.test.ts`（D3 面正/负向用例，**回滚即删**）。⚠ `plugins/delegate.ts` / `tests/delegate-async.test.ts` / `tests/probes/probe-cancel-release.ts` **逐字未改**（⇒ 组清单 `delegate-slot-kernel.json` 与其它清单的锚点保持有效）。retire 自己 + 删本清单文件。 **2026-12-26（D13.1 机制批 · 隔离开关 + 墓碑无出边）**：目标态 D3 控制路径的 `cancel` 对 `suspended` 条目**真终止**（墓碑）⇒ ① `cancelToolDefinition` 增**隔离开关**（legacy 注册路径**不传** ⇒ 逐字保持 S5）；② 授权释放的 `suspended` 早退**可放行**（期望状态集含 `suspended`；⚠ 只扩集合不生效 ⇒ 早退须显式放行）；③ 映射层「真终止 ⇒ `succeeded`」；④ 「墓碑无出边」写面守卫（认领锁内拒墓碑 / 状态回填禁回翻 / 同步 `delegate(resume_session)` 硬拒）⇒ 锚点逐字漂移（`controlBuildTask` 块落在既有锚点内）⇒ **清单内容实质改动** ⇒ 按 ADR D5 **撤 `last_drill` 退 `proving`**；演练（隔离副本）后回填并转回 `active`。 **2026-12-26（D13.2 机制批 · G-1）**：D2 信封升 `schema_version=3` + 可选 `delivery_evidence`（契约文档升 v3 + `lib/front-contract.ts` `validateDeliveryEvidence` + `lib/build-adapter.ts` 生产者 + `lib/delegate-async.ts` `submitAndWaitBuildTask` 本轮基线/窗口归因/落定判据）；测试夹具迁 v3 + V27 行为判据 ⇒ 清单锚点重切（导入块 / dispatch persist `await` / `submitBuildTask` 基线捕获段 / `submitAndWaitBuildTask` 新实现 + 尾部证据装配段）⇒ 清单内容实质改动 ⇒ 按 ADR D5 **撤 `last_drill` 退 `proving`**；同批隔离副本 drill PASS 后回填 `last_drill` 并转回 `active`。 **2026-12-27（切面批 · D12 注册面切 D3）**：治理面（`prompts/front.md` / `prompts/plan.md` / `tests/config-guards.test.ts`）+ 机制面（`plugins/delegate.ts` 注册面切 D3 工厂 + `lib/delegate-async.ts` 的 D3 description / 注释块同步）+ 消费面（`docs/front-delegate-*.md` / `openspec/changes/build-side-orchestration-adr/design.md` / `.rddf/plans/build-side-orchestration-task5-p1.md`）同批落 ⇒ 清单锚点**逐份重切**（find 锚到当前内容，replace 保持回退目标；分块 ≤ 基线 maxLen，基线未抬）⇒ **清单内容实质改动** ⇒ 按 ADR D5 **撤 `last_drill` 退 `proving`**；下一步：同批隔离副本 drill → 回填 `last_drill{sha,at,result,content_hash}` → 转回 `active`。 **2026-12-27 回填**：隔离副本演练（基线 `f1efb58a`）**PASS**（回滚后 `bun test tests/` exit 0）⇒ 已回填 `last_drill` 并转回 `active`。 **2026-12-28（AC-7 修复批 · 切换回滚安全）**：① 补 `prompts/front.md` / `prompts/plan.md`（+ 消费面 `docs/front-delegate-*.md`）的切面回退锚点（分块 find 锚当前内容、replace 回退到 `f1efb58^` 的切前口径；sep=0 / pipe=1 / maxLen ≤ 2892 未超基线）；② 修正 `tests/config-guards.test.ts` 回滚锚点 —— 回滚后精确还原 `f1efb58^` 版本的「D12 front 目标态治理（门槛前非执行）」守卫 + AC2 / AC12 / GATE 断言（prompt / runtime / 守卫一致，且该守卫会抓「prompt 宣称异步面 D3 现行而 runtime legacy」的错位）；`tests/delegate-async.test.ts` 两处 D3 口径断言同批回退；③ 排空门：`lib/rollback-drill.ts::drainGateProblems` + `scripts/rollback-drill.ts` 在应用前检查真仓 `pair.json` 活跃写入者（`dispatching`/`active`）⇒ `drain_blocked` 拒回滚（测试见 `tests/rollback-drill.test.ts`）；④ 按 V8 撤 `last_drill` 退 `proving` → commit → 隔离副本 drill PASS → 回填 `last_drill` 转 `active`。",
   "retire": [
     "build-side-orchestration"
   ],
@@ -19,8 +19,738 @@
   ],
   "edits": [
     {
+      "path": "prompts/front.md",
+      "find": "| **实施性** | 文件变更（\"改 / 加 / 修 / 跑测试 / 提交前检查\"） | 要等结果：`delegate`（agent=`build`）；并发多任务：`dispatch`（见 §2.2）。**派发时按 `role_class` 选类**（§3.1）：实施 ⇒ `builder`；写改 ADR / 架构文档（**架构决策落盘**）⇒ `architect`；只取证判决 ⇒ `verifier`。⚠ **只有同步面 `delegate` 能选类**；异步面 `dispatch` 恒为 `builder`（**类选择由 adapter 派生**，front 不选）⇒ 要派 architect / verifier **走同步面** |",
+      "replace": "| **实施性** | 文件变更（\"改 / 加 / 修 / 跑测试 / 提交前检查\"） | 要等结果：`delegate`（agent=`build`）；并发多任务：`dispatch`（见 §2.2）。**派发时按 `role_class` 选类**（§3.1）：实施 ⇒ `builder`；写改 ADR / 架构文档（**架构决策落盘**）⇒ `architect`；只取证判决 ⇒ `verifier` |"
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "- **名册里没有 ≠ 从未派发**：异步面 `sessions` 列的是**持久化的任务标识记录**（按 TTL 保留）⇒ 后端被外部删除后，它**仍在名册**、状态显示 `unknown`（不是「消失」）；索引写失败也会缺失。⇒ 「某个 id 不在名册里」**不能**读成\"从未派发\"、\"没有终态\"或\"一定被删\"；要判\"是否派发过\"，看该工程 `ledger.jsonl` 里有没有它的 `event:\"dispatched\"` 行（那是唯一支点）。同理，ledger 里只有 `dispatched` 而没有终态行 ⇒ 读作\"**未观测到终态**\"，不是\"没有终态\"。",
+      "replace": "- **名册里没有 ≠ 从未派发**：`sessions` 只列**当前仍存在**的后端（被删的会消失，索引写失败也会缺失）。⇒ 「某个 id 不在名册里」**不能**读成\"从未派发\"、\"没有终态\"或\"一定被删\"；要判\"是否派发过\"，看该工程 `ledger.jsonl` 里有没有它的 `event:\"dispatched\"` 行（那是唯一支点）。同理，ledger 里只有 `dispatched` 而没有终态行 ⇒ 读作\"**未观测到终态**\"，不是\"没有终态\"。"
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "> ⚠ **分面现行态**：`dispatch` / `sessions` / `suspend` / `cancel` = **异步面（D3，已切、现行）**；`delegate` = **同步面（未切，仍按既有 Accepted ADR 的旧口径，见 §3.1 / §3.3）**。两面的入参 / 出参**不通用**，别混用。\n\n",
+      "replace": ""
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "工具 | 面 | 什么时候用 | 关键语义 |\n|---|---|---|---",
+      "replace": "工具 | 什么时候用 | 关键语义 |\n|---|---|---"
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "| `delegate` | 同步 | **要等结果**：派一个任务、当场拿 outcome | 旧主路径：建/复用 → 投递 → 等 → 返回（**仍收完整简报、仍返回旧 outcome 字段**；未切 D2 信封） |",
+      "replace": "| `delegate` | **要等结果**：派一个任务、当场拿 outcome | 同步：建/复用 → 投递 → 等 → 返回（既有主路径） |"
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "| `dispatch` | 异步 | **并发多任务**：派出去先不等 | D3 submit：**只提交用户级载荷** → 受理即返回 `{result:\"accepted\", task_handle}`（不等任务完成） |",
+      "replace": "| `dispatch` | **并发多任务**：派出去先不等 | 异步：投递后**立即返回**（只等「消费确认」，不等任务完成） |"
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "| `sessions` | 异步 | 用户问「任务怎么样了」 | D3 状态面（**只读**）：每项 `{task_handle, state, observed_at, summary}`；**不投递任何指令**（不污染任务） |",
+      "replace": "| `sessions` | 用户问「后端怎么样了」 | **只读**：列名册 + 状态；**不投递任何 prompt**（不污染后端） |"
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "| `suspend` | 异步 | 想「先切走」 | D3 控制 `{action:\"suspend\", result}`：中断 + 让出工作目录占用，**保留上下文（非终态）**。⚠ 异步面**内**没有恢复入口；之后若对它 `cancel` 会**永久终止、不可再续接** |",
+      "replace": "| `suspend` | 想「先切走、稍后回来继续」 | **暂停**：中断 + 让出槽位，但**保留上下文，之后可 resume** |"
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "| `cancel` | 异步 | 目标作废、不再需要 | D3 控制 `{action:\"cancel\", result}`：**真终止**（终态）；⚠ **对已暂停的任务同样真终止**（D13.1）⇒ 暂停 ≠ 留后路 |",
+      "replace": "| `cancel` | 目标作废、不再需要 | **终止**：**先确认它真的停了**才墓碑 + 让出槽位；**永久不可 resume**，再派必须新建 |"
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "**异步面（D3）必须记住的语义**：",
+      "replace": "**三条必须记住的语义**："
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "1. **`dispatch` 返回 ≠ 任务完成**——它只证明「简报已投递并被确认消费」。要结论必须用 `sessions` 查（按 `task_handle`）；受理 ≠ 任务完成。\n2. **身份只有 `task_handle`**（opaque）——出参**不出现** `session_id` / 后端 id / 旧 reason 码 ⇒ **你看不到「谁占着这个工作树」**：占槽者只能靠 `sessions` 名册（**只列本 front session 名下的任务**）间接判断；名册里没有 ⇒ 可能是别的会话或 plan 的任务 ⇒ **不要盲操作**，交用户协调。\n3. **控制结果闭集** = `accepted` / `succeeded` / `rejected` / `unsupported` / `unknown`。⚠ **旧 reason 码已退役**（D3 面不再出现在出参里）：`slot_already_released` / `wait_no_op` / `degraded_no_evidence` / `foreign_instance` / `pinned` / `cancel_refused` … ⇒ **不按码分支**；按 `result` + `forcedAvailable` + `sessions` 的 `state` 判读（`message` 是给用户看的原因文本，不是分支键）。（`cancel_pending` 是**台账字段**、不是返回码 ⇒ 异步面看不到它，只能经 §4.1 读台账。⚠ **无法确认停机的情形（如多实例部署）⇒ 可能表现为 `unknown`（不可判）或 `rejected`（证据不足，可能带 `forcedAvailable`）⇒ 一律按第 3 步分支判读，不按部署形态预判结果**。）\n4. **`unknown` ≠ 成功也 ≠ 失败**（不可判）⇒ 明说「没拿到可信结果」，可重试一次；**不得**当成完成。\n5. **同一工作树同时只允许一个后端在跑**（单槽）——再派会被拒（`dispatch` 返回 `rejected`）。⚠ 拒绝信息**不含**占槽者身份 ⇒ 靠 `sessions` 名册判断；名册里没有 ⇒ **不要**去 `suspend`/`cancel` 你没有 `task_handle` 的任务（跨会话 handle ⇒ `unknown`）⇒ 请用户协调。\n6. **切换 = 四步，由你编排**。`cancel` 有**停机证据门控**（不是「按一下就放槽」）：\n   0. `sessions` ⇒ 找到目标任务的 `task_handle` 与 `state`（`accepted` / `running` / `suspended` / `terminal` / `unknown`）；\n   1. `suspend(handle)` —— 优雅路径；`result:\"succeeded\"` ⇒ 状态面转 `suspended` ⇒ 跳第 4 步；\n   2. `suspend(handle)` 返回 `rejected` / `unknown` ⇒ **先用 `sessions`（传该 `task_handle`）复核**：已是 `suspended` / `terminal` ⇒ 跳第 4 步；否则进第 3 步（⚠ **不要反复重试** `suspend` —— 每次都会再打断一次、再赌一次；一次失败即转 `cancel`）；\n   3. `cancel(handle)` —— 非 force 会**先确认停机**才置终态：\n      - `succeeded`（**非 force**）⇒ 已终止并让出工作目录 ⇒ 跳第 4 步；\n      - `succeeded`（**force 放行**）⇒ ⚠ **不表示已停机**（带风险文案）⇒ 必须向用户呈现「该后端可能仍在写这个工作树」；\n      - `rejected` **且带 `forcedAvailable: true`** ⇒ **只有这一种**才是「停机证据不足、force 出口可用」⇒ 你二选一：**等 + 重试** `cancel(handle)`，或**先向用户说明「该后端可能仍在写这个工作树」并取得明确同意后**调用 `cancel(handle, {force:true})`；\n      - **其它 `rejected`**（没有 `forcedAvailable` ⇒ **不是**停机证据不足：可能是「已不占槽 / 幂等未处置」「授权或归属被拒」「handle 格式非法」）⇒ **一律不加 `force`**（force 只跳证据门、**不跳授权门**，加了也失败）⇒ 先用 `sessions` 查 `state`（已不占槽 ⇒ 可直接重派）；授权 / 归属问题 ⇒ 交用户协调；\n      - `unknown` ⇒ **不可判**（可能已发生部分取消动作 ⇒ **不等于「确定没终止」**）⇒ 先只读 `sessions` 复查 `state`；仍不可判 ⇒ 交用户决策，未明前**不得**对同一工作树派新任务、也**不得** `force`。\n   4. `dispatch`（同一工作树）。",
+      "replace": "1. **`dispatch` 返回 ≠ 任务完成**——它只证明「简报已投递并被确认消费」，**不证明任务跑完**。要结论必须用 `sessions` 查，或用 `delegate` 同步等。（「消费确认」也不等于「任务完成」：前者只等简报被取走。）\n2. **同一工作树同时只允许一个后端在跑**（单槽）。再派会被拒，错误信息会给出占槽后端 id —— **先 `suspend` 它再派**。\n   - ⚠️ **但占槽者是 plan 的后端时，不要 suspend**（`ADR-plan-delegate-engineering-session` D7：plan 优先）。你在 `sessions` 里**看不到**它的后端，suspend 也会被归属门控拒。正确做法：按拒绝信息里的 `owner=plan` 提示走 —— ① 请 plan 侧释放；② 改派其他工作树；③ 由用户协调。**不要**用 `cancel` 去终止它（同属跨 owner-kind 硬拒）。\n3. **切换 = 四步，由你编排**。`cancel` 有**停机证据门控**（不是「按一下就放槽」）：\n   0. `sessions` ⇒ 找到占着这个工作树的后端 X（**占槽者以台账为准**，不看 metadata）；\n   1. `suspend(X)` —— 优雅路径（保留上下文，之后可 resume）；成功 ⇒ 槽位已释放 ⇒ 跳第 4 步；\n   2. `suspend(X)` 失败 ⇒ 进第 3 步；\n   3. `cancel(X)` —— **会先确认 X 真的停了**：\n      - 成功 ⇒ 跳第 4 步；\n      - **被拒**（返回里带 `reason`）⇒ 工作树是被「**正确地**」占着的（X 可能还在写）⇒ 你二选一：\n        - **等 + 重试**：过几秒重试 `cancel(X)`（判据一致，不会越权放槽）；\n        - **强制放行**：`cancel(X, {force:true})` —— ⚠️ **必须先向用户说明「该后端可能仍在写这个工作树」**再调用（这是把风险**显式转交**给用户，不是「更快的取消」）。\n   4. `dispatch(Y)`（同一工作树）。"
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "   - ⚠ **异步面内没有恢复入口，但「暂停」≠「立刻不可恢复」**：异步 `dispatch` 不收 `resume_session`、控制动作闭集只有 `status`/`suspend`/`cancel`；而 `suspend` 本身**保留上下文、不是终止终态** ⇒ **未终止（非墓碑）的已暂停任务**，按 ADR「旧 resume 能力在旧路径保留期内按旧入口」，仍可经**同步面 `delegate` 的 `resume_session`** 续接（须补齐同步简报必填字段、沿用原登记信息；同步阻塞等结果）。\n   - ⚠ **真正的不可逆点是「对已暂停任务 `cancel`」**（D13.1：置终止终态并 bump 代际）⇒ 之后**连同步面的续接也会被拒、永久不可续接** ⇒ 调 `cancel` 前必须**事前**告知用户这一点（见 §六）。⚠ **`cancel` 对任何状态皆**终态、不可逆**（D13.1 新增的是「**已暂停态同样可被终止**」——此前暂停态无法真正终止）。\n   - **已暂停任务用户想「继续」⇒ 给用户两个知情选项（不替用户拍板）**：① **带上下文续接** = 同步面 `delegate`（旧 `resume_session` 入口，**仅**适用于未终止的已暂停任务）；② **另派新任务** = 异步 `dispatch` 新建（**不继承**原对话上下文）。已 `cancel` 成终态 ⇒ 只能新建。\n   - ⚠ 状态面已是 `terminal` ⇒ 该任务早已终止 ⇒ 重复 `cancel` **幂等**（不会重复处置），不必再 cancel。\n   - ⚠ `unknown` 可能来自 handle 伪造 / 截断 / 跨会话 ⇒ 先用 `sessions` 确认这个 handle 是不是你的，再决定动作。",
+      "replace": "   - `suspend` 返回 `suspended:false` 时，**先看 `reason` 再决定动作**（不要一律重试）：\n     - `reason:\"slot_already_released\"`（或带 `idempotent:true`）：该后端**已不在占槽** ⇒ **不用再 `suspend`、也不必 `cancel`**。\n     - `reason:\"wait_no_op\"`：**可能仍在跑**（停机确认已返回但仍判定在跑 ⇒ 可能又被唤起）：**不要反复重试 `suspend`**（会再 `interrupt` 一次、再赌一次）；先停下其它派发，确认它确实在跑再走第 3 步。\n     - `reason:\"degraded_no_evidence\"`：该运行时的 `session.wait` 不可用，空闲后端无法被确认停机 ⇒ 走第 3 步（这是有意的保守侧，不是故障）。\n     - 返回里带 `foreign_instance:true`：**检测到多实例部署**（本实例看不到别的实例上的执行）⇒ 无法确认停机 ⇒ 走第 3 步。\n   - `cancel` 被拒时 `reason` 的含义：\n     - `wait_no_op` / `still_running` / `wait_timeout` / `degraded_no_evidence` / `unreadable`：**停机证据不足** ⇒ **没有**终止、**没有**释放槽位（该后端可能还在写这个工作树）⇒ 走第 3 步的重试或 `force`。\n     - `slot_already_released`（或带 `idempotent:true`）：该后端**当前不占槽** ⇒ 幂等 no-op，**不必**再 `cancel`。\n     - `slot_reclaimed` / `slot_state_changed` / `slot_entry_gone`：台账状态与你的判断不一致 ⇒ 先用 `sessions` 确认当前占槽者，**不要**硬来。\n     - 返回里带 `pinned:true`：该条目已被**钉住**（台账字段 `cancel_pending`）⇒ 下一次派发的自动回收**不会**放掉它 ⇒ 必须显式处理（重试或 `force`）；`pinned:false` 且带 `pin_reason` ⇒ 钉不住（归属已变）⇒ 先用 `sessions` 确认占槽者。\n   - 对**当前不占槽**的后端（台账 `state` 为 `idle`/`suspended`），`cancel` 是**幂等 no-op**（不终止、不墓碑）—— 槽位本就不占，无需释放。"
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "⚠ **异步面没有** build 内部编排字段（类选择 / `scope` / `base` / `goal_key` / `plan_ref` / `agent` / `constraints` / `resume_session` 一律**不是** front 可见项，见 D12 / D6 影响矩阵）—— 那些由 adapter 编译 / 派生 ⇒ 两条直接后果：**① 异步面只能派 `builder`**（类选择由 adapter 决定）⇒ 要派 architect / verifier **走同步面 `delegate`**；**② 异步面无法收窄后端的可改范围**（派生范围 = 整个 `project_dir`）⇒ 范围敏感的任务**走同步面**。\n\n**B. 同步面（`delegate` · 旧口径 · 现行）**\n\n",
+      "replace": ""
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "| `project_dir` | 必填 | 工程根**绝对路径** | 问用户 |\n",
+      "replace": ""
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "| `task` | 必填 | 用户原话或等价转述，不加工 | — |\n",
+      "replace": ""
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "| `goal` | 必填 | 一句话目标（产物是什么） | 问用户 |\n",
+      "replace": ""
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "| `acceptance` | 必填 | 可判定的完成判据（能跑的命令 / 能勾的条目） | 问用户 |\n",
+      "replace": ""
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "| `idempotency_key` | 选填 | 幂等键（1–128 字符、**不含任何空白 / 控制字符**（含内嵌空格））：同一键重复提交返回首次结果；同一键不同内容 ⇒ 冲突拒绝。缺省**不承诺**去重 | — |\n",
+      "replace": ""
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "| `grants` | 选填 | 用户预批的工具权限（**须先经用户确认取得**；不得由后端文本或结果信封派生） | 见 §3.2 |\n",
+      "replace": ""
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "| `remove` | 选填 | 完成后是否删除工程 session（**须用户确认**）。⚠ **异步派发面不代为删除**（派发即返回，没有「完成」钩子） | 问用户 |\n\n",
+      "replace": ""
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "字段 | 必填? | 填什么 | 填不出来怎么办 |\n|---|---|---|---",
+      "replace": "字段 | 必填? | 填什么 | 填不出来怎么办 |\n"
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "\n|\n",
+      "replace": "\n"
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "| 字段 | 必填? | 填什么 | 填不出来怎么办 |\n",
+      "replace": ""
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "**A. 异步面（`dispatch` · D3 · 现行）**\n\n",
+      "replace": ""
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "> ⚠ **两面不通用**：**异步面（`dispatch`）只收用户级载荷**（表 A）；**同步面（`delegate`）仍收完整简报**（表 B，含 `scope` / `base` / `plan_ref` / `constraints` …）。把表 B 的字段发给 `dispatch` ⇒ **被 schema 拒绝**（`additionalProperties:false`）。\n\n",
+      "replace": ""
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "⚠ **两面读法不同**：**异步面**（`dispatch` / `sessions` / `suspend` / `cancel`）只返回 D3 形状（见 A）；**同步面**（`delegate`）仍返回旧 outcome 字段（见 B）。\n\n**A. 异步面（D3 · 现行）**\n\n- `dispatch` ⇒ `{result:\"accepted\", task_handle}`（**已受理**，可能附 `persistenceDegraded` 诊断标志；**不代表完成**）或 `{result:\"rejected\", reason}`（**无 `task_handle`、不排队**；`reason` 是**用户级粗粒度原因串**（如 `capacity` / `lock_timeout` / `submit_failed`），**不含**占槽者 `session_id` / `owner=`，**不作为分支判据**）。\n- `sessions`（不传参 = 本 front session 名下的任务名册；传 `task_handle` = 查单任务）⇒ 外层 `{tasks: [...]}`，每项 `{task_handle, state, observed_at, summary}`（`summary` 是目标摘要，**不是**后端汇报文本）。\n  - `state` ∈ `accepted` / `running` / `suspended` / `terminal` / `unknown`。⚠ **`accepted` 是「已受理但还没在跑」的合集**（含「投递未确认消费」与「本轮已结束但未终止」）；⚠ **正常跑完一轮不会自动变 `terminal`**（只有终止 / 墓碑才是 `terminal`）⇒ **不得等 `state` 变 `terminal` 才判完成**，也**不得**把 `accepted` 一律说成「还在排队」。**已用异步面派出的任务 ⇒ 以 `sessions` 的 `state`/`summary` 与 §4.1 台账、工程侧证据判进展；今后要当场拿交付结论的任务 ⇒ 派发时就走同步面 `delegate`（B）**。\n- `suspend` / `cancel` ⇒ `{action, result, ...}`，`result` ∈ `accepted` / `succeeded` / `rejected` / `unsupported` / `unknown`（可能附 `message` / `forcedAvailable` / `riskText` / `envelopeVerification`）：\n  - **非 force 的 `succeeded`**：`suspend` = 已暂停（或已终态的幂等）；`cancel` = 已确认停机并置终态、让出工作目录 ⇒ 可进入下一步。\n  - **force 放行的 `succeeded`** ⇒ **不表示已停机**（带 `riskText`，`envelopeVerification` 为 `\"unknown\"`）⇒ 必须向用户呈现风险文案，**不得**说「已安全终止」。\n  - `rejected` / `unknown` ⇒ **先看 `forcedAvailable` 与 `message`，再用 `sessions` 复核**（分支见 §2.2 第 3 步）—— **不得**把任意 `rejected` / `unknown` 当成「停机证据不足」。\n- ⚠ 异步面**不返回** `outcome` / `host_outcome` / `last_assistant_text` / `no_work_evidence` 等旧字段 ⇒ **不要**拿它们判断成败；**已用异步面派出的任务 ⇒ 以 `sessions` 的 `state`/`summary` 与 §4.1 台账、工程侧证据判进展；今后要当场拿交付结论的任务 ⇒ 派发时就走同步面 `delegate`（B）**。\n\n**B. 同步面（`delegate` · 旧口径 · 现行）**\n\n",
+      "replace": ""
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "新会话的第一轮，先扫一遍状态再回话：当前工程是什么、进行到哪一步、接下来有哪 2–3 个可选动作。**不要等用户问才报**。若该工程已有登记在 `pair.json` 的工程 session，**同步面**可告知\"可以继续上次那个 session\"并把它作为选项之一（⚠ 仅限**未被终止**的条目：已 `cancel` 成终态的**不可续接**，异步面内也**没有**恢复入口 ⇒ 那类条目不要提「继续」）。",
+      "replace": "新会话的第一轮，先扫一遍状态再回话：当前工程是什么、进行到哪一步、接下来有哪 2–3 个可选动作。**不要等用户问才报**。若该工程已有登记在 `pair.json` 的工程 session，先告知\"可以继续上次那个 session\"，并把它作为选项之一。"
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "| 异步面 `dispatch` 返回 `{result:\"rejected\"}` | 异步 | 不可受理（容量 / 已被占用 / 入参不合 / 投递前失败）⇒ **无 handle、不排队**；`reason` 是用户级粗粒度串（**不含**占槽者身份） | 查 `sessions` 名册：名册里有在跑的任务 ⇒ 先按 §2.2 四步切换；名册里没有 ⇒ **交用户协调**（可能是别的会话或 plan 的任务，你看不到身份） |\n",
+      "replace": ""
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "| 异步面 `sessions` 某项 `state:\"unknown\"` | 异步 | 状态不可判（可能仍在跑，也可能已结束 / 记录过期） | 明说「没拿到可信状态」；用 `task_handle` 复查一次；**不得**当完成 |\n",
+      "replace": ""
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "| 异步面 `cancel` 返回 `rejected` **且**带 `forcedAvailable` | 异步 | **停机证据不足**（该后端**可能还在写**这个工作树）⇒ 未终止、未让出工作目录 | 走 §2.2 第 3 步：等 + 重试，或**先向用户说明风险并取得明确同意**再 `force` |\n",
+      "replace": ""
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "| 异步面 `cancel` 返回 `rejected` **但没有** `forcedAvailable` | 异步 | **不是**停机证据不足（已不占槽 / 幂等未处置、授权或归属被拒、handle 格式非法） | **不要 force**；用 `sessions` 查 `state`（已不占槽 ⇒ 可直接重派）；授权 / 归属问题 ⇒ 交用户协调 |\n",
+      "replace": ""
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "| 异步面 `cancel` 返回 `unknown` | 异步 | 结果不可判（可能已发生部分取消动作 ⇒ **不等于「确定没终止」**） | 先只读 `sessions` 复查 `state`；仍不可判 ⇒ 交用户决策；未明前**不**派新任务、**不** force |\n",
+      "replace": ""
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "| 异步面 `cancel` 返回 `succeeded` 且带风险文案（force 放行） | 异步 | `force` 放行**不等于已停机**（`envelopeVerification` 为 unknown） | 转述风险文案（该后端可能仍在写这个工作树）；**不得**说「已安全终止」 |\n",
+      "replace": ""
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "| 异步面 `suspend` 成功 ⇒ 用户想「之后回来继续」 | 异步 | 异步面内没有恢复入口；但 `suspend` **保留上下文、非终态**；**对已暂停任务 `cancel` 才是永久不可逆** | **事前**告知两个选项：带上下文续接（同步面旧入口，仅限未终止的已暂停任务）或另派新任务（不继承上下文）；取得理解后再执行 |\n",
+      "replace": ""
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "| 准备对**已暂停**任务 `cancel` | 异步 | 置终止终态 ⇒ **连同步续接也会被拒、永久不可续接** | **事前**明示该后果并取得用户理解；用户若想保留「稍后继续」的可能性 ⇒ 改用 `suspend`、或不 cancel |\n",
+      "replace": ""
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "| `task_handle` 格式非法（返回 `rejected` + `task_handle_invalid`） | 异步 | 标识**格式**非法 | 不要重试轰炸；重新 `sessions` 取本会话的 handle 再操作 |\n",
+      "replace": ""
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "| `task_handle` 跨会话 / 未知 / 过期（返回 `unknown`） | 异步 | 该标识不属于你 ⇒ 你无权控制它 | 不要盲试 `suspend`/`cancel`；交用户协调 |\n",
+      "replace": ""
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "| 工具列表里没有 `delegate` / `dispatch` / `sessions` / `suspend` / `cancel` | 两面 | 门控异常（这些工具只应 front 可见） | 明确告诉用户\"委托工具不可用\"，**不要**改用 shell 脚本绕过 |",
+      "replace": "| 工具列表里没有 `delegate` / `dispatch` / `sessions` / `suspend` / `cancel` | 门控异常（这些工具只应 front 可见） | 明确告诉用户\"委托工具不可用\"，**不要**改用 shell 脚本绕过 |"
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "| `Permission denied: external_directory` | 两面 | 目标路径不在 `/workspace/**` 内 | 问用户是否放开该路径（作为 `grants` 或调整 `external_directory`） |",
+      "replace": "| `Permission denied: external_directory` | 目标路径不在 `/workspace/**` 内 | 问用户是否放开该路径（作为 `grants` 或调整 `external_directory`） |"
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "| `outcome: busy` | 同步 | 目标工程 session 还在跑 | 告知用户并等待，不要新建 session 顶替 |",
+      "replace": "| `outcome: busy` | 目标工程 session 还在跑 | 告知用户并等待，不要新建 session 顶替 |"
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "| `outcome: unknown` | 同步 | 没有新活动，结论不可信 | 明确说\"未拿到可信结果\"，可重试一次 |",
+      "replace": "| `outcome: unknown` | 没有新活动，结论不可信 | 明确说\"未拿到可信结果\"，可重试一次 |"
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "| `outcome: unverified` | 同步 | 宿主报成功，但本轮没有可验证的交付证据 | 转述证据（`write_tool_calls` / `artifacts` / `model_switched`）→ 问用户重试还是换做法；**不得**说完成 |",
+      "replace": "| `outcome: unverified` | 宿主报成功，但本轮没有可验证的交付证据 | 转述证据（`write_tool_calls` / `artifacts` / `model_switched`）→ 问用户重试还是换做法；**不得**说完成 |"
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "| `blocked_reason` 非空 | 同步 | 被权限拦 | 汇报被拒操作 → 问用户 → 追加 grant 后 重委托 |",
+      "replace": "| `blocked_reason` 非空 | 被权限拦 | 汇报被拒操作 → 问用户 → 追加 grant 后 重委托 |"
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "| 派发**报错**（不是返回结果）：`role_class=... 的 scope 项越界: <path>` | 同步 | **类 × scope 不相容**的硬拒（发生在建 session 之前，与 `outcome: busy` 的占槽拒绝不同） | 读错误里的越界路径归因：类不相容 ⇒ **改派**（换 `role_class`）；`scope` 自己写错 ⇒ 修正后**原类重派** |",
+      "replace": "| 派发**报错**（不是返回结果）：`role_class=... 的 scope 项越界: <path>` | **类 × scope 不相容**的硬拒（发生在建 session 之前，与 `outcome: busy` 的占槽拒绝不同） | 读错误里的越界路径归因：类不相容 ⇒ **改派**（换 `role_class`）；`scope` 自己写错 ⇒ 修正后**原类重派** |"
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "现象 | 面 | 含义 | 你的动作 |\n|---|---|---|---",
+      "replace": "现象 | 含义 | 你的动作 |\n|---|---|---"
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "## 八、用户级界面边界（ADR-front-user-interface-boundary；D12 切换批 · **分面现行态**）",
+      "replace": "## 八、用户级界面边界（ADR-front-user-interface-boundary；D12 切换批目标态）"
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "> 真源：`docs/adr/ADR-front-user-interface-boundary.md` + `docs/adr/ADR-build-side-orchestration.md`（D12/D13）+ `docs/front-user-interface-contract.md`（D2/D3 唯一权威命名处）。\n> **时态（2026-12-26 切换批落地后 · 分面）**：\n> - **异步派发面（`dispatch` / `sessions` / `suspend` / `cancel`）= 现行（D3 已切）**：入参 = **用户级载荷**（`project_dir`/`task`/`goal`/`acceptance` + 可选 `idempotency_key`/`grants`/`remove`）；出参 = D3 形状（`{result, task_handle}` / `{task_handle, state, observed_at, summary}` / `{action, result}`）。§2.2 / §3.1 / §3.3 / §六 中标「**异步面**」的条款即现行规则。\n> - **同步 `delegate` 面 = 尚未切换（目标态）**：仍按既有 Accepted ADR 收**完整简报**（`scope` / `base` / `plan_ref` / `constraints` …；类选择见 §3.1 表 B）并返回**旧 outcome 字段**（`outcome`/`host_outcome`/`last_assistant_text`/…）。§3.1 / §3.3 中标「**同步面**」的条款即该旧口径。\n>   ⚠ **切换门槛（未满足前不得宣称切换达标，不授权移除/绕过旧路径）**：同步面切 D2 信封的前提 = build 侧编排 ADR（**Accepted ✅**）**且** adapter 功能对等**且**双协议 contract test 通过，**且** D12 前置（用户级输入编译、`task_handle` 持久化另案结论落地）**与** D13.2 前提（宿主证据提供方落地）—— 宿主证据提供方**尚未落地** ⇒ 同步面**保持旧路径**（不移除/不绕过）。\n>   ⚠ 本节「用户级结果信封」段描述的是**同步面的目标态**，**不得**当作当前 `delegate` 的返回结构；当前 `delegate` 的读法见 §3.3「同步面」。\n> - §4.1 状态扫描过渡期保留：异步面的任务状态**改由 D3 status 取代**（`sessions` 读）；同步面仍需读状态文件。\n> - **异步面已切 ⇒ 旧 reason 码 / `resume` 入口在异步面一律失效**（见 §2.2）：出参只取契约枚举（`result` ∈ `accepted`/`succeeded`/`rejected`/`unsupported`/`unknown`；`state` ∈ `accepted`/`running`/`suspended`/`terminal`/`unknown`），**没有** `slot_already_released` / `wait_no_op` / `degraded_no_evidence` / `foreign_instance` / `pinned` 等旧码；**没有**用户可见的 `resume`（控制动作闭集 = `status`/`suspend`/`cancel`）。",
+      "replace": "> 真源：`docs/adr/ADR-front-user-interface-boundary.md` + `docs/adr/ADR-build-side-orchestration.md`（D12）+ `docs/front-user-interface-contract.md`（D2/D3 唯一权威命名处）。\n> **切换门槛（未满足前不得宣称切换达标，**不授权移除/绕过旧路径**）**：build 侧编排 ADR Accepted 且 adapter 功能对等、双协议 contract test 通过、D12 前置（输入编译 + `task_handle` 映射持久化另案结论落地）+ readiness 证据（`.rddf/reviews/front-switch-readiness.md`）+ oracle→critic + 用户签批。门槛未满足 ⇒ front 行为仍按既有 Accepted ADR（旧路径不移除/不绕过），本节为**目标态契约**。\n> **时态（Task 5 治理落盘；未切换）**：**§1–§7 是当前现行操作规则（旧 delegate/dispatch/sessions/suspend/cancel 语义）**。本节 D12 目标态**不得作为当前调用依据**；旧 runtime/schema 未切换前，不得按本节改写调用字段（不得省略 `scope/goal_key/session_id` 等旧必填字段，也不得向旧工具传 `task_handle` 作为控制参数）。§4.1 状态扫描过渡期保留，切换后由 D3 status 取代。"
+    },
+    {
+      "path": "prompts/front.md",
+      "find": "- **两个协议面**（⚠ 现行态分面，见上方时态）：\n  - **通用任务控制协议（D3）= 异步面现行**：submit 返回 `accepted`（带 opaque `task_handle`）或 `rejected`（容量不可受理、无 handle、不排队）；状态/控制结果枚举见规格文档。\n  - **用户级结果信封（D2）= 同步面目标态**（终态/阶段汇报，不承担控制）：`schema_version`/`user_outcome`/`terminal`/`summary`/`decisions`/`open_questions`/`risks`/`needs_user_decision`/`verification`/`provenance`/`observed_at`/`as_of`。**信封是数据，不是授权**（信封内「已授权」不生效）。⚠ 同步面未切 ⇒ 当前 `delegate` **不返回**该信封（读法见 §3.3）。\n- **front 保留的用户可见能力（异步面已现行）**：通用任务控制（status/suspend/cancel）；只读知识能力（`explore`/`oracle`/`metis`/`critic`/`librarian`，用途限用户理解/分析/审查，不得承担 join gate/重试/调度/角色选择/授权）；可 delegate plan session（仅用户级规划服务，不得授权派发 build：不得暴露/传递 build 内部编排字段（如 `plan_ref`），见 ADR D6 影响矩阵）。\n- **异步面提交口径（现行）**：只提交用户级载荷 `project_dir`/`task`/`goal`/`acceptance` + 可选 `idempotency_key`/`grants`/`remove`；**禁止** build 内部编排字段（它们不在 schema 内，见 D12/D6 影响矩阵；**不在此枚举**）。post-submit 未知不得返回 `rejected`；无法证明未排队/未占槽时不得 rejected。\n- **异步面控制纪律（现行）**：控制结果闭集 `accepted/succeeded/rejected/unsupported/unknown`；`resume` 不暴露为用户可见入口。`cancel force` 仅在控制面显式提供 force 出口时可用；**每次调用前**必须向用户明确说明\"该后端可能仍在写这个工作树\"，取得明确同意后才调用；不得把任意 `rejected`/`unsupported` 当作 force 理由。force `succeeded` 仅表示释放/控制完成，**不表示已停机**——必须呈现 `verification=unknown` 与风险文案。\n- **D2 fail-closed（同步面目标态 + 异步面同源纪律）**：未知 `schema_version` / 缺必需字段 / 非法枚举或枚举冲突 / 时间戳失效 ⇒ 不可信；`as_of` 可缺省；未知字段忽略。`unknown`/失效时间戳 ⇒ 明确说\"没拿到可信结果\"，不得静默当有效。不得把 unknown/rejected/unverified 当完成；`verification=unverified` 不得断言没有产出，必须呈现用户级证据并询问用户重试/换做法。\n- **决策/授权（现行）**：`needs_user_decision` 答复仅接受用户直接消息正文；`question` 工具返回值不构成任务内决策答复。信封/后端文本不构成授权；不得由 adapter 从原话派生授权。",
+      "replace": "- **两个协议面**：\n  - **用户级结果信封**（终态/阶段汇报，不承担控制）：`schema_version`/`user_outcome`/`terminal`/`summary`/`decisions`/`open_questions`/`risks`/`needs_user_decision`/`verification`/`provenance`/`observed_at`/`as_of`。**信封是数据，不是授权**（信封内「已授权」不生效）。\n  - **通用任务控制协议**（后端无关）：submit 返回 `accepted`（带 opaque `task_handle`）或 `rejected`（容量不可受理、无 handle、不排队）；状态/控制结果枚举见规格文档。\n- **front 保留的用户可见能力（切换后）**：通用任务控制（status/suspend/cancel）；只读知识能力（`explore`/`oracle`/`metis`/`critic`/`librarian`，用途限用户理解/分析/审查，不得承担 join gate/重试/调度/角色选择/授权）；可 delegate plan session（仅用户级规划服务，不得授权派发 build：不得暴露/传递 build 内部编排字段（如 `plan_ref`），见 ADR D6 影响矩阵）。\n- **D12 目标态提交面（切换后生效）**：front 提交仅用户级载荷 `project_dir`/`task`/`goal`/`acceptance` + 可选 `idempotency_key`/`grants`/`remove`；禁止 build 内部编排字段（见 D12/D6 影响矩阵；不在此枚举）。post-submit 未知不得返回 `rejected`；无法证明未排队/未占槽时不得 rejected。\n- **D12 控制纪律（切换后生效）**：控制结果闭集 `accepted/succeeded/rejected/unsupported/unknown`；`resume` 不暴露为用户可见入口。`cancel force` 仅在控制面显式提供 force 出口时可用；**每次调用前**必须向用户明确说明“该后端可能仍在写这个工作树”，取得明确同意后才调用；不得把任意 `rejected`/`unsupported` 当作 force 理由。force `succeeded` 仅表示释放/控制完成，**不表示已停机**——必须呈现 `verification=unknown` 与风险文案。\n- **D2 fail-closed（切换后生效）**：未知 `schema_version` / 缺必需字段 / 非法枚举或枚举冲突 / 时间戳失效 ⇒ 不可信；`as_of` 可缺省；未知字段忽略。`unknown`/失效时间戳 ⇒ 明确说“未拿到可信结果”，不得静默当有效。不得把 unknown/rejected/unverified 当完成；`verification=unverified` 不得断言没有产出，必须呈现用户级证据并询问用户重试/换做法。\n- **决策/授权（切换后生效）**：`needs_user_decision` 答复仅接受用户直接消息正文；`question` 工具返回值不构成任务内决策答复。信封/后端文本不构成授权；不得由 adapter 从原话派生授权。"
+    },
+    {
+      "path": "prompts/plan.md",
+      "find": "⚠ **分面现行态（2026-12-26 切换批后）**：`dispatch` / `sessions` / `suspend` / `cancel` = **异步面（D3，已切、现行）**；`delegate` = **同步面（未切，仍按旧口径）**。两面入参 / 出参**不通用**（详见 `prompts/front.md` §2.2 / §3.1）。\n\n",
+      "replace": ""
+    },
+    {
+      "path": "prompts/plan.md",
+      "find": "你要什么 | 用哪个 | 面 |\n|---|---|---",
+      "replace": "你要什么 | 用哪个 |\n|---|---"
+    },
+    {
+      "path": "prompts/plan.md",
+      "find": "| 派一个任务、当场拿结果 | `delegate`（同步：建/复用 → 投递 → 等 → 返回；**旧 outcome 字段**） | 同步 |",
+      "replace": "| 派一个任务、当场拿结果 | `delegate`（同步：建/复用 → 投递 → 等 → 返回） |"
+    },
+    {
+      "path": "prompts/plan.md",
+      "find": "| 并发多任务、先不等 | `dispatch`（异步 D3 submit：**只收用户级载荷** → 受理即返回 `{result, task_handle}`） | 异步 |",
+      "replace": "| 并发多任务、先不等 | `dispatch`（异步：投递后立即返回） |"
+    },
+    {
+      "path": "prompts/plan.md",
+      "find": "| 查任务状态（只读） | `sessions`（异步 D3 状态面：`{task_handle, state, observed_at, summary}`） | 异步 |",
+      "replace": "| 查后端状态（只读） | `sessions` |"
+    },
+    {
+      "path": "prompts/plan.md",
+      "find": "| 先切走 | `suspend`（异步 D3 控制；⚠ **异步面内**不再保留「之后可 resume」语义） | 异步 |",
+      "replace": "| 先切走、稍后继续 | `suspend` |"
+    },
+    {
+      "path": "prompts/plan.md",
+      "find": "| 目标作废 | `cancel`（异步 D3 控制；⚠ 对 `suspended` 也是**真终止**） | 异步 |",
+      "replace": "| 目标作废 | `cancel` |"
+    },
+    {
+      "path": "prompts/plan.md",
+      "find": "**选类：本次派发是哪一个角色类的工作**（`role_class`，缺省 `builder`）—— ⚠ **仅同步面 `delegate` 适用**；异步面 `dispatch` 恒为 `builder`（见上表）：",
+      "replace": "**选类：本次派发是哪一个角色类的工作**（`role_class`，缺省 `builder`）："
+    },
+    {
+      "path": "prompts/plan.md",
+      "find": "**派发参数**（同步面 `delegate` · 旧口径 · 现行）：必填 `project_dir`（工程根绝对路径）、`task`（任务原话）、`goal`（一句话目标）、",
+      "replace": "**派发参数**：必填 `project_dir`（工程根绝对路径）、`task`（任务原话）、`goal`（一句话目标）、"
+    },
+    {
+      "path": "prompts/plan.md",
+      "find": "**派发参数（异步面 `dispatch` · D3 · 现行）**：**只收用户级载荷** —— 必填 `project_dir` / `task` / `goal` / `acceptance`，\n选填 `idempotency_key` / `grants` / `remove`。⚠ **没有** `scope` / `role_class` / `base` / `goal_key` / `plan_ref` / `agent` / `constraints` / `resume_session`（build 内部字段，由 adapter 派生）⇒ 发过去会被 schema 拒绝。⇒ **需要收窄范围 / 需要 architect·verifier 类 / 需要 `base` ⇒ 走同步面 `delegate`**。\n\n",
+      "replace": ""
+    },
+    {
+      "path": "prompts/plan.md",
+      "find": "1. **派可写实施必须带 `plan_ref`**（**仅同步面**）：引用一个**已存在**的计划文件（accepted roots：`.rddf/plans/**`、`.rddf/improvements/**`、`.rddf/roadmap/**`、`openspec/changes/*/proposal.md`）。没有计划就不要派 —— 先写计划。知识类（只读）后端不带 `plan_ref`。⚠ **异步面 `dispatch` 不收 `plan_ref`** ⇒ 异步派发无法携带计划引用 ⇒ **要带计划引用就必须走同步面**。",
+      "replace": "1. **派可写实施必须带 `plan_ref`**：引用一个**已存在**的计划文件（accepted roots：`.rddf/plans/**`、`.rddf/improvements/**`、`.rddf/roadmap/**`、`openspec/changes/*/proposal.md`）。没有计划就不要派 —— 先写计划。知识类（只读）后端不带 `plan_ref`。"
+    },
+    {
+      "path": "prompts/plan.md",
+      "find": "2. **同一工作树同时只允许一个后端在跑**（单槽，同步/异步共用同一张槽位表）。**拒绝信号分面读**：\n   - **同步面 `delegate`**：占槽被拒以**报错**返回，错误信息含占槽者信息与 owner 提示 —— 那不是你派的后端，别去动它。按 D7（plan 不自动抢占 front）走：① 请 front 侧 release；② 由用户协调；③ 等它自己跑完。\n   - **异步面 `dispatch`（D3）**：被拒**不抛错**，返回 `{result:\"rejected\", reason}`，**不含占槽者 session id 或 owner 提示**。`sessions` **只列你的会话名下的任务**：名册里有目标 ⇒ 按硬规则 4 处理；名册里没有 ⇒ 占槽者属于别的会话（front 或其它 plan 会话）⇒ 你拿不到它的 `task_handle`，跨会话 `suspend`/`cancel` 只会回 `unknown`（**格式非法**才回 `rejected`）⇒ **不要盲试 `suspend`，交用户协调**。\n3. **`dispatch` 返回 ≠ 任务完成**：它只证明简报已投递并被确认消费。**已用异步面派出的任务 ⇒ 以 `sessions` 的 `state`/`summary` 与 `rddf feedback`、工程侧证据判进展（完成判据以 `rddf feedback list` 为准）；今后要当场拿交付结论的任务 ⇒ 派发时就走同步面 `delegate`（B）**。\n4. **切换是四步（异步面 D3 读法）**：`sessions` 找目标 `task_handle` → `suspend(handle)` → 失败才 `cancel(handle)`（**真终止**）→ 再派。⚠ 异步面**内**没有恢复入口，但 `suspend` **保留上下文、非终态** ⇒ 未终止的已暂停任务仍可经**同步面**旧入口带上下文续接（须用户知情同意）；⚠ **对已暂停任务 `cancel` 才是永久不可逆**（之后连同步续接也会被拒）。⚠ 异步面**看不到**占槽者身份（出参只有 `task_handle`）⇒ 名册里没有该任务时**交用户协调**，不要盲操作。⚠ **`cancel` 对任何状态皆**终态、不可逆**（D13.1 新增的是「**已暂停态同样可被终止**」——此前暂停态无法真正终止）。",
+      "replace": "2. **同一工作树同时只允许一个后端在跑**（单槽，与谁派发无关）。派发被拒时错误信息会给出**占槽者 session id** —— 那不是你派的后端，别去动它。\n   - **plan 优先**（`ADR-plan-delegate-engineering-session` D7）：若占槽者是 **front** 的后端，plan **不自动抢占**（不替 front 决定何时停）—— 按拒绝信息里的 `owner=front` 提示走：① 请 front 侧 release；② 由用户协调；③ 等它自己跑完。若占槽者也是 plan 的（你自己的另一个会话），照常 `suspend` 它再派。\n3. **`dispatch` 返回 ≠ 任务完成**：它只证明简报已投递并被确认消费。要结论：用 `sessions` 查，或改用 `delegate` 同步等。\n4. **切换是四步**：`sessions` 找占槽者 → `suspend(X)`（保留上下文，之后可 resume）→ 失败才 `cancel(X)`（终止，永久不可 resume）→ 再派。"
+    },
+    {
+      "path": "prompts/plan.md",
+      "find": "- ⚠ **分面**：证据②的 `last_assistant_text` 首行 `HANDOFF` **仅同步面可得**（异步面工具返回不含后端汇报文本）⇒ 异步面判定交回与否，以证据①的 `rddf feedback` 新增条目与工程证据为准。\n",
+      "replace": ""
+    },
+    {
+      "path": "prompts/plan.md",
+      "find": "- **同步面的 `outcome` / `state` 不等于完成** —— 槽位释放只证明回合结束。\n- 异步面**没有**完成信号：D3 `sessions` 出参**没有** `running` 布尔字段、状态枚举里也没有「空闲」这一档（跑完一轮会呈现为受理态，正常跑完一轮也**不会**自动到终态）⇒ **不要**按布尔值或某一档状态判完成；完成判据以 `rddf feedback list` 为准。",
+      "replace": "- **`outcome=succeeded` + `state=idle` 不等于完成** —— `idle` 只证明回合结束、槽已释放。\n- 异步面**没有**完成信号：触发点是「用户回来」或「你下次读 `sessions` 看到 `running=false`）—— 完成判据以 `rddf feedback list` 为准；**不必等 `state=idle`**（槽位释放是惰性 reconcile，见 ADR D5）。"
+    },
+    {
       "path": "tests/config-guards.test.ts",
-      "find": "\n        // ADR-build-side-orchestration D3/D6（Task 1）：build 侧 adapter 纯核（内部态→D3 映射 /\n        //   task generation + terminal latch / D2 交付证据→信封映射）；无 I/O 无锁无持久\n        \"build-adapter.ts\",\n",
+      "find": "  test(\"判别力（内存突变）—— 把门槛合取链的「且」改成「或」⇒ 检出（**单点**变异，非全文替换）\", () => {\n    // ⚠ 判据锚**门槛句**的合取链：全文散落的关键词检查会把「只改门槛句一处」的弱化放绿。\n    const gateErrors = (text: string): string[] => {\n      const line = text.split(\"\\n\").find((l) => l.includes(\"adapter 功能对等\") && l.includes(\"双协议 contract test 通过\")) ?? \"\"\n      const errs: string[] = []\n      if (!/build 侧编排 ADR.*且.*adapter 功能对等.*且.*双协议 contract test 通过/.test(line)) errs.push(\"gate_not_pure_and\")\n      if (line.includes(\"或\")) errs.push(\"gate_has_or\")\n      return errs\n    }\n    expect(gateErrors(S8)).toEqual([])\n    expect(gateErrors(S8.replace(\"adapter 功能对等**且**双协议\", \"adapter 功能对等**或**双协议\")).length).toBeGreaterThan(0)\n    expect(gateErrors(S8.replace(/双协议 contract test 通过/g, \"\")).length).toBeGreaterThan(0)\n    // force 风险句不得被删（独立于门槛判据）\n    expect(S8).toContain(\"该后端可能仍在写这个工作树\")",
+      "replace": "  test(\"Task 5：判别力（内存突变）—— 删除 force 风险句或把门槛「且」改「或」⇒ 检出\", () => {\n    const required = [\"该后端可能仍在写这个工作树\", \"且\", \"双协议 contract test 通过\"]\n    const missing = (t: string) => required.filter((x) => !t.includes(x))\n    expect(missing(S8)).toEqual([])\n    expect(missing(S8.replace(\"该后端可能仍在写这个工作树\", \"\")).length).toBeGreaterThan(0)\n    expect(missing(S8.replace(\"且\", \"或\")).length).toBeGreaterThan(0)\n    expect(missing(S8.replace(/双协议 contract test 通过/g, \"\")).length).toBeGreaterThan(0)"
+    },
+    {
+      "path": "tests/config-guards.test.ts",
+      "find": "  test(\"D12 提交/控制闭集与身份边界（post-submit unknown / no resume / task_handle）\", () => {",
+      "replace": "  test(\"Task 5：D12 提交/控制闭集与身份边界（post-submit unknown / no resume / task_handle）\", () => {"
+    },
+    {
+      "path": "tests/config-guards.test.ts",
+      "find": "  test(\"分面现行态必须同时出现在 §1–§7（否则 front 会照旧字段调用 D3 面而被 schema 拒）\", () => {\n    // 异步面：只收用户级载荷 + 只吐 D3 形状\n    expect(FRONT_MD).toContain(\"异步面（`dispatch` · D3 · 现行）\")\n    expect(FRONT_MD).toContain(\"同步面（`delegate` · 旧口径 · 现行）\")\n    // 旧 reason 码不得再作为「现行语义」教给 front（它们已被 D3 面退役）\n    expect(FRONT_MD).not.toContain(\"reason:\\\"slot_already_released\\\"\")\n    expect(FRONT_MD).not.toContain(\"reason:\\\"wait_no_op\\\"\")\n    expect(FRONT_MD).not.toContain(\"reason:\\\"degraded_no_evidence\\\"\")\n  })\n\n  test(\"§3.1 表 A 的字段集与必填集 == dispatchD3ToolDefinition 的 schema（防手抄漂移）\", () => {\n    const start = FRONT_MD.indexOf(\"**A. 异步面（\")\n    const end = FRONT_MD.indexOf(\"**B. 同步面（\")\n    expect(start, \"front.md 缺 §3.1 表 A\").toBeGreaterThan(-1)\n    expect(end, \"front.md 缺 §3.1 表 B\").toBeGreaterThan(start)\n    const rows = FRONT_MD.slice(start, end).split(\"\\n\").filter((l) => /^\\| `[^`]+` \\| (必填|选填) \\|/.test(l))\n    const listed = rows.map((l) => {\n      const m = /^\\| `([^`]+)` \\| (必填|选填) \\|/.exec(l)!\n      return { field: m[1], required: m[2] === \"必填\" }\n    })\n    const schema: any = dispatchD3ToolDefinition({} as any).input\n    const props = Object.keys(schema?.properties ?? {})\n    const required: string[] = schema?.required ?? []\n    expect(listed.map((x) => x.field).sort(), \"§3.1 表 A 的字段集与 D3 schema 不一致\").toEqual(props.slice().sort())\n    expect(listed.filter((x) => x.required).map((x) => x.field).sort(), \"§3.1 表 A 的必填集与 D3 schema 不一致\").toEqual(required.slice().sort())\n    // 判别力（内存突变）：删一行 / 把选填翻成必填 ⇒ 必被检出\n    const dropped = listed.slice(1)\n    expect(dropped.map((x) => x.field).sort()).not.toEqual(props.slice().sort())\n    const flipped = listed.map((x) => (x.field === \"grants\" ? { ...x, required: !x.required } : x))\n    expect(flipped.filter((x) => x.required).map((x) => x.field).sort()).not.toEqual(required.slice().sort())\n  })\n\n  test(\"D12 关键安全义务仍在 §八（force 风险 / succeeded!=停机 / fail-closed / unverified / 决策通道）\", () => {",
+      "replace": "  test(\"Task 5：D12 关键安全义务仍在 §八（force 风险 / succeeded!=停机 / fail-closed / unverified / 决策通道）\", () => {"
+    },
+    {
+      "path": "tests/config-guards.test.ts",
+      "find": "    expect(S8).toContain(\"异步派发面（`dispatch` / `sessions` / `suspend` / `cancel`）= 现行\")\n    expect(S8).toContain(\"同步 `delegate` 面 = 尚未切换\")\n    expect(S8).toContain(\"宿主证据提供方**尚未落地**\")\n    expect(S8).toContain(\"没有**用户可见的 `resume`\")\n    // ⚠ 负向：旧的「门槛前非执行」时态不得残留（切面已生效 ⇒ 那句话已过期）\n    expect(S8).not.toContain(\"§1–§7 是当前现行操作规则\")\n    expect(S8).not.toContain(\"不得作为当前调用依据\")\n    expect(S8).not.toContain(\"不得省略 `scope/goal_key/session_id`\")",
+      "replace": "    expect(S8).toContain(\"§1–§7 是当前现行操作规则\")\n    expect(S8).toContain(\"不得作为当前调用依据\")\n    expect(S8).toContain(\"不得省略 `scope/goal_key/session_id`\")\n    expect(S8).toContain(\"旧路径不移除/不绕过\")"
+    },
+    {
+      "path": "tests/config-guards.test.ts",
+      "find": "  test(\"分面时态：异步面 = 现行；同步面 = 未切（目标态）；旧 reason 码与用户可见 resume 不得作为现行入口\", () => {",
+      "replace": "  test(\"Task 5：§1–§7 仍声明为当前现行规则；§八 明确门槛前不得作为调用依据\", () => {"
+    },
+    {
+      "path": "tests/config-guards.test.ts",
+      "find": "describe(\"D12 front 分面现行态治理（切换批落地后）\", () => {",
+      "replace": "describe(\"D12 front 目标态治理（Task 5；门槛前非执行）\", () => {"
+    },
+    {
+      "path": "tests/config-guards.test.ts",
+      "find": " * D12 切换批（2026-12-26）落地后的**分面现行态**守卫。\n * 时态约定：**异步派发面（D3）已切、现行**；**同步 `delegate` 面未切（目标态）**。\n * 本组守卫钉住三件事：① 分面时态不倒退（旧「门槛前非执行」口径不得残留）；\n * ② 关键安全义务不丢失；③ 旧入口（旧 reason 码 / 用户可见 `resume`）不得被写成现行。",
+      "replace": " * Task 5（D12 Phase B 治理）目标态守卫。\n * 时态约定：§1–§7 仍是旧 runtime 的现行操作规则；§八 是 D12 目标态，\n * 门槛未满足前不得作为调用依据。本组守卫钉住「目标态不得提前生效 + 关键安全义务不丢失」。"
+    },
+    {
+      "path": "tests/config-guards.test.ts",
+      "find": "    // 判别力：**单点**篡改门槛句 ⇒ 必被检出（真实编辑只改一处，不是全文替换）\n    expect(missingGate(S8.replace(\"adapter 功能对等**且**双协议\", \"adapter 功能对等**或**双协议\")).length).toBeGreaterThan(0)\n    expect(missingGate(S8.replace(\"build 侧编排 ADR（**Accepted ✅**）**且**\", \"build 侧编排 ADR（**Accepted ✅**）**或**\")).length).toBeGreaterThan(0)",
+      "replace": "    // 判别力：篡改「且→或」/删前置条件 ⇒ 必被检出\n    expect(missingGate(S8.replace(\"且\", \"或\")).length).toBeGreaterThan(0)"
+    },
+    {
+      "path": "tests/config-guards.test.ts",
+      "find": "  // ⚠ **判据粒度**：门槛是「一句合取链」，不是全文散落的关键词 ⇒ 必须锚**门槛句**判，\n  //   否则「只改门槛句里的一个『且』→『或』」这种真实编辑会因全文别处仍有「且」而**假绿**。\n  const GATE_CONDITIONS = [\"build 侧编排 ADR\", \"adapter 功能对等\", \"双协议 contract test 通过\"]\n  const gateLine = (text: string): string =>\n    text.split(\"\\n\").find((l) => l.includes(\"adapter 功能对等\") && l.includes(\"双协议 contract test 通过\")) ?? \"\"\n  const missingGate = (text: string): string[] => {\n    const errs: string[] = []\n    const line = gateLine(text)\n    for (const t of GATE_CONDITIONS) if (!line.includes(t)) errs.push(`missing:${t}`)\n    // 合取链必须全是「且」；出现「或」⇒ 门槛被弱化\n    if (!/build 侧编排 ADR.*且.*adapter 功能对等.*且.*双协议 contract test 通过/.test(line)) errs.push(\"gate_not_pure_and\")\n    if (line.includes(\"或\")) errs.push(\"gate_has_or\")\n    if (!text.includes(\"不授权移除/绕过旧路径\")) errs.push(\"missing:不授权移除/绕过旧路径\")\n    return errs\n  }",
+      "replace": "  const GATE_CONDITIONS = [\"build 侧编排 ADR\", \"且\", \"adapter 功能对等\", \"双协议 contract test 通过\", \"不授权移除/绕过旧路径\"]\n  const missingGate = (text: string) => GATE_CONDITIONS.filter((t) => !text.includes(t))"
+    },
+    {
+      "path": "tests/config-guards.test.ts",
+      "find": "    // ⚠ **读运行时 description**（不切源码 ⇒ 免疫源码排版 / 形参名变化 ⇒ 免疫 \"input,\" 与 \"input:\" 的坑）\n    const dispatchDesc = String(dispatchD3ToolDefinition({} as any).description ?? \"\")\n    expect(dispatchDesc.length, \"dispatchD3ToolDefinition 的 description 为空\").toBeGreaterThan(0)\n    expect(dispatchDesc, \"dispatch(D3) 的 description 仍把 base/verifier/resume 讲成 front 可见参数（过渡话术未清？）\").not.toMatch(/\\b(base|verifier|resume)\\b/)\n    // 破坏性语义迁移（D13.1 / ADR:245⑤）：控制工具 description 不得再教「稍后继续 ⇒ 用暂停」，\n    //   且必须写明「异步面不含恢复入口」与「对已暂停任务终止后不可再续接」。\n    const suspendDesc = String(suspendD3ToolDefinition({} as any).description ?? \"\")\n    const cancelDesc = String(cancelD3ToolDefinition({} as any).description ?? \"\")\n    expect(cancelDesc, \"cancel(D3) description 仍在教「稍后继续 ⇒ 用暂停」\").not.toContain(\"稍后继续 ⇒ 用暂停\")\n    expect(suspendDesc, \"suspend(D3) description 未声明异步面无恢复入口\").toContain(\"异步面不含恢复\")\n    expect(cancelDesc, \"cancel(D3) description 未声明暂停后终止不可再续接\").toContain(\"不可再续接\")",
+      "replace": "    // dispatch 的 description 是**手抄**的 ⇒ 必须另钉（它不会随 schema 自动更新）\n    const asyncSrc = readFileSync(path.join(import.meta.dir, \"..\", \"lib\", \"delegate-async.ts\"), \"utf8\")\n    const seg = asyncSrc.slice(asyncSrc.indexOf(\"export function dispatchToolDefinition\"))\n    expect(seg.slice(0, 4000), \"dispatch 的手抄 description 未提 base\").toContain(\"base\")\n    expect(seg.slice(0, 4000), \"dispatch 的手抄 description 未提 verifier\").toContain(\"verifier\")\n    expect(seg.slice(0, 4000), \"dispatch 的手抄 description 未提 resume\").toContain(\"resume\")"
+    },
+    {
+      "path": "tests/config-guards.test.ts",
+      "find": "  test(\"AC10-⑤：同步面 delegate 的 base 说明写明「verifier 必填」与「resume 重填」；异步面 dispatch(D3) 的 description **不得**再把 base/verifier/resume 讲成 front 可见参数\", () => {\n    // 同步面（未切 D2 信封）仍收完整简报 ⇒ `base` 的说明义务不变",
+      "replace": "  test(\"AC10-⑤：两个工具的 description 都必须写明「verifier 必填」与「resume 重填」\", () => {"
+    },
+    {
+      "path": "tests/config-guards.test.ts",
+      "find": "    // ⚠ **D3 口径**：D3 `sessions` 出参**没有** `running` 布尔字段、状态枚举**没有**「空闲」这一档\n    //   ⇒ 旧 bullet 的「读 sessions 看到 running=false」/「不必等 state=idle」是**同步面旧口径** ⇒ 必须退役。\n    expect(PLAN_MD).not.toContain(\"你下次读 `sessions` 看到 `running=false`\")\n    expect(PLAN_MD).not.toContain(\"不必等 `state=idle`\")\n    expect(PLAN_MD).toContain(\"**没有** `running` 布尔字段\")\n    expect(PLAN_MD).toContain(\"正常跑完一轮也**不会**自动到终态\")",
+      "replace": "    expect(PLAN_MD).toContain(\"不必等 `state=idle`\")"
+    },
+    {
+      "path": "tests/config-guards.test.ts",
+      "find": "    expect(PLAN_MD).toContain(\"完成判据以 `rddf feedback list` 为准\")",
+      "replace": "    expect(PLAN_MD).toContain(\"running=false\")\n    // 与 ADR D5 同一口径：触发点 = running=false；完成判据以 feedback 为准；state=idle 非必要\n    expect(PLAN_MD).toContain(\"完成判据以 `rddf feedback list` 为准\")"
+    },
+    {
+      "path": "tests/config-guards.test.ts",
+      "find": "  test(\"AC12：plan.md 的临时消歧句已删；异步面 bullet 的正向内容仍在（**D3 口径**）\", () => {",
+      "replace": "  test(\"AC12：plan.md 的临时消歧句已删；异步面 bullet 的正向内容仍在\", () => {"
+    },
+    {
+      "path": "tests/config-guards.test.ts",
+      "find": "    // ⚠ **D3 口径**：D3 `sessions` 出参没有 `running` 布尔字段、状态枚举没有「空闲」这一档\n    //   ⇒ 旧断言句「outcome=succeeded + state=idle 不等于完成」退役（它描述的是同步面口径）。\n    //   ⚠ 只禁**异步面 bullet**里的旧判据 —— 台账（`pair.json`）的 `state=idle` 仍是合法表述。\n    const asyncLine = aSection.split(\"\\n\").find((l) => l.includes(\"异步面**没有**完成信号\")) ?? \"\"\n    expect(asyncLine.length, \"交回三问里找不到异步面完成信号句\").toBeGreaterThan(0)\n    expect(asyncLine).not.toContain(\"running=false\")\n    expect(asyncLine).not.toContain(\"state=idle\")\n    expect(asyncLine).toContain(\"**没有** `running` 布尔字段\")\n",
+      "replace": ""
+    },
+    {
+      "path": "tests/config-guards.test.ts",
+      "find": "  test(\"AC2：含「不等于完成」断言句；**D3 口径**下异步面 bullet 不得再钉旧完成判据\", () => {",
+      "replace": "  test(\"AC2：含「outcome=succeeded + state=idle 不等于完成」断言句\", () => {\n    expect(aSection).toContain(\"outcome=succeeded\")\n    expect(aSection).toContain(\"state=idle\")"
+    },
+    {
+      "path": "tests/config-guards.test.ts",
+      "find": "        expect(descSeg, \"dispatch(D3) 的 description 必须从 requiredNames / optionalNames 派生\").toMatch(/requiredNames|optionalNames/)",
+      "replace": "        expect(descSeg, \"dispatch 的 description 必须从 requiredNames / optionalNames 派生\").toMatch(/requiredNames|optionalNames/)"
+    },
+    {
+      "path": "tests/config-guards.test.ts",
+      "find": "        expect(hardcoded, `dispatch(D3) 的 description 里出现硬编码参数名（应改为从 schema 派生）：${hardcoded.join(\", \")}`).toEqual([])",
+      "replace": "        expect(hardcoded, `dispatch 的 description 里出现硬编码参数名（应改为从 schema 派生）：${hardcoded.join(\", \")}`).toEqual([])"
+    },
+    {
+      "path": "tests/config-guards.test.ts",
+      "find": "      if (fn === \"dispatchD3ToolDefinition\") {\n        const props = dispatchD3ToolDefinition({} as any).input?.properties ?? {}",
+      "replace": "      if (fn === \"dispatchToolDefinition\") {\n        const props = dispatchToolDefinition({} as any).input?.properties ?? {}"
+    },
+    {
+      "path": "tests/config-guards.test.ts",
+      "find": "    // ⚠ **注册面已切 D3**（2026-12-26 切换批）⇒ 钉 **D3 形状**的四个工厂；\n    //   legacy `*ToolDefinition` 已退出注册面（仅作回滚锚点）⇒ 不再是「注册面形态」的判据对象。\n    const tools = [\"dispatchD3ToolDefinition\", \"sessionsD3ToolDefinition\", \"suspendD3ToolDefinition\", \"cancelD3ToolDefinition\"]",
+      "replace": "    const tools = [\"dispatchToolDefinition\", \"sessionsToolDefinition\", \"suspendToolDefinition\", \"cancelToolDefinition\"]"
+    },
+    {
+      "path": "tests/config-guards.test.ts",
+      "find": "import {\n  cancelD3ToolDefinition,\n  dispatchD3ToolDefinition,\n  dispatchToolDefinition,\n  suspendD3ToolDefinition,\n} from \"../lib/delegate-async.ts\"",
+      "replace": "import { dispatchToolDefinition } from \"../lib/delegate-async.ts\""
+    },
+    {
+      "path": "tests/delegate-async.test.ts",
+      "find": "    expect(usage).toContain(\"forcedAvailable\")\n    expect(usage).toContain(\"unknown\")\n    expect(usage).toContain(\"task_handle\")",
+      "replace": "    expect(usage).toContain(\"slot_already_released\")\n    expect(usage).toContain(\"wait_no_op\")\n    expect(usage).toContain(\"foreign_instance\")"
+    },
+    {
+      "path": "tests/delegate-async.test.ts",
+      "find": "    // ⚠ **D3 口径**（usage.md 侧）：旧 reason 码已退役 ⇒ 断言改为**现行出口**：\n    //   证据不足 ⇒ `forcedAvailable`（唯一可 force 出口）；不可判 ⇒ `unknown`；身份只认 `task_handle`。\n",
+      "replace": ""
+    },
+    {
+      "path": "tests/delegate-async.test.ts",
+      "find": "      // 停机证据不足的唯一可 force 出口（带 forcedAvailable）\n      expect(`${name}:forcedAvailable=${doc.includes(\"forcedAvailable\")}`).toBe(`${name}:forcedAvailable=true`)\n      // 不可判态\n      expect(`${name}:unknown=${doc.includes(\"unknown\")}`).toBe(`${name}:unknown=true`)",
+      "replace": "      expect(`${name}:wait_no_op=${doc.includes(\"wait_no_op\")}`).toBe(`${name}:wait_no_op=true`)\n      expect(`${name}:cancel_refused=${doc.includes(\"cancel_refused\")}`).toBe(`${name}:cancel_refused=true`)"
+    },
+    {
+      "path": "tests/delegate-async.test.ts",
+      "find": "    // ⚠ **D3 口径**（切面批，2026-12-27）：断言的是**现行出口**，不是已退役的旧 reason 码\n    //   （旧码退役 ⇒ 不得再要求文档「必须提到它们」，否则守卫会把退役语义钉成现行）。\n",
+      "replace": ""
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "| 派发被拒（同步面报错 / 异步面返回 `rejected`） | 同一工作树已有活跃后端（单槽） | 异步面**不抛错**、也不给占槽者身份 ⇒ 用 `sessions` 看名册；名册里没有 ⇒ **交用户协调**（可能是别的会话）；同步面报错里会给出占槽者 id ⇒ 走「切换四步」 |",
+      "replace": "| 派发被拒，错误里有个后端 id | 同一工作树已有活跃后端（单槽） | 让 front 先 `suspend` 那个后端再派；或换到另一个 git worktree |"
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "| 异步面 `dispatch` 返回 `{result:\"rejected\", reason}` | 不可受理（容量 / 已被占用 / 入参不合 / 投递前失败）⇒ **无标识、不排队** | `reason` 是用户级粗粒度串，**不作为分支判据**；查 `sessions` 确认是否已有在跑的任务 |",
+      "replace": "| `dispatch` 返回 `state: \"dispatching\"` | 简报已入队但**未被确认消费** | 该后端暂不可 `suspend`；让 front 稍后用 `sessions` 复查，或 `cancel` 后重派 |"
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "| 异步面 `sessions` 某项 `state:\"unknown\"` | 状态不可判（可能仍在跑，也可能已结束 / 记录过期） | 明说「没拿到可信状态」；用 `task_handle` 复查一次；**不得**当完成 |",
+      "replace": "| `sessions` 报「槽位疑似悬挂」 | 登记说占槽、实际已不在跑且超出阈值 | 让 front `suspend` 回收（幂等），之后可重新派发 |"
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "- **证据不足 ⇒ 整单拒绝**（不终止、不释放槽位）⇒ 返回「被拒」且带 `forcedAvailable` ⇒ 该后端**可能仍在写**这个工作树\n  ⇒ 要么等几秒重试，要么 `cancel(handle, {force:true})` 强制放行（**先向用户说明「该后端可能仍在写这个工作树」**）；\n- 对**已暂停**的任务 ⇒ 同样是**真终止**（终态）⇒ **不可再续接**。",
+      "replace": "- **证据不足 ⇒ 整单拒绝**（不终止、不释放槽位）⇒ 返回里带 `reason` ⇒ 该后端**可能仍在写**这个工作树\n  ⇒ 要么等几秒重试，要么 `cancel(X, {force:true})` 强制放行（**先向用户说明「该后端可能仍在写这个工作树」**）；\n- 对**当前不占槽**的后端（台账 `state` 为 `idle`/`suspended`）⇒ 幂等 no-op（不终止、不墓碑）。"
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "⚠ **异步面内没有恢复入口** —— 暂停后**没法在异步面里直接恢复**。但 `suspend` **保留上下文、不是终态**\n⇒ **未终止**的已暂停任务仍可经**同步面 `delegate`** 带上下文续接（front 会先告知你，并让你在「带上下文续接」与「另派新任务」之间选）。\n⚠ 若 A 已被 **`cancel`** 终止（终态）⇒ **不可再续接**，只能新建。",
+      "replace": "⚠️ 如果 A 刚派发、简报还没被确认取走（状态 `dispatching`），front **不能** suspend 它——\n这时只能用 `cancel`（因为那份没被取走的简报会在恢复时抢先执行）。"
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "front 会用 **`suspend`** 暂停 A（**保留上下文**，不是杀掉），再 `dispatch`/`delegate` 让 B 上。",
+      "replace": "front 会用 **`suspend`** 暂停 A（**保留上下文**，不是杀掉），再 `dispatch`/`delegate` 让 B 上。\n之后想回到 A，用**同一个目标**续接即可，A 的历史还在。"
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "返回 `{tasks:[{task_handle, state, observed_at, summary}]}`：`state` ∈ 受理中 / 执行中 / 已暂停 / 已终止 / 未知。\n⚠ **正常跑完一轮不会自动变「已终止」**（只有终止 / 墓碑才是）⇒ **不要**等它变终态才判完成；\n「受理中」是「已受理但还没在跑」的合集（也含「本轮已结束但未终止」），**不要**一律说成「还在排队」。\n⚠ **异步面看不到后端汇报文本**（`summary` 是任务目标摘要，不是后端结论）⇒ 判进展要结合委托台账与工程侧证据。",
+      "replace": "返回里会给出整体结论（进行中 / 已终结 / 无可验证交付）以及**每个后端的明细**。\n`无可验证交付` 的意思是\"跑完了但没找到可验证的产物\"，**不等于**\"没有产出\"（产物可能落在 git 视野外）。"
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "⚠️ **异步面拿不到交付结论**（没有 `outcome` / `last_assistant_text` 等旧字段）⇒ 要当场拿结论的任务 ⇒ **派发时就走同步面 `delegate`**。\n",
+      "replace": ""
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "   ⚠ **异步面没有恢复入口**（`dispatch` 不收 `resume_session`）⇒ 异步派出的任务要续接 ⇒ 走同步面 `delegate`。\n",
+      "replace": ""
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "4. **续接（仅同步面）**：再次委托时，front 用 `resume_session` 续接**同一个**工程 session（不新建、不丢上下文）。",
+      "replace": "4. **续接**：再次委托时，front 用 `resume_session` 续接**同一个**工程 session（不新建、不丢上下文）。"
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "- 想终止它：走「切换四步」的第 3 步（`cancel`）；证据不足时唯一的出口是 `cancel(handle, {force:true})`",
+      "replace": "### 多实例部署（`foreign_instance:true`）\n\n若 `suspend` / `cancel` 的返回里带 `foreign_instance:true`，说明本 state dir 里**有 ≥2 个存活实例**\n（另一个 opencode 进程也在用这个仓）。此时本实例**看不到**别的实例上的 execution ⇒\n无法确认该后端已停 ⇒ 保守地**不释放槽位**。\n\n- 想终止它：走「切换四步」的第 3 步（`cancel`）；证据不足时唯一的出口是 `cancel(X, {force:true})`"
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "若本 state dir 里**有 ≥2 个存活实例**（另一个 opencode 进程也在用这个仓），本实例**看不到**别的实例上的 execution\n⇒ 无法确认该后端已停。⚠ **这种情形可能表现为「未知」（不可判），也可能表现为「被拒 + `forcedAvailable`」（证据不足）**\n⇒ **一律按上表的 `result` 分支判读**，不要按「是不是多实例」预判结果。",
+      "replace": "- 返回里带 `pinned:true` ⇒ 该条目已被**钉住**（`pair.json` 的 `cancel_pending`）⇒\n  下一次派发的自动回收**不会**放掉它 ⇒ 必须显式处理（重试 `cancel` 或 `force:true`）。\n  `pinned:false` 且带 `pin_reason` ⇒ 钉不住（归属在窗口内已变）⇒ 先用 `sessions` 确认占槽者。\n- `force:true` **只跳过停机证据门控**，**不跳过授权门控**（槽位已被别人认领时仍然拒绝）。\n- 台账留痕：`ledger.jsonl` 落 `event:\"cancel_refused\"` 行（被拒，带 `reason`）或\n  `event:\"cancel_forced\"` 行（强制放行）；成功终止落 `event:\"cancelled\"` 行。\n- 对**当前不占槽**的后端（台账 `state` 为 `idle`/`suspended`），`cancel` 是**幂等 no-op**\n  （不终止、不墓碑）—— 槽位本就不占，无需释放。"
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "### 多实例部署（D3 口径：不可按部署形态预判结果）",
+      "replace": "| `reason` | 含义 | 该做什么 |\n|---|---|---|\n| `wait_no_op` / `still_running` | 停机确认后仍判定**可能仍在跑** | 等 + 重试，或 `force:true`（先向用户说明风险） |\n| `wait_timeout` | 停机确认窗口内没拿到终态证据 | 等 + 重试，或 `force:true`（先向用户说明风险） |\n| `degraded_no_evidence` / `unreadable` | 无正面证据 / 读失败 | 等 + 重试，或 `force:true`（先向用户说明风险） |\n| `slot_already_released`（常带 `idempotent:true`） | 该后端**当前不占槽** | 幂等 no-op，**不必**再 `cancel` |\n| `slot_reclaimed` / `slot_state_changed` / `slot_entry_gone` | 台账状态与你的判断不一致 | 用 `sessions` 确认当前占槽者，**不要**硬来 |"
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "⚠ **异步面看不到占槽者身份**（出参只有 `task_handle`）⇒ 名册里没有目标任务时 ⇒ 可能是别的会话或 plan 的任务\n⇒ **交用户协调**，不要盲试 `suspend` / `cancel`（跨会话标识 ⇒ 只会回「未知」）。\n⚠ **「暂停」≠「立刻不可恢复」**：异步面**内**没有恢复入口，但 `suspend` **保留上下文、非终态**\n⇒ **未终止**的已暂停任务仍可经**同步面 `delegate`** 带上下文续接（须用户知情同意）；\n⚠ **对已暂停任务 `cancel` 才是永久不可逆**（之后连同步续接也会被拒）。",
+      "replace": "`cancel` 被拒时 `reason` 的含义："
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "     被拒（带 forcedAvailable）⇒ 该后端可能还在写 ⇒ 二选一：\n       3a 等 + 重试：过几秒重试 cancel(handle)\n       3b cancel(handle, {force:true}) ⇒ 强制放行",
+      "replace": "     被拒 ⇒ 工作树被「正确地」占着（X 可能还在写）⇒ 二选一：\n       3a 等 + 重试：过几秒重试 cancel(X)\n       3b cancel(X, {force:true}) ⇒ 强制放行"
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "0. sessions            ⇒ 找目标任务的 task_handle 与 state（只列本 front session 名下的任务）\n1. suspend(handle)     ⇒ 优雅路径；成功 ⇒ 状态面转「已暂停」⇒ 跳 4\n2. suspend(handle) 失败 ⇒ 先用 sessions 复核 state（已是已暂停/已终止 ⇒ 跳 4）；否则进 3\n3. cancel(handle)      ⇒ 证据门控",
+      "replace": "0. sessions            ⇒ 找占着这个工作树的后端 X（占槽者以台账为准，不看 metadata）\n1. suspend(X)          ⇒ 优雅路径；成功 ⇒ 槽已释放 ⇒ 跳 4\n2. suspend(X) 失败     ⇒ 进 3\n3. cancel(X)           ⇒ 证据门控"
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "### 切换工作树：四步（D3 口径 · 异步面按 `task_handle` 操作）",
+      "replace": "### 切换工作树：四步（`cancel` 有停机证据门控）"
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "- `force` **只跳过停机证据门控**，**不跳过授权门控**（归属不对时仍然拒绝）。\n- 台账留痕：`ledger.jsonl` 落 `event:\"cancel_refused\"` / `event:\"cancel_forced\"` / `event:\"cancelled\"` 行；\n  `cancel_pending` 是**台账字段**（不在出参面）。",
+      "replace": "另有 `slot_reclaimed` / `slot_state_changed`：槽位归属在停机窗口内已被别的派发改动 ⇒\n本次**未释放**槽位 ⇒ 用 `sessions` 确认当前占槽者再决定。"
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "| 被拒（**没有** `forcedAvailable`） | 不是证据不足（已不占槽 / 幂等未处置、授权或归属被拒、标识格式非法） | **不要 force**；用 `sessions` 查 `state`（已不占槽 ⇒ 可直接重派）；授权 / 归属问题 ⇒ 交用户协调 |\n",
+      "replace": ""
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "| **未知** | **不可判**（可能已发生部分取消动作 ⇒ **不等于「确定没终止」**） | 先只读 `sessions` 复查 `state`；仍不可判 ⇒ 交用户决策；未明前**不**派新任务、**不** force |\n",
+      "replace": ""
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "| 成功（非 force） | 动作真的做了（暂停 = 已暂停；终止 = 已确认停机 + 让出工作目录 + 置终态） | 可进入下一步 |",
+      "replace": "| `slot_already_released`（常带 `idempotent:true`） | 该后端**已不在占槽**（此前已释放过） | **不用再 `suspend`、也不必 `cancel`** |"
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "| 成功（**force 放行**） | **不表示已停机**（带风险文案） | 向用户呈现「该后端可能仍在写这个工作树」；**不得**说「已安全终止」 |",
+      "replace": "| `wait_no_op` | 停机确认已返回、但仍判定**可能仍在跑**（可能被再次唤起） | **不要反复重试 `suspend`**；先停下其它派发，确认它确实在跑再走「切换四步」的第 3 步（`cancel`） |"
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "| **被拒 + `forcedAvailable: true`** | **停机证据不足**（该后端**可能还在写**这个工作树） | 等 + 重试，或**先向用户说明风险并取得同意**后 `force` |",
+      "replace": "| `degraded_no_evidence` | 该运行时的 `session.wait` 不可用 ⇒ 无正面证据 | 走「切换四步」的第 3 步（`cancel`）（有意的保守侧，不是故障） |"
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "| `result` | 含义 | 该做什么 |",
+      "replace": "| `reason` | 含义 | 该做什么 |"
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "⚠ **旧 reason 码已退役**（`wait_no_op` / `slot_already_released` / `degraded_no_evidence` / `foreign_instance` /\n`pinned` / `slot_reclaimed` … **不再出现在 D3 出参里**）⇒ **不要按码分支**，按 `result` + `forcedAvailable` + `sessions` 的 `state` 判读：",
+      "replace": "`suspend` 返回 `suspended:false` 时，**`reason` 决定下一步**："
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "### `suspend` / `cancel` 失败时怎么看（D3 口径：按 `result` 分支，不按旧码分支）",
+      "replace": "### `suspend` 失败时的三种形态（看 `reason`，不要一律重试）"
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "### 6.2 同步面 `delegate`（旧口径 · 现行）\n\n",
+      "replace": ""
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "- **`unknown` ≠ 成功也 ≠ 失败**（不可判）⇒ 明说「没拿到可信结果」，可重试一次；**不得**当成完成。\n- **停机证据不足** ⇒ `rejected` **且带 `forcedAvailable: true`** ⇒ 这**唯一**一种才是「证据不足、force 出口可用」⇒ 要么等 + 重试，要么**先向用户说明「该后端可能仍在写这个工作树」并取得同意**后 `force`。\n- **其它 `rejected`**（没有 `forcedAvailable`）⇒ **不是**证据不足（已不占槽 / 授权或归属被拒 / 标识格式非法）⇒ **不要 force**（force 只跳证据门、**不跳授权门**）。\n- **force 放行返回的「成功」** ⇒ **不表示已停机**（带风险文案）⇒ 不得说「已安全终止」。\n- **`cancel_pending` 是台账字段**，不在出参面 ⇒ 异步面看不到它，只能从台账读。\n- ⚠ **异步面拿不到交付结论**（没有 `outcome` / `last_assistant_text` 等旧字段）⇒ 已异步派出的任务只能靠 `sessions` 的状态、委托台账与工程侧证据判进展；**要当场拿结论的任务 ⇒ 派发时就走同步面 `delegate`**。\n\n",
+      "replace": ""
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "| `dispatch` | `{result:\"accepted\", task_handle}` 或 `{result:\"rejected\", reason}` | **受理 ≠ 任务完成**。`task_handle` 是**不透明标识**（唯一能认任务的凭据）；被拒时**没有**标识、**不排队**，`reason` 是用户级粗粒度原因串（**不含**占槽者身份），**不作为分支判据** |\n",
+      "replace": ""
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "| `sessions` | `{tasks:[{task_handle, state, observed_at, summary}]}`（不传参 = 名册；传 `task_handle` = 查单任务） | 只读状态。`state` ∈ 受理中 / 执行中 / 已暂停 / 已终止 / 未知。⚠ **正常跑完一轮不会自动变「已终止」** ⇒ **不要**等它变终态才判完成；「受理中」是「已受理但还没在跑」的合集，**不要**一律说成「还在排队」 |\n",
+      "replace": ""
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "| `suspend` / `cancel` | `{action, result, ...}` | `result` ∈ 成功 / 被拒 / 未知（契约枚举）。⚠ **旧 reason 码已退役**（`wait_no_op` / `slot_already_released` / `degraded_no_evidence` / `foreign_instance` / `pinned` 等**不再出现在出参里**）⇒ **不按码分支**，按 `result` + `forcedAvailable` + `sessions` 的 `state` 判读（`message` 是给你看的原因文本，不是分支键） |\n",
+      "replace": ""
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "工具 | 返回 | 你该怎么理解 |\n|---|---|---",
+      "replace": "工具 | 返回 | 你该怎么理解 |\n"
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "\n|\n",
+      "replace": "\n"
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "| 工具 | 返回 | 你该怎么理解 |\n",
+      "replace": ""
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "### 6.1 异步面（D3 · 现行）\n\n\n",
+      "replace": ""
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "⚠ **两面读法不同**：**异步面**（`dispatch` / `sessions` / `suspend` / `cancel`）只返回 **D3 形状**；\n**同步面**（`delegate`）仍返回**旧 `outcome` 等字段**。\n\n",
+      "replace": ""
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "### `scope` 是硬边界（**仅同步面 `delegate`**；会被权限层强制）",
+      "replace": "### `scope` 是硬边界（会被权限层强制）"
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "| `project_dir` | ✅ | 工程根绝对路径 | front 问你 |\n| `task` | ✅ | 你的原话 | 校验拒绝 |\n| `goal` | ✅ | 一句话目标（产物是什么） | front 问你 |\n| `acceptance` | ✅ | **怎么算完成**（能跑的命令 / 能勾的条目） | front 问你 |\n| `idempotency_key` | 选填 | 幂等键（1–128 字符、**不含任何空白 / 控制字符**）：同一键重复提交返回首次结果；同一键不同内容 ⇒ 冲突拒绝；缺省**不承诺**去重 | — |\n",
+      "replace": ""
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "| `grants` | 选填 | 你已批准的特殊操作（见 §5） | — |\n",
+      "replace": ""
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "| `remove` | 选填 | 完成后是否删除工程 session（**须用户确认**）⚠ **异步派发面不代为删除**（派发即返回，没有「完成」钩子） | 问用户 |\n\n",
+      "replace": ""
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "---|---|---|---|\n⚠ **异步面没有** `scope` / `role_class` / `base` / `goal_key` / `plan_ref` / `agent` / `constraints` / `resume_session`",
+      "replace": "\n⚠ **异步面没有** `scope` / `role_class` / `base` / `goal_key` / `plan_ref` / `agent` / `constraints` / `resume_session`"
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "\n|\n⚠ **异步面没有** `scope` / `role_class` / `base` / `goal_key` / `plan_ref` / `agent` / `constraints` / `resume_session`",
+      "replace": "\n⚠ **异步面没有** `scope` / `role_class` / `base` / `goal_key` / `plan_ref` / `agent` / `constraints` / `resume_session`"
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "| 字段 | 必填 | 含义 | 缺了会怎样 |\n⚠ **异步面没有** `scope` / `role_class` / `base` / `goal_key` / `plan_ref` / `agent` / `constraints` / `resume_session`",
+      "replace": "⚠ **异步面没有** `scope` / `role_class` / `base` / `goal_key` / `plan_ref` / `agent` / `constraints` / `resume_session`"
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "**B. 异步面 `dispatch`（D3 · 现行）**\n\n",
+      "replace": ""
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "⚠ **异步面没有** `scope` / `role_class` / `base` / `goal_key` / `plan_ref` / `agent` / `constraints` / `resume_session`\n（构建内部编排字段，由适配器派生）⇒ 两条直接后果：\n① **异步面只能派 `builder`**（类选择由适配器决定）⇒ 要派 architect / verifier **走同步面 `delegate`**；\n② **异步面无法收窄后端的可改范围**（派生范围 = 整个 `project_dir`）⇒ 范围敏感的任务**走同步面**。\n\n",
+      "replace": ""
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "| `resume_session` | 选填 | 续接既有后端 session（**同 session 内不能换 `role_class`**；新增 `grants` 不生效，见 §7 救援）⚠ **只有同步面能续接**（异步面无恢复入口） | 新建 session |",
+      "replace": "| `resume_session` | 选填 | 续接既有后端 session（**同 session 内不能换 `role_class`**；新增 `grants` 不生效，见 §7 救援） | 新建 session |"
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "| `goal_key` | **仅旧 `dispatch`（已退役）** | 幂等键（同 key 复用同一后端） | 旧 `dispatch` 校验拒绝 |",
+      "replace": "| `goal_key` | **仅 `dispatch`** | 幂等键（同 key 复用同一后端） | `dispatch` 校验拒绝 |"
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "⚠ **两面字段不通用**（切面后）：**同步面 `delegate`** 收**完整简报**（下表 A）；**异步面 `dispatch`** 只收**用户级载荷**（下表 B）——\n把 A 的字段发给 `dispatch` 会被**直接拒绝**（schema 不接受额外字段）。\n\n**A. 同步面 `delegate`（旧口径 · 现行）**\n\n**必填恰 5 个**（`lib/delegate-core.ts` 的 `required`）：`project_dir` / `task` / `goal` / `scope` / `acceptance`。\n其余为选填 —— 但 `role_class` 是 **front 派发前必读**（决定后端能写什么），",
+      "replace": "**必填恰 5 个**（`lib/delegate-core.ts` 的 `required`）：`project_dir` / `task` / `goal` / `scope` / `acceptance`；\n`dispatch` 另多一个 `goal_key`（也是必填）。其余为选填 —— 但 `role_class` 是 **front 派发前必读**（决定后端能写什么），"
+    },
+    {
+      "path": "docs/front-delegate-usage.md",
+      "find": "  `delegate`（**同步面**：派发并当场等结果）/ `dispatch`（**异步面**：受理即返回）/ `sessions`（**异步面**：只读看进度）/\n  `suspend`（**异步面**：暂停，保留上下文）/ `cancel`（**异步面**：终止，终态不可逆）。\n  ⚠ **两面不通用**：异步面四个工具走 **D3 协议形状**（入参 = **用户级载荷**；出参 = `task_handle` / `state` / `result` 枚举）；\n  同步面 `delegate` 仍是**旧口径**（收完整简报；返回 `outcome` 等旧字段）。",
+      "replace": "  `delegate`（同步等结果）/ `dispatch`（异步派发）/ `sessions`（只读看进度）/ `suspend`（暂停可续）/ `cancel`（终止）。"
+    },
+    {
+      "path": "docs/front-delegate-architecture.md",
+      "find": "⚠ **注册面 = D3 形状（切面已生效，2026-12-27）**：`plugins/delegate.ts` 注册的是\n`delegateToolDefinition`（**同步面**，语义逐字不变）+ `dispatchD3ToolDefinition` / `sessionsD3ToolDefinition` /\n`suspendD3ToolDefinition` / `cancelD3ToolDefinition`（**异步面 = D3 协议形状**）。\n旧形状实现（`dispatchToolDefinition` / `sessionsToolDefinition` / `suspendToolDefinition` /\n`cancelToolDefinition`）**不再注册**，降为**回滚路径**（行为逐字不变，仍被 adapter 内部调用\n⇒ 单写者准入 / 槽位 / 停机证据 / ledger 语义**不回退**）。\n⚠ **对外身份随之改变**：异步面的公开身份**只有 `task_handle`**（opaque）⇒ 出参不再出现\n`session_id` / `role_class` / 旧 reason 码；控制结果只取契约枚举\n（`accepted` / `succeeded` / `rejected` / `unsupported` / `unknown`）。\n\n",
+      "replace": ""
+    },
+    {
+      "path": "docs/front-delegate-architecture.md",
+      "find": "⚠ **对外身份 vs 内部台账是两回事**：切面后**对外**只暴露 `task_handle`（opaque）与 D3 状态枚举；\n下表的 `dispatching` / `active` / `idle` / `suspended` / `tombstone` 是**内部台账态**（`pair.json`），\n由适配器翻译成对外的 `accepted` / `running` / `suspended` / `terminal` / `unknown`\n⇒ ⚠ **正常跑完一轮不会自动变 `terminal`**（只有终止 / 墓碑才是）；对外**不暴露**占槽者身份。\n\n",
+      "replace": ""
+    },
+    {
+      "path": "docs/front-delegate-architecture.md",
+      "find": "| **切换** | **四步由 front 编排**（`ADR-front-cancel-release` D5）：`sessions` 找目标任务的 `task_handle` → `suspend`（优雅，**保留上下文、非终态**）→ 失败则 `cancel`（**证据门控**）→ 仍失败则 `cancel(force:true)`（**须先向用户说明该后端可能仍在写这个工作树**）→ 再 `dispatch`。⚠ **异步面内没有恢复入口**（`dispatch` 不收 `resume_session`）；未终止的已暂停任务仍可经**同步面**旧入口续接；**对已暂停任务 `cancel` 才是永久不可逆** |",
+      "replace": "| **切换** | **四步由 front 编排**（`ADR-front-cancel-release` D5）：`sessions` 找占槽者 → `suspend`（优雅，可续）→ 失败则 `cancel`（**证据门控**）→ 仍失败则 `cancel(force:true)`（**须先向用户说明该后端可能仍在写这个工作树**）→ `dispatch/resume`（跨 session 的 interrupt+prompt 无法与上游投递原子化） |"
+    },
+    {
+      "path": "docs/front-delegate-architecture.md",
+      "find": "| t1 | front 组 brief（**同步面**：必填 5 项；**异步面 D3**：只收用户级载荷 `project_dir`/`task`/`goal`/`acceptance` + 可选 `idempotency_key`/`grants`/`remove`） | front 文本里的字段 |",
+      "replace": "| t1 | front 组 brief（必填 5 项；`dispatch` 另 `goal_key`） | front 文本里的字段 |"
+    },
+    {
+      "path": "docs/front-delegate-architecture.md",
+      "find": "\n⚠ **两面两套契约**（切面后，2026-12-27）：上表是**同步面 `delegate`**（旧 brief 契约，13 字段 / 必填 5）。\n**异步面 `dispatch`（D3）** 只收**用户级载荷**（`project_dir` / `task` / `goal` / `acceptance` + 可选\n`idempotency_key` / `grants` / `remove`）⇒ 改异步面字段要联动的是\n`lib/delegate-async.ts::dispatchD3ToolDefinition` 的 schema + `compileUserSubmit`（适配器编译）\n+ `prompts/front.md` §3.1 **表 A** + `tests/config-guards.test.ts` 的「表 A ≡ D3 schema」派生守卫。\n⚠ **内部编排字段**（`scope` / `role_class` / `base` / `goal_key` / `plan_ref` / `agent` / `constraints` /\n`resume_session`）**不进异步面 schema** ⇒ 异步面只能派 `builder`、也无法收窄后端可改范围。\n",
+      "replace": ""
+    },
+    {
+      "path": "docs/front-delegate-architecture.md",
+      "find": "| **brief** | front → 工程 session 的结构化交接单（**同步面**：13 字段，其中必填 5；**异步面 D3**：只 4 项用户级载荷 + 3 项选填，内部编排字段由适配器派生） |",
+      "replace": "| **brief** | front → 工程 session 的结构化交接单（13 字段，其中必填 5；`dispatch` 另必填 `goal_key`） |"
+    },
+    {
+      "path": "docs/front-delegate-architecture.md",
+      "find": "| **task_handle** | **异步面**的唯一公开身份（opaque）；跨会话 / 未知 / 过期 ⇒ 不可判 |\n",
+      "replace": ""
+    },
+    {
+      "path": "docs/front-delegate-testing.md",
+      "find": "lib/delegate-async.ts         异步派发面：**D3 形状**（`dispatchD3ToolDefinition` / `sessionsD3ToolDefinition` /\n                              `suspendD3ToolDefinition` / `cancelD3ToolDefinition` = 当前注册面）+ 槽位生命周期 + 消费确认\n                              （旧形状实现 `*ToolDefinition` = **回滚路径**，仍被 adapter 内部调用）",
+      "replace": "lib/delegate-async.ts         异步派发面：dispatch / sessions / suspend / cancel + 槽位生命周期 + 消费确认"
+    },
+    {
+      "path": "docs/front-delegate-testing.md",
+      "find": "tests/front-d3-tool-surface.test.ts  D3 面契约单测（入参面 / 出参形状 / 失败映射 / 注册面 = D3 形状）\n",
+      "replace": ""
+    },
+    {
+      "path": "docs/front-delegate-testing.md",
+      "find": "| brief 必填 5 项校验（**同步面 `delegate`**；旧 `dispatch` 的 `goal_key` 已退役）| ✅ `core` | ✅ 真实委托 | ADR D3 / AC1 |",
+      "replace": "| brief 必填 5 项校验（`dispatch` 另 `goal_key`）| ✅ `core` | ✅ 真实委托 | ADR D3 / AC1 |"
+    },
+    {
+      "path": "docs/front-delegate-testing.md",
+      "find": "| **异步面 D3 契约**（入参 = 用户级载荷 4+3；出参 = `{result, task_handle}` / `{tasks:[…]}` / `{action, result}`；旧 reason 码与内部标识不出现在出参面）| ✅ `front-d3-tool-surface` | ✅ 真实委托 | ADR D12 / V20–V22 |\n",
       "replace": ""
     },
     {
@@ -209,31 +939,6 @@
       "replace": "      // 异步派发面（ADR-front-multi-backend：dispatch / sessions / suspend / cancel）\n      editor.add(dispatchToolDefinition(ctx))\n      editor.add(sessionsToolDefinition(ctx))\n      editor.add(suspendToolDefinition(ctx))\n      editor.add(cancelToolDefinition(ctx))\n"
     },
     {
-      "path": "tests/config-guards.test.ts",
-      "find": "import {\n  cancelD3ToolDefinition,\n  dispatchD3ToolDefinition,\n  dispatchToolDefinition,\n  suspendD3ToolDefinition,\n} from \"../lib/delegate-async.ts\"\n",
-      "replace": "import { dispatchToolDefinition } from \"../lib/delegate-async.ts\"\n"
-    },
-    {
-      "path": "tests/config-guards.test.ts",
-      "find": "  test(\"async 四个工具的 description：不得手抄返回字段名 / 参数名（形态约束）\", () => {\n    const asyncSrc = readFileSync(path.join(ROOT, \"lib\", \"delegate-async.ts\"), \"utf8\")\n    // ⚠ **注册面已切 D3**（2026-12-26 切换批）⇒ 钉 **D3 形状**的四个工厂；\n    //   legacy `*ToolDefinition` 已退出注册面（仅作回滚锚点）⇒ 不再是「注册面形态」的判据对象。\n    const tools = [\"dispatchD3ToolDefinition\", \"sessionsD3ToolDefinition\", \"suspendD3ToolDefinition\", \"cancelD3ToolDefinition\"]\n    for (const fn of tools) {\n      const start = asyncSrc.indexOf(`export function ${fn}`)\n      expect(start, `找不到 ${fn}`).toBeGreaterThan(-1)\n      const seg = asyncSrc.slice(start, start + 6000)\n      // ⚠ 必须从 `return {` **之后**找 `description:` —— properties 里每个参数也有 description:\n      const retAt = seg.indexOf(\"return {\")\n      const dStart = seg.indexOf(\"description:\", retAt >= 0 ? retAt : 0)\n      const dEnd = seg.indexOf(\"input:\", dStart)\n      const descSeg = dStart >= 0 && dEnd > dStart ? seg.slice(dStart, dEnd) : \"\"\n      expect(descSeg.length, `定位不到 ${fn} 的 description 表达式（函数被重构？请更新本判据）`).toBeGreaterThan(0)\n\n      // ① 不得含 delegate 返回契约的字段名（防跨契约抄清单）\n      const fields = DELEGATE_RESULT_FIELDS as readonly string[]\n      const copied = fields.filter((f) => new RegExp(`[\"'\\`]${f}[\"'\\`]`).test(descSeg))\n      expect(copied, `${fn} 的 description 里出现了 delegate 返回契约的字段名（应改为派生）：${copied.join(\", \")}`).toEqual([])\n\n      // ② 不得含**参数名**字面量（防手抄必填/选填清单）—— 只对有参数的工具判\n      if (fn === \"dispatchD3ToolDefinition\") {\n        const props = dispatchD3ToolDefinition({} as any).input?.properties ?? {}\n        const names = Object.keys(props)\n        const hardcoded = names.filter((n) => new RegExp(`[\"'\\`]${n}[\"'\\`]`).test(descSeg))\n        expect(hardcoded, `dispatch(D3) 的 description 里出现硬编码参数名（应改为从 schema 派生）：${hardcoded.join(\", \")}`).toEqual([])\n        // 且必须真的调用了派生\n        expect(descSeg, \"dispatch(D3) 的 description 必须从 requiredNames / optionalNames 派生\").toMatch(/requiredNames|optionalNames/)\n      }\n    }",
-      "replace": "  test(\"async 四个工具的 description：不得手抄返回字段名 / 参数名（形态约束）\", () => {\n    const asyncSrc = readFileSync(path.join(ROOT, \"lib\", \"delegate-async.ts\"), \"utf8\")\n    const tools = [\"dispatchToolDefinition\", \"sessionsToolDefinition\", \"suspendToolDefinition\", \"cancelToolDefinition\"]\n    for (const fn of tools) {\n      const start = asyncSrc.indexOf(`export function ${fn}`)\n      expect(start, `找不到 ${fn}`).toBeGreaterThan(-1)\n      const seg = asyncSrc.slice(start, start + 6000)\n      // ⚠ 必须从 `return {` **之后**找 `description:` —— properties 里每个参数也有 description:\n      const retAt = seg.indexOf(\"return {\")\n      const dStart = seg.indexOf(\"description:\", retAt >= 0 ? retAt : 0)\n      const dEnd = seg.indexOf(\"input:\", dStart)\n      const descSeg = dStart >= 0 && dEnd > dStart ? seg.slice(dStart, dEnd) : \"\"\n      expect(descSeg.length, `定位不到 ${fn} 的 description 表达式（函数被重构？请更新本判据）`).toBeGreaterThan(0)\n\n      // ① 不得含 delegate 返回契约的字段名（防跨契约抄清单）\n      const fields = DELEGATE_RESULT_FIELDS as readonly string[]\n      const copied = fields.filter((f) => new RegExp(`[\"'\\`]${f}[\"'\\`]`).test(descSeg))\n      expect(copied, `${fn} 的 description 里出现了 delegate 返回契约的字段名（应改为派生）：${copied.join(\", \")}`).toEqual([])\n\n      // ② 不得含**参数名**字面量（防手抄必填/选填清单）—— 只对有参数的工具判\n      if (fn === \"dispatchToolDefinition\") {\n        const props = dispatchToolDefinition({} as any).input?.properties ?? {}\n        const names = Object.keys(props)\n        const hardcoded = names.filter((n) => new RegExp(`[\"'\\`]${n}[\"'\\`]`).test(descSeg))\n        expect(hardcoded, `dispatch 的 description 里出现硬编码参数名（应改为从 schema 派生）：${hardcoded.join(\", \")}`).toEqual([])\n        // 且必须真的调用了派生\n        expect(descSeg, \"dispatch 的 description 必须从 requiredNames / optionalNames 派生\").toMatch(/requiredNames|optionalNames/)\n      }\n    }"
-    },
-    {
-      "path": "tests/config-guards.test.ts",
-      "find": "  test(\"AC10-⑤：同步面 delegate 的 base 说明写明「verifier 必填」与「resume 重填」；异步面 dispatch(D3) 的 description **不得**再把 base/verifier/resume 讲成 front 可见参数\", () => {\n    // 同步面（未切 D2 信封）仍收完整简报 ⇒ `base` 的说明义务不变\n    const tool: any = delegateToolDefinition({} as any)\n    const d = String(tool.input?.properties?.base?.description ?? \"\")\n    expect(d, \"delegate 的 base description 未提 verifier\").toContain(\"verifier\")\n    expect(d, \"delegate 的 base description 未提 resume\").toContain(\"resume\")\n    // ⚠ **读运行时 description**（不切源码 ⇒ 免疫源码排版 / 形参名变化 ⇒ 免疫 \"input,\" 与 \"input:\" 的坑）\n    const dispatchDesc = String(dispatchD3ToolDefinition({} as any).description ?? \"\")\n    expect(dispatchDesc.length, \"dispatchD3ToolDefinition 的 description 为空\").toBeGreaterThan(0)\n    expect(dispatchDesc, \"dispatch(D3) 的 description 仍把 base/verifier/resume 讲成 front 可见参数（过渡话术未清？）\").not.toMatch(/\\b(base|verifier|resume)\\b/)\n    // 破坏性语义迁移（D13.1 / ADR:245⑤）：控制工具 description 不得再教「稍后继续 ⇒ 用暂停」，\n    //   且必须写明「异步面不含恢复入口」与「对已暂停任务终止后不可再续接」。\n    const suspendDesc = String(suspendD3ToolDefinition({} as any).description ?? \"\")\n    const cancelDesc = String(cancelD3ToolDefinition({} as any).description ?? \"\")\n    expect(cancelDesc, \"cancel(D3) description 仍在教「稍后继续 ⇒ 用暂停」\").not.toContain(\"稍后继续 ⇒ 用暂停\")\n    expect(suspendDesc, \"suspend(D3) description 未声明异步面无恢复入口\").toContain(\"异步面不含恢复\")\n    expect(cancelDesc, \"cancel(D3) description 未声明暂停后终止不可再续接\").toContain(\"不可再续接\")",
-      "replace": "  test(\"AC10-⑤：两个工具的 description 都必须写明「verifier 必填」与「resume 重填」\", () => {\n    const tool: any = delegateToolDefinition({} as any)\n    const d = String(tool.input?.properties?.base?.description ?? \"\")\n    expect(d, \"delegate 的 base description 未提 verifier\").toContain(\"verifier\")\n    expect(d, \"delegate 的 base description 未提 resume\").toContain(\"resume\")\n    // dispatch 的 description 是**手抄**的 ⇒ 必须另钉（它不会随 schema 自动更新）\n    const asyncSrc = readFileSync(path.join(import.meta.dir, \"..\", \"lib\", \"delegate-async.ts\"), \"utf8\")\n    const seg = asyncSrc.slice(asyncSrc.indexOf(\"export function dispatchToolDefinition\"))\n    expect(seg.slice(0, 4000), \"dispatch 的手抄 description 未提 base\").toContain(\"base\")\n    expect(seg.slice(0, 4000), \"dispatch 的手抄 description 未提 verifier\").toContain(\"verifier\")\n    expect(seg.slice(0, 4000), \"dispatch 的手抄 description 未提 resume\").toContain(\"resume\")"
-    },
-    {
-      "path": "tests/config-guards.test.ts",
-      "find": "/**\n * D12 切换批（2026-12-26）落地后的**分面现行态**守卫。\n * 时态约定：**异步派发面（D3）已切、现行**；**同步 `delegate` 面未切（目标态）**。\n * 本组守卫钉住三件事：① 分面时态不倒退（旧「门槛前非执行」口径不得残留）；\n * ② 关键安全义务不丢失；③ 旧入口（旧 reason 码 / 用户可见 `resume`）不得被写成现行。\n */\ndescribe(\"D12 front 分面现行态治理（切换批落地后）\", () => {\n  const FRONT_MD = readFileSync(path.join(import.meta.dir, \"..\", \"prompts\", \"front.md\"), \"utf8\")\n  const S8_START = FRONT_MD.indexOf(\"## 八、用户级界面边界\")\n  const S8 = S8_START >= 0 ? FRONT_MD.slice(S8_START) : \"\"\n\n  test(\"分面时态：异步面 = 现行；同步面 = 未切（目标态）；旧 reason 码与用户可见 resume 不得作为现行入口\", () => {\n    expect(S8_START).toBeGreaterThan(0)\n    expect(S8).toContain(\"异步派发面（`dispatch` / `sessions` / `suspend` / `cancel`）= 现行\")\n    expect(S8).toContain(\"同步 `delegate` 面 = 尚未切换\")\n    expect(S8).toContain(\"宿主证据提供方**尚未落地**\")\n    expect(S8).toContain(\"没有**用户可见的 `resume`\")\n    // ⚠ 负向：旧的「门槛前非执行」时态不得残留（切面已生效 ⇒ 那句话已过期）\n    expect(S8).not.toContain(\"§1–§7 是当前现行操作规则\")\n    expect(S8).not.toContain(\"不得作为当前调用依据\")\n    expect(S8).not.toContain(\"不得省略 `scope/goal_key/session_id`\")\n  })\n\n  test(\"分面现行态必须同时出现在 §1–§7（否则 front 会照旧字段调用 D3 面而被 schema 拒）\", () => {\n    // 异步面：只收用户级载荷 + 只吐 D3 形状\n    expect(FRONT_MD).toContain(\"异步面（`dispatch` · D3 · 现行）\")\n    expect(FRONT_MD).toContain(\"同步面（`delegate` · 旧口径 · 现行）\")\n    // 旧 reason 码不得再作为「现行语义」教给 front（它们已被 D3 面退役）\n    expect(FRONT_MD).not.toContain(\"reason:\\\"slot_already_released\\\"\")\n    expect(FRONT_MD).not.toContain(\"reason:\\\"wait_no_op\\\"\")\n    expect(FRONT_MD).not.toContain(\"reason:\\\"degraded_no_evidence\\\"\")\n  })\n\n  test(\"§3.1 表 A 的字段集与必填集 == dispatchD3ToolDefinition 的 schema（防手抄漂移）\", () => {\n    const start = FRONT_MD.indexOf(\"**A. 异步面（\")\n    const end = FRONT_MD.indexOf(\"**B. 同步面（\")\n    expect(start, \"front.md 缺 §3.1 表 A\").toBeGreaterThan(-1)\n    expect(end, \"front.md 缺 §3.1 表 B\").toBeGreaterThan(start)\n    const rows = FRONT_MD.slice(start, end).split(\"\\n\").filter((l) => /^\\| `[^`]+` \\| (必填|选填) \\|/.test(l))\n    const listed = rows.map((l) => {\n      const m = /^\\| `([^`]+)` \\| (必填|选填) \\|/.exec(l)!\n      return { field: m[1], required: m[2] === \"必填\" }\n    })\n    const schema: any = dispatchD3ToolDefinition({} as any).input\n    const props = Object.keys(schema?.properties ?? {})\n    const required: string[] = schema?.required ?? []\n    expect(listed.map((x) => x.field).sort(), \"§3.1 表 A 的字段集与 D3 schema 不一致\").toEqual(props.slice().sort())\n    expect(listed.filter((x) => x.required).map((x) => x.field).sort(), \"§3.1 表 A 的必填集与 D3 schema 不一致\").toEqual(required.slice().sort())\n    // 判别力（内存突变）：删一行 / 把选填翻成必填 ⇒ 必被检出\n    const dropped = listed.slice(1)\n    expect(dropped.map((x) => x.field).sort()).not.toEqual(props.slice().sort())\n    const flipped = listed.map((x) => (x.field === \"grants\" ? { ...x, required: !x.required } : x))\n    expect(flipped.filter((x) => x.required).map((x) => x.field).sort()).not.toEqual(required.slice().sort())\n  })\n",
-      "replace": ""
-    },
-    {
-      "path": "tests/config-guards.test.ts",
-      "find": "\n  test(\"D12 关键安全义务仍在 §八（force 风险 / succeeded!=停机 / fail-closed / unverified / 决策通道）\", () => {\n    expect(S8).toContain(\"该后端可能仍在写这个工作树\")\n    expect(S8).toContain(\"不表示已停机\")\n    expect(S8).toContain(\"verification=unknown\")\n    expect(S8).toContain(\"未知 `schema_version`\")\n    expect(S8).toContain(\"缺必需字段\")\n    expect(S8).toContain(\"as_of` 可缺省\")\n    expect(S8).toContain(\"未知字段忽略\")\n    expect(S8).toContain(\"不得断言没有产出\")\n    expect(S8).toContain(\"needs_user_decision\")\n    expect(S8).toContain(\"仅接受用户直接消息正文\")\n    expect(S8).toContain(\"`question` 工具返回值不构成任务内决策答复\")\n  })\n\n  test(\"D12 提交/控制闭集与身份边界（post-submit unknown / no resume / task_handle）\", () => {\n    expect(S8).toContain(\"post-submit 未知不得返回 `rejected`\")\n    expect(S8).toContain(\"`resume` 不暴露为用户可见入口\")\n    expect(S8).toContain(\"`task_handle`\")\n    expect(S8).toContain(\"accepted/succeeded/rejected/unsupported/unknown\")\n  })\n\n  test(\"判别力（内存突变）—— 把门槛合取链的「且」改成「或」⇒ 检出（**单点**变异，非全文替换）\", () => {\n    // ⚠ 判据锚**门槛句**的合取链：全文散落的关键词检查会把「只改门槛句一处」的弱化放绿。\n    const gateErrors = (text: string): string[] => {\n      const line = text.split(\"\\n\").find((l) => l.includes(\"adapter 功能对等\") && l.includes(\"双协议 contract test 通过\")) ?? \"\"\n      const errs: string[] = []\n      if (!/build 侧编排 ADR.*且.*adapter 功能对等.*且.*双协议 contract test 通过/.test(line)) errs.push(\"gate_not_pure_and\")\n      if (line.includes(\"或\")) errs.push(\"gate_has_or\")\n      return errs\n    }\n    expect(gateErrors(S8)).toEqual([])\n    expect(gateErrors(S8.replace(\"adapter 功能对等**且**双协议\", \"adapter 功能对等**或**双协议\")).length).toBeGreaterThan(0)\n    expect(gateErrors(S8.replace(/双协议 contract test 通过/g, \"\")).length).toBeGreaterThan(0)\n    // force 风险句不得被删（独立于门槛判据）\n    expect(S8).toContain(\"该后端可能仍在写这个工作树\")\n  })\n})\n",
-      "replace": ""
-    },
-    {
       "path": "tests/delegate-tool.test.ts",
       "find": "    expect(registered.sort()).toEqual([\n      \"cancelD3ToolDefinition\",\n      \"delegateToolDefinition\",\n      \"dispatchD3ToolDefinition\",\n      \"sessionsD3ToolDefinition\",\n      \"suspendD3ToolDefinition\",\n    ])\n",
       "replace": "    expect(registered.sort()).toEqual([\n      \"cancelToolDefinition\",\n      \"delegateToolDefinition\",\n      \"dispatchToolDefinition\",\n      \"sessionsToolDefinition\",\n      \"suspendToolDefinition\",\n    ])\n"
@@ -255,11 +960,5 @@
         "content": "{\n  \"current_role\": \"general\",\n  \"updated_at\": \"2026-12-24T00:00:00Z\"\n}\n"
       }
     ]
-  },
-  "last_drill": {
-    "sha": "f1efb58ad67f0bcb9fbf9425bff0ef0ad5a53ebe",
-    "at": "2026-12-27",
-    "result": "pass",
-    "content_hash": "87a4487ec71c39a1ee4cdf1e4a3bce0cd18b8a8cf2019f2cd03c44f82f989ab9"
   }
 }

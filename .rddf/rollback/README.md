@@ -18,6 +18,14 @@ bun scripts/rollback-drill.ts .rddf/rollback/<mechanism>.json --keep
 
 退出码：`0` 通过 / `1` 失败（清单漂移或验证红）/ `2` 跳过（非 git 仓、clone 失败、嵌套调用）。
 
+## 排空门（活跃写入者未排空 ⇒ 不得回滚）
+
+`ADR-build-side-orchestration` D4/D10 / V12：**先停止新提交并排空/确认活跃写入者**，再按清单回退。
+`scripts/rollback-drill.ts` 在应用清单前检查**真仓**（`--repo`，默认 git toplevel）的
+`.rddf/state/pair.json`：仍有仍占槽（`dispatching` / `active`）的条目 ⇒ `drain_blocked` 拒回滚（exit 1）；
+`pair.json` 缺失 = 无活跃写入者；损坏 ⇒ **fail-closed**。隔离 clone 无 `pair.json`（gitignored）
+⇒ 演练不受宿主活体状态影响。
+
 ## 清单格式
 
 ```jsonc

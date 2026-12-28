@@ -19,8 +19,10 @@ import path from "node:path"
 
 import {
   DrillError,
+  PAIR_REL,
   applyDrill,
   countOccurrences,
+  drainGateProblems,
   parseManifest,
   planDrill,
   seedDrillEnv,
@@ -494,5 +496,77 @@ describe("CLI 退出码", () => {
     expect(runCli([mf, "--repo", d]).code).toBe(0)
     expect(execFileSync("git", ["status", "--porcelain"], { cwd: d, encoding: "utf8" })).toBe(before)
     expect(existsSync(path.join(d, "a.txt"))).toBe(true)
+  })
+})
+
+// ── ⑥ 排空门（ADR-build-side-orchestration D4/D10 / V12）────────────────────
+
+describe("排空门 drainGateProblems", () => {
+  const writePair = (root: string, pairs: Record<string, unknown>) => {
+    write(root, ".rddf/state/pair.json", JSON.stringify({ version: "pair-v2", pairs }))
+  }
+
+  test("pair.json 缺失 ⇒ 无活跃写入者（不误红）", () => {
+    const d = tmpDir()
+    expect(drainGateProblems(d)).toEqual([])
+  })
+
+  test("active / dispatching ⇒ drain_blocked（逐个报出）", () => {
+    const d = tmpDir()
+    writePair(d, {
+      "ses-active": { state: "active", work_root: "/w1" },
+      "ses-disp": { state: "dispatching", work_root: "/w1" },
+    })
+    const ps = drainGateProblems(d)
+    expect(ps.map((p) => p.kind)).toEqual(["drain_blocked", "drain_blocked"])
+    expect(ps.map((p) => p.path)).toEqual([PAIR_REL, PAIR_REL])
+    expect(ps[0]!.detail).toContain("ses-active")
+    expect(ps[0]!.detail).toContain("活跃写入者未排空")
+    expect(ps[1]!.detail).toContain("ses-disp")
+  })
+
+  test("idle / suspended / tombstone ⇒ 放行", () => {
+    const d = tmpDir()
+    writePair(d, {
+      a: { state: "idle" },
+      b: { state: "suspended" },
+      c: { state: "tombstone" },
+      d: {},
+    })
+    expect(drainGateProblems(d)).toEqual([])
+  })
+
+  test("pair.json 损坏 ⇒ fail-closed（drain_blocked）", () => {
+    const d = tmpDir()
+    write(d, ".rddf/state/pair.json", "{ not json")
+    const ps = drainGateProblems(d)
+    expect(ps.map((p) => p.kind)).toEqual(["drain_blocked"])
+    expect(ps[0]!.detail).toContain("fail-closed")
+  })
+})
+
+describe("排空门（CLI）：活跃写入者未排空 ⇒ 不得回滚", () => {
+  test("未排空 ⇒ exit 1 且真仓不被改动；排空后 ⇒ exit 0", () => {
+    const d = repo()
+    write(
+      d,
+      ".rddf/state/pair.json",
+      JSON.stringify({ version: "pair-v2", pairs: { "ses-live": { state: "active", work_root: d } } }),
+    )
+    const mf = manifestFile(d, { version: 1, mechanism: "m", delete: ["a.txt"], verify: { commands: [["true"]] } })
+    const blocked = runCli([mf, "--repo", d])
+    expect(blocked.code).toBe(1)
+    expect(blocked.out).toContain("drain_blocked")
+    expect(blocked.out).toContain("活跃写入者未排空")
+    expect(existsSync(path.join(d, "a.txt"))).toBe(true)
+    // 排空（state=idle）后放行
+    write(
+      d,
+      ".rddf/state/pair.json",
+      JSON.stringify({ version: "pair-v2", pairs: { "ses-live": { state: "idle", work_root: d } } }),
+    )
+    const ok = runCli([mf, "--repo", d])
+    expect(ok.code).toBe(0)
+    expect(ok.out).toContain("PASS")
   })
 })
