@@ -966,5 +966,11 @@
         "content": "{\n  \"current_role\": \"general\",\n  \"updated_at\": \"2026-12-24T00:00:00Z\"\n}\n"
       }
     ]
+  },
+  "last_drill": {
+    "sha": "498c179386b94c81a455b931f3e946b861a14a3f",
+    "at": "2026-12-28",
+    "result": "pass",
+    "content_hash": "a98dd89122b1f7784b515610663e65118c12e79ae449795512c1bbaa3ba02298"
   }
 }
