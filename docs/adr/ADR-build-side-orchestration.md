@@ -12,6 +12,7 @@
 | AC 映射 | AC-1..AC-10（`openspec/changes/build-side-orchestration-adr/proposal.md`）；V01–V27 为前瞻判据 |
 | 审稿报告 | `.rddf/reviews/adr-build-side-orchestration-review.md`；D12 增量审查 `.rddf/reviews/adr-build-side-orchestration-d12-review.md`；D13 增量审查 `.rddf/reviews/adr-build-side-orchestration-d13-review.md` |
 | 修订（2026-12-27，Task 7 消费面） | 按 **D10** 逐份修订 4 篇旧 ADR 消费面：`ADR-front-stop-ownership`（D1/S5 `suspended` 一支 + 「空闲后端 cancel 纯 no-op」表述）、`ADR-front-cancel-release`（D1⓪/D4/现行 D7 表行/F12·F13/实现约束 5 的 `suspended` 一支）、`ADR-front-multi-backend`（D6.3 `suspended` 行补 `→ tombstone` + D12 注记 `suspended` 一支）、`ADR-front-contract-details`（V05 改写：`schema_version=3` + `delivery_evidence`）；并明确 `lib/front-contract.ts` 归 **build/delegate 侧共享核心**（前端机制回滚面不得删它）。⚠ 仅目标态 D3 控制路径被 D13.1/D13.2 取代；`idle` 一支与 legacy 路径不变。 |
+| 修订（2026-12-28，用户确认 oracle 5 条裁定 · D12 §8.4） | **分面两阶段**（Phase A = 异步 4 工具 D3 分面现行；Phase B = 同步 `delegate` 切 D2 信封，**原全 front 目标字面保留**）；**顺序追认** `f1efb58`（Phase A 既成事实、不回滚 runtime，但**不追认** AC-6 已达标）；**`pipeline_check` 裁定 N/A**（机制 `not-implemented`、front 从无旧可见行为 ⇒ D2/D9 改读作「内部管线/join 判定结果的用户级协议投影（不含 `pipeline_check` 标识）」，机制归另案 `front-pipeline-orchestration`）；**切换回滚与存量退役分离**（V25 绑定 AC-7 修复后的 Task 5 切换回滚清单；G1/G2 7 条 `proving` 为另案退役债，按 `ADR-rollback-manifest-enforcement` M10 处理）；**本轮收口 = 确认未达标台账，D12 readiness 继续保持未收口**（其余原判据/未勾项一律不变；详见 `.rddf/reviews/front-switch-readiness.md` §8）。 |
 | 范围 | 承接 `ADR-front-user-interface-boundary` D5 最小承接项；定义 build 侧编排**语义与策略归属**与 build adapter 边界。**不裁定 build 内部编排形态**；本 ADR 完成定义 = 闭合 V06 的 ADR 承接条件（本 ADR 签批 + 后续 adapter 功能对等 + 双协议 contract test 通过），**不授权直接实施**；不在本 ADR 实现 adapter / 切 front / 改旧 ADR 正文 |
 | 依据 | `ADR-front-user-interface-boundary` D2/D3/D5/D6/D8/D9 与过渡期声明；`docs/front-user-interface-contract.md`（D2/D3 唯一权威命名处）；受影响的既有 Accepted ADR 在切换前仍是行为真源 |
 
@@ -39,7 +40,7 @@
 - **归属方**：build 内部（`run_id`、节点/`node_id`、`input_refs` 依赖图、`supersedes` 代际、`pipeline_check` 与可消费排除项）；front 不再消费这些内部标识与判据。
 - **front 可见契约**：仅 D3 `status` 状态枚举与 D2 信封；不暴露 `run_id`/`node_id`/`decision_id`/`supersedes`/`result_sha256`/`pipeline_check`。
 - **失败语义**：内部 DAG/代际判定失败或无法判定 ⇒ D3 `unknown` 或 D2 `verification=unknown`/`failed`（不得伪装完成）；不新造通用工作流引擎 / DAG 调度器 / 持久 run 状态机（承接 front D8）。
-- **回滚点**：回退 build 内部 run/DAG 承接件，旧 `pipeline_check`/旧 ADR 行为在过渡期继续有效。
+- **回滚点**：回退 build 内部 run/DAG 承接件；过渡期旧 ADR 行为（含 legacy `delegate`/`dispatch` 呈现与既有 `pipeline-handoff-check` 外部交接检查）继续有效。（2026-12-28 裁定：`pipeline_check` 机制 `not-implemented`、front 从无旧可见行为 ⇒ 本句不再引作「旧 `pipeline_check` 行为」对等义务，见 D9 功能对等清单。）
 
 ### D3 单槽 / worktree / `role_class` / task generation
 
@@ -104,17 +105,21 @@
 
 - 不裁定 build 内部编排形态（build↔build 编排 vs architect/planner/builder/verifier 作 subagent）；两种形态都必须对 front 的 D2/D3 面产生**同构**结果（由双协议 contract test 与双后端 behavior test 验证）。
 - 非 build backend 走同一 D2/D3 协议面；front 不按 backend 名/kind/旧 reason 字符串特判。
+- **V14 触发时点（2026-12-28 裁定）**：V14 是**条件不变式**（引入哪种 build 内部形态，哪种形态对 front 的 D2/D3 面就必须同构），不是「必须先造出第二种内部形态才能用第一种」的线性前置。本 change 范围只含一种 build 内部形态 ⇒ V14 在本 change 保持 `[ ]`，移出本 change 切换阻塞，由「任一第二内部形态接入 front」的具名另案以 V14 为前置门槛闭合（另案承接见 proposal AC-9b；backlog slug `build-internal-form-isomorphism-v14`）。
 
 ### D9 过渡期、切换门槛与回滚
 
-- 复述 `ADR-front-user-interface-boundary` 过渡期声明：本 ADR Accepted **且** build adapter 功能对等 **且** 双协议 contract test 通过之前，front 行为仍完全按既有 Accepted ADR（含旧 `pipeline_check`、停机证据门、槽位/owner-kind、切换四步与旧 reason 码）；本 ADR 不授权移除/绕过旧路径。
-- **功能对等最小清单**（adapter 必须覆盖的旧 front 可见行为）：`pipeline_check` 判定呈现；停机证据门/停机与槽位释放/切换四步行为 + **D5 八项最小安全不变量（含停机确认窗口内进程内准入守卫）**；槽位/owner-kind；**唯一原子准入点（过渡期 pair/`.role.lock`，adapter 经单写者 API 参与）**；同步 `delegate`=submit+wait 与 `dispatch`=submit 映射；`outcome`/state/reason 旧→新枚举映射（含 `interrupted`/`vanished`/cancel/forced cancel）；task generation/terminal latch；交付证据呈现（`unverified` 措辞义务）。
+- 复述 `ADR-front-user-interface-boundary` 过渡期声明：本 ADR Accepted **且** build adapter 功能对等 **且** 双协议 contract test 通过之前，front 行为仍完全按既有 Accepted ADR（含停机证据门、槽位/owner-kind、切换四步与旧 reason 码）；本 ADR 不授权移除/绕过旧路径。⚠ 2026-12-28 裁定：原「旧 `pipeline_check` 判定呈现」改读作「内部管线/join/门禁判定结果的用户级协议投影（不含 `pipeline_check` 标识）」（见下方功能对等清单与分面两阶段）。
+- **功能对等最小清单**（adapter 必须覆盖的旧 front 可见行为）：内部管线/join/门禁判定结果映射到 D3 `state`/控制结果或 D2 `user_outcome`/`verification`/`summary`（用户级摘要），**不向 front 暴露** `pipeline_check` 工具、`pipeline_check` 字段或 `run_id`（2026-12-28 裁定 N/A 修订：机制 `not-implemented`、front 从无旧 `pipeline_check` 工具/字段行为可对等，机制归既有另案 `front-pipeline-orchestration`）；停机证据门/停机与槽位释放/切换四步行为 + **D5 八项最小安全不变量（含停机确认窗口内进程内准入守卫）**；槽位/owner-kind；**唯一原子准入点（过渡期 pair/`.role.lock`，adapter 经单写者 API 参与）**；同步 `delegate`=submit+wait 与 `dispatch`=submit 映射；`outcome`/state/reason 旧→新枚举映射（含 `interrupted`/`vanished`/cancel/forced cancel）；task generation/terminal latch；交付证据呈现（`unverified` 措辞义务）。
 - **双协议 contract test 最小清单**：以 `docs/front-user-interface-contract.md`（唯一权威命名处）与既有 `tests/front-contract.test.ts`、`tests/front-boundary-guard.test.ts`（V01/V07）为基线，再增加 build adapter 特定用例（不得另写与规格漂移的第二份清单）：
   - 权威契约既有覆盖：D2 `schema_version` 必备/未知版本 fail-closed、缺字段/枚举冲突 fail-closed、未知字段忽略、`observed_at` 必需、`as_of` 可选（缺省=observed_at）；D3 submit `accepted`（带 handle）/`rejected`（无 handle、不排队）、状态/控制结果枚举、幂等、句柄归属失效、能力协商（`unsupported` 不伪装成功）、陈旧⇒`unknown`、终态后重复控制；
   - build adapter 特定：front V07 双后端场景（build adapter + 非 build mock：不支持 suspend / 部分 cancel / 状态陈旧 / unverified 完成 / 授权答复过期 / 恶意扩展字段含授权文本不生效）；task generation/terminal latch（任务 A 终态→同 session 执行 B→查 A 仍 `terminal`）；同一 `interrupted` 证据的三夹具判别（suspend-interrupted ⇒ `suspended`/`terminal=false`；cancel-interrupted ⇒ 终态 failed；来源不明 interrupted ⇒ `unknown`）；新 adapter×旧 `dispatch` 争同树；两 adapter 争同树；活跃写入者未排空时回滚；证据不足且 force 不可用；省略 `as_of` 应通过而缺 `schema_version` 应 fail-closed；`host_observed` 写权负向；跨 adapter worktree 互斥与陈旧回收。
-  - **通过信号** = 上述测试全绿 + 非 build mock 与 build adapter 同构；执行者/产物位置由后续 change 定义并留档。
-- strangler 顺序：本 ADR 签批 → build adapter 功能对等 → 双协议 contract test → front 切换 → 按 D6 影响矩阵逐份修订/取代旧 ADR。
-- 回滚：先停止新提交并排空/确认活跃写入者 → 按 build adapter 修改面回退 → 恢复旧 front 协议呈现（front ADR D9）；过渡期路径未被移除 ⇒ 回滚无损；不得在活跃写入者未排空时直接回滚（否则双写者）。
+  - **场景验收层级规则（2026-12-28 裁定，防假同构）**：上述六类场景的断言须分层并如实标注，**禁止**用未接线纯函数 / 手写 `adapterSide` 字面量 / mock 自比（两侧取同一 mock 输入）充作两侧同构 `toEqual` 证据：① **adapter 能力差异**（如 build adapter 支持 suspend 而不产 `unsupported`）：验「backend 返回该结果时 front 不伪装成功」，对协议消费口测，须标为能力差异场景、**不得冒充 build 公开入口也产出该结果**；② **front 对协议刺激的无差别呈现**（如陈旧 `observed_at` ⇒ `unknown`）：用同一协议刺激直接测 `present`/`isStaleObservation`，不要求 adapter 伪造；③ **Phase B 未实现协议能力的闭环**（部分 cancel 的映射口径收敛、授权答复过期所需的 `needs_user_decision` 交付/决策链）：归 Phase B / 后续实现批，不得仅凭纯核断言宣告闭环。
+  - **通过信号** = 上述测试全绿 + 非 build mock 与 build adapter 同构（同构证据须按上方「场景验收层级规则」分层，不得以纯核/自比充数）；执行者/产物位置由后续 change 定义并留档。
+- strangler 顺序（**分面两阶段，2026-12-28 用户确认**）：**Phase A（异步 D3 分面：`dispatch`/`sessions`/`suspend`/`cancel`）** 与 **Phase B（同步 `delegate` 切 D2 信封 + 最终 readiness）** 分开适用；Phase B 按原顺序「本 ADR 签批 → build adapter 功能对等 → 双协议 contract test → front 切换 → 按 D6 影响矩阵逐份修订/取代旧 ADR」（**原全 front 目标字面保留为 Phase B 判据**）。
+  - **Phase A 顺序追认（2026-12-28 用户追认）**：`f1efb58` 在用户 B2 授权（本切面批不含同步 `delegate`）下先行落地异步 D3 分面，早于 D9 单线顺序 ⇒ **事后追认该既成事实、不回滚 runtime**（现有清单执行会致 prompt/runtime 错位或删光异步工具面，见 V25 与 readiness §8.2 AC-7）；**追认 ≠ AC-6 已达标** —— Phase A 证据补齐清单（AC-2 入口用例、AC-3 真实工具入口 + 真 git worktree、V20 `controlShapeOrUnknown` 键集与注入判别、V26 并发/force 负向）未闭前 AC-6a 保持 `[ ]`，追认不豁免任何 Phase A 补证（改 `controlShapeOrUnknown` 须同批重切 `build-side-orchestration.json` 受影响 `find` 锚点并按 V8 drill 回填，见 readiness §8.5 3a）。
+  - **Phase A 分面判据 vs Phase B 全 front 判据**：V02/V04/V20/V21 的**原全 front 字面不变**（含同步 `delegate` / `prompts/front.md` 同步面）⇒ Phase A 只验异步 D3 面，未满足点在 Phase B 验收前保持 `[ ]`；Phase B 门槛另须 D12 前置（输入编译 + 持久化另案结论落地）与 D13.2 宿主证据提供方前提（`host_observed` ⇒ `verified` 升级落点）。
+- 回滚：先停止新提交并排空/确认活跃写入者 → 按 build adapter 修改面回退 → 恢复旧 front 协议呈现（front ADR D9）；过渡期路径未被移除 ⇒ 回滚无损；不得在活跃写入者未排空时直接回滚（否则双写者）。⚠ **语义前提（2026-12-28 裁定，AC-7）**：切换回滚的判据是「回滚后 prompt / runtime / 守卫一致」；现行 `.rddf/rollback/build-side-orchestration.json` 未回退 `prompts/front.md`·`plan.md` 且会还原发现错位的守卫 ⇒ **AC-7 修复前禁止拿现有清单执行纠偏回滚**（见 V25 与 readiness §8.2 AC-7）。
 
 ### D10 D6 影响矩阵承接（逐条落点）
 
@@ -123,7 +128,7 @@
 | 受影响项 | 落点类型 | 切换前行为真源 | 切换后真源（语义 / 机制） | 回滚点 |
 |---|---|---|---|---|
 | `ADR-front-engineering-pipeline-handoff` | 本 ADR 承接后修订/取代 front 消费面 | 该 ADR | D1/D2 语义；机制：后续具名 change（待立项） | 回退 build adapter，恢复旧 ADR |
-| `ADR-front-pipeline-orchestration` | 本 ADR 承接后下沉/取代 | 该 ADR | D2 语义；机制：后续具名 change（待立项） | 同上 |
+| `ADR-front-pipeline-orchestration` | 本 ADR 承接后下沉/取代 | 该 ADR | D2 语义（内部管线/join/门禁判定结果的用户级协议投影，**不含 `pipeline_check` 标识**，见 D9 功能对等清单）；机制：后续具名 change（待立项；该机制 `front-pipeline-orchestration` 为 `exempt/not-implemented`）。⚠ 2026-12-28 裁定：该另案若实施其拟新增的「第 6 工具」`pipeline_check`，须先另案裁定与 D12/V20 五工具闭集、D2 禁暴露 `pipeline_check` 的冲突 | 同上 |
 | `ADR-front-multi-backend` | 需新 change 修订消费面 | 该 ADR | D3/D4 + 上位 D3 语义；**D13.1 取代其 D6.3 状态枚举表 `suspended` 行的出边（补 `→ tombstone`）与 D12 注记中「session 仍存在侧的 `idle`/`suspended` 仍是幂等 no-op」**（⚠ D12 矩阵「**已删** + `idle`/`suspended` ⇒ 置墓碑落 `vanished` 行」**不变**）；机制：后续消费面修订 change | 回退 adapter 与消费面修订 |
 | `ADR-backend-handoff-role-class` | 需新 change（`role_class` 入 build 内部） | 该 ADR | D3 语义；机制：后续 change | 回退该修订 |
 | `ADR-front-stop-confirmation` | 本 ADR 承接后下沉 | 该 ADR | D5 语义；机制：后续具名 change（待立项） | 回退 adapter，旧停机路径仍在 |
@@ -160,9 +165,10 @@
   - `suspend`/`cancel` = D3 控制动作：结果 ∈ `{accepted,succeeded,rejected,unsupported,unknown}`；`cancel({force:true})` 保留（每 call 显式；须先向用户说明该后端可能仍在写该工作树；成功 ⇒ `succeeded` + 风险文案，对应 D2 `verification=unknown`）；证据不足且 force 不可用 ⇒ `rejected`；未知/伪造/截断/未知版本/跨会话 handle ⇒ `unknown`/`rejected` 不崩；终态后重复控制幂等。
   - `resume`：本批**不新增**用户可见 resume 入口（D3 控制动作闭集仍 `status`/`suspend`/`cancel`，不把 resume 加进 `CONTROL_ACTIONS`）；suspended 任务的恢复语义与入口**另案**（本批切换后 suspended 可 status 观察 / cancel 终止——`cancel` 对 `suspended` 的授权重验与停机证据门见 D13.1；旧 resume 能力在旧路径保留期内按旧入口）。
 - **前置 2 — `task_handle` 映射持久化（用户 2026-12-24 改判：另案）**：切换批**不**新建状态文件；映射持久化（含容量/失效策略、重启恢复、跨实例一致性）属**另案 change**，须先通过 `ADR-host-control-state-evidence-isolation` 证据隔离评估并过审稿。**实际切换（readiness 达标）依赖该另案结论并按结论落地**（结论为必须持久化 ⇒ 持久化落地为门槛项；结论为可不持久化 ⇒ readiness 须登记失效域与活跃孤儿的安全恢复 runbook，不新建写入口）。
-- **切换门槛与证据**：门槛 = D9 三项（本 ADR Accepted ✅ + adapter 功能对等 + 双协议 contract test 全绿）+ 本 D 前置（输入编译 + 持久化另案结论落地）。readiness 证据落 `.rddf/reviews/front-switch-readiness.md`：逐项列「功能对等项 → 实现文件/函数 → commit → 执行命令 + 退出码 → 正向/负向用例」；须含工具层运行时接线验收（现 Task 1–3 仅纯核/准入/契约层，AC-1/AC-2/AC-3 未勾 ⇒ 尚不达标）。证据齐 + oracle→critic 审 + 用户签批前不得声明切换达标（AC-1/2/3、V02/V04、V20–V27 保持未勾）。
+- **切换门槛与证据**：门槛 = D9 三项（本 ADR Accepted ✅ + adapter 功能对等 + 双协议 contract test 全绿）+ 本 D 前置（输入编译 + 持久化另案结论落地）。readiness 证据落 `.rddf/reviews/front-switch-readiness.md`：逐项列「功能对等项 → 实现文件/函数 → commit → 执行命令 + 退出码 → 正向/负向用例」；须含工具层运行时接线验收（现 Task 1–3 仅纯核/准入/契约层，AC-1/AC-2/AC-3 未勾 ⇒ 尚不达标）。证据齐 + oracle→critic 审 + 用户签批前不得声明切换达标（AC-1/2/3、V02/V04、V20–V27 保持未勾）。上述门槛 = **Phase B / D12 最终 readiness** 的判据；Phase A 异步分面只验其分面证据（见下条），不构成 readiness 达标。
+- **分面两阶段与 2026-12-28 裁定（用户确认 oracle 5 条裁定）**：① **Phase A** = 异步 `dispatch`/`sessions`/`suspend`/`cancel` D3 分面（现行；B2 授权 + D9 顺序追认）；**Phase B** = 同步 `delegate` 切 D2 信封（**原全 front 目标字面保留**；AC-1b/AC-6b 保持 `[ ]`）。② **`pipeline_check` N/A**：机制 `not-implemented`、front 无旧可见行为 ⇒ AC-1 该子项裁定 N/A，真源改读作内部管线/join 判定结果的用户级协议投影（不含 `pipeline_check` 标识），机制归既有另案 `front-pipeline-orchestration`；**不实现 `pipeline_check` 工具**。③ **本轮收口定义**：只确认未达标台账 + 完成真源口径修订；**D12 readiness 继续保持未收口**（本轮不签 readiness 达标签批）。④ **切换回滚与存量退役分离**：V25 改绑定 AC-7 修复后的 Task 5 切换回滚清单；G1 `delegate-slot-kernel` / G2 `delegate-knowledge-delivery` 的 7 条 `proving` 为另案存量退役债（按 `ADR-rollback-manifest-enforcement` M10 处理，**不作 V25 drill 对象**）；AC-10 按原文解耦（前半句主语 = 本 change 新落地机制；后半句 = D10 留机制落点）。⑤ **AC-9 拆分**：AC-9a（非 build mock 同构 + D9 场景行为，**留切换门槛内**，仍 `[ ]`）/ AC-9b（V14 条件不变式另案承接，移出本 change 切换阻塞；V14 保持 `[ ]`）。
 - **治理面与实施归属**：`prompts/front.md` §八 时态翻转与 §1–§7 条款迁移（受影响守卫对照表：旧守卫改写/退役 → 新守卫）、`opencode.jsonc`（实际落点 = 符号链接真源 `opencode.jsonc.opencode-go`）能力投影与 `tests/config-guards.test.ts` 守卫由 **architect** 写并 oracle→critic 留档；`lib/**` / `plugins/**`（含 `lib/delegate-core.ts` 的 `ALLOWED_AGENTS` 与内部字段投影）由 **builder** 实施。旧 ADR 消费面按 D10 在**切换之后**逐份修订（不本批顺手改）。
-- **回滚**：回滚清单只支持 literal `find/replace` 与单条 find 长度约束（默认 `maxLen=2894`）⇒ Task 5 改动以**分块反向内容锚点**（每块 ≤ 上限、恰好命中 1 次）+ 删除新增文件表达；**不**采用「整文件快照恢复」（manifest 无此能力，须另案扩展；不得抬高本清单 maxLen 绕过守卫）；同批隔离副本 drill PASS 并回填 registry；回滚顺序沿用 D4（停止新提交/排空确认无活跃写入者 → 按 manifest 回滚 → 恢复旧 front 协议呈现）。
+- **回滚**：回滚清单只支持 literal `find/replace` 与单条 find 长度约束（默认 `maxLen=2894`）⇒ Task 5 改动以**分块反向内容锚点**（每块 ≤ 上限、恰好命中 1 次）+ 删除新增文件表达；**不**采用「整文件快照恢复」（manifest 无此能力，须另案扩展；不得抬高本清单 maxLen 绕过守卫）；同批隔离副本 drill PASS 并回填 registry；回滚顺序沿用 D4（停止新提交/排空确认无活跃写入者 → 按 manifest 回滚 → 恢复旧 front 协议呈现）。⚠ 切换回滚的语义前提 = AC-7「回滚后 prompt/runtime/守卫一致」；V25 判据绑定修好 AC-7 后的 Task 5 切换回滚清单（见 V25）。
 
 ### D13 D12 缺口裁定（G-4 / G-1；2026-12-26 用户确认：均取选项 ①）
 
@@ -257,12 +263,16 @@
 - **旧 ADR 消费面欠账扩大**：D13.1/D13.2 共取代 **4 篇**已签批 ADR 的多条具体条款（`ADR-front-stop-ownership` D1/S5；`ADR-front-cancel-release` D1⓪/D4/现行 D7 表行/F12·F13/实现约束 5；`ADR-front-multi-backend` D6.3 `suspended` 行 + D12 注记；`ADR-front-contract-details` V05 + 第三分句）⇒ D10 消费面修订清单 **+4 篇**；`cancel-idle-tombstone` backlog **未闭合**（D13.1 只解决 `suspended`，`idle` 仍 no-op）。
 - **文档同步**：机制批落地后须补 `docs/CHANGELOG.md` 一条 v3 + `delivery_evidence` 增补记录（**历史行不改**；沿用 `ADR-delegate-delivery-evidence` D3.1 #6 先例）。
 
+**2026-12-28 分面两阶段裁定追加代价**：Phase A 先行 + Phase B 未切 ⇒ 两套 front 路径并存的窗口延长；Phase A 证据补齐清单（AC-2 / AC-3 / V20 键集与注入判别 / V26 并发与 force 负向）为欠账；AC-7 修复前切换回滚不可用（禁止拿现行清单纠偏回滚）；G1/G2 退役债另案按 M10 处理（实现 M10 前须同批落定 `registry.proving_debt` + 评审文件，避免代码落地日全红）；`pipeline_check` 工具不在本 ADR 范围内实现（五工具闭集不变）。
+
 ## Verification（可勾选验收判据，前瞻）
 
 - [ ] V01 D5 最小承接项逐项写出「归属方 / front 可见契约（仅 D2+D3）/ 失败语义 / 回滚点」四锚点；缺任一即不通过
 - [ ] V02 front 仅按 D2/D3 协议字段分支；front 契约/prompt/能力面不出现 build 内部协议与编排概念（含 `run_id`/`node_id`/`role_class`/`supersedes`/`pipeline_check` 等）
+  - **Phase A 适用范围注记（2026-12-28，非新 V 编号）**：Phase A（异步 4 工具 D3 分面）只验异步面；**原全 front 字面不变** —— 同步 `delegate` 与 `prompts/front.md` 同步面的未满足点在 Phase B 验收前保持本判据 `[ ]`（不得以 Phase A 收窄口径）。
 - [ ] V03 run/DAG 所有权在 build 内部；`pipeline_check`/代际/可消费排除项不进入 front 消费面
 - [ ] V04 单槽/worktree/`role_class` 语义归 build 内部；front 不选择 `role_class`；`task_handle↔session_id/dispatch_id/generation` 映射仅在 adapter；`role_class` 提交前校验失败⇒submit rejected、提交后失败⇒D2 failed/unknown（不追溯）
+  - **Phase A 适用范围注记（2026-12-28，非新 V 编号）**：Phase A 只验异步 D3 面（`compileUserSubmit` 预检 + 注入内部字段不采信）；同步 `delegate` 暴露 `role_class`/`resume_session` 等未满足点在 Phase B 验收前保持 `[ ]`。
 - [ ] V05 task generation 绑定 + terminal latch：内部中间态映射到 D3 状态枚举（`tombstone→terminal`、`idle` 未终态→`accepted` 不得 `running`、陈旧→`unknown`）；`busy`⇒submit `rejected`（无 handle）；任务 A 终态→同 session 执行 B→查 A 仍 `terminal`
 - [ ] V06 跨 adapter worktree 互斥：过渡期唯一原子准入点 = `pair`/`.role.lock` 单写者（adapter 经单写者 API 参与，不并列第二套锁）；两 adapter 争同树、新 adapter×旧 `dispatch` 争同树均仅一个活跃写入者；获取失败 fail-closed；陈旧/崩溃回收不误放行双写者；回滚前先排空活跃写入者
 - [ ] V07 停机/取消：停机判据 = 终态落定（非 `interrupt` 返回值）；证据不足整单拒绝（不墓碑、不放槽）；`claim_gen` 锁内重验；`cancel_pending` 防 reconcile 后门；多实例严格模式；`NotFound` 特例；per-call `force` 保留且「墓碑≠已停机」；**停机确认窗口内进程内准入守卫（dispatch / dispatch(resume) / 同步 delegate 均拒绝，`finally` 清理，复检落 `stop_raced`）**；经 D3 控制结果枚举映射；终态后重复控制幂等；部分 cancel⇒`unknown`；旧内部 reason 码不出现在 front 契约
@@ -273,16 +283,19 @@
 - [ ] V12 回滚可演练：先停止新提交并排空/确认活跃写入者 → 回退 build adapter 修改面 → 恢复旧 front 协议呈现；活跃写入者未排空时不得回滚
 - [x] V13 非 build mock 与 build adapter 跑同一 front 得同构结果；front 不按 backend 名/kind/旧 reason 特判
 - [ ] V14 build 内部形态无关（build↔build 与角色 subagent 均产生同构 D2/D3 结果）
+  - **触发时点注记（2026-12-28，条件不变式）**：V14 为条件不变式（任一内部形态接入 front 即须同构），非本 change 线性前置；本 change 范围只含一种形态 ⇒ V14 保持 `[ ]` 并移出本 change 切换阻塞，由第二内部形态接入 front 的具名另案承接（D8 / proposal AC-9b；backlog slug `build-internal-form-isomorphism-v14`）。
 - [ ] V15 D10 影响矩阵逐条具备「落点类型 / 切换前真源 / 切换后真源（语义+机制）/ 回滚点」四列，无静默遗漏；机制落点未落盘前不得宣称旧 ADR 已完整承接
 - [ ] V16 负向：不做通用工作流引擎/DAG 调度器/持久 run 状态机；不改 grants/`auto_switch_window`/commit 门；不做不可逆授权
 - [x] V17 双协议 contract test 以权威契约与既有测试为基线并全绿 + 非 build mock 与 build adapter 同构；执行者/产物位置由后续 change 留档
 - [ ] V18 权威契约边界用例：省略 `as_of` 应通过；缺 `schema_version` 应 fail-closed；未知版本 fail-closed
 - [ ] V19 过渡期回滚/迁移安全性：活跃 lease 下不得回滚；新 adapter×旧路径争同树、两 adapter 争同树均只产生一个活跃写入者
 - [ ] V20（D12）工具面保持 5 工具名（无新增/更名）；公开身份仅 `task_handle`；front 输入/输出不含 build 内部标识（`session_id`/`run_id`/`node_id`/`role_class`/`pipeline_check`/`supersedes`/旧 reason 码）（行为型断言 + 注入泄漏判别力）
+  - **Phase A 适用范围注记（2026-12-28，非新 V 编号）**：Phase A 只验异步 4 工具面（含待补的 `controlShapeOrUnknown` 键集闭包与注入判别）；同步 `delegate` 仍注册 legacy（`role_class`/`resume_session`/`session_id`）等未满足点在 Phase B 验收前保持本判据 `[ ]`。
 - [ ] V21（D12）front submit 输入面 = 用户级载荷（`project_dir`/`task`/`goal`/`acceptance`/`idempotency_key`）+ 用户授权/确认面（`grants`/`remove`，须用户确认取得、不得由 adapter 从原话派生）；build 内部编译字段（`role_class`/`scope`/`base`/`goal_key`/`plan_ref`/`agent`/`constraints`/`resume_session`）不在 front 可见 schema；`role_class` 由 adapter 选择、`goal_key` 不被复用为 `idempotency_key`
+  - **Phase A 适用范围注记（2026-12-28，非新 V 编号）**：Phase A 只验 `dispatch`（异步）用户级载荷；同步 `delegate` 仍声明内部字段且无 `idempotency_key` 等未满足点在 Phase B 验收前保持本判据 `[ ]`。
 - [ ] V22（D12）`resume` 不进入 D3 控制动作闭集；suspended 的 resume 另案；运行中/dispatching/tombstone/vanished/停机守卫分支回归；post-submit 未知不得返回 rejected（已占槽必须带 handle）
 - [ ] V23（D12）`task_handle` 映射持久化按另案结论落地（先过证据隔离评估）；无「未经评估的新状态文件」；伪造/截断/未知版本/跨 front handle ⇒ `unknown`/`rejected`；有效 handle 的 terminal latch 在有效期内不可逆
 - [ ] V24（D12）切换 readiness 证据 `.rddf/reviews/front-switch-readiness.md` 逐项可核（功能对等项 → 文件/函数 → commit → 命令 + 退出码 → 正/负向用例）+ oracle→critic + 用户签批；举证前不得宣称达标
-- [ ] V25（D12）Task 5 锚点为分块反向内容锚点（≤ 清单 maxLen、恰好命中 1 次），同批隔离副本 drill PASS 并回填 registry；不采用整文件快照恢复
+- [ ] V25（D12）Task 5 切换回滚所执行的清单（AC-7 修复后的 `.rddf/rollback/build-side-orchestration.json`，含 `prompts/front.md`/`plan.md` 回退锚点）为分块反向内容锚点（≤ 清单 maxLen、恰好命中 1 次），同批隔离副本 drill PASS 并回填 registry；不采用整文件快照恢复。⚠ **2026-12-28 修订（切换回滚 vs 存量退役分离）**：G1 `delegate-slot-kernel` 与 G2 `delegate-knowledge-delivery` 的组清单属**存量机制退役**演练债（其 7 条 `proving` 合法保持、不视为达标），`proving` 管理与 `proving_debt` 按 `ADR-rollback-manifest-enforcement` M10 处理，**不作为本判据的 drill 回填对象**；本判据仍 `[ ]` 直到 AC-7 修复后的 Task 5 清单 drill PASS 回填
 - [ ] V26（D13.1）`cancel` 对 `suspended` 条目：① **隔离**：legacy 旧路径 `cancel` 对 `suspended` **仍保持 S5**（`slot_already_released`、不墓碑、不放槽；legacy 用例全绿 ⇒ 回滚无损）；目标态 D3 控制路径的授权重验预期状态集 = `{active, dispatching, suspended}`（`idle` 仍幂等 no-op `slot_already_released`）；② **证据门**：同一条停机证据门（`interrupt` + `waitStopped` 合取，基线在 `interrupt` 前取；**单实例** `running0=false` 无附加要求 ⇒ `suspended` 条目满足停机判据；**多实例严格模式** ⇒ 水位线拿不到前移 ⇒ 证据不足 ⇒ `rejected` 且不墓碑；⚠ 该模式下**非 force** 路径仍不可达，`cancel({force:true})` 仍可达墓碑）；③ **命中**：置 `tombstone` + bump `claim_gen` + 落 `cancelled`/`cancel_forced` ledger 行；`force` 只跳证据门、不跳授权门；④ **终态幂等**：终态后重复控制返回同结果（`succeeded`）；⑤ **写面守卫（墓碑无出边）**：`cancel` 先墓碑 ⇒ 随后及并发的旧 `dispatch(resume)` / 旧 `delegate(resume_session)` **均不得复活**该条目（认领路径锁内拒绝墓碑 + 状态回填禁回翻 + 同步 resume 硬拒并锁内重验）⇒ **`pair.json` 写面无复活路径**、`sessions` 恒 `terminal`；⚠ **收窄登记**：本守卫只覆盖 `pair.json` 写面，**上游复活残留**（`ADR-front-stop-ownership` D3⑤ 已签批登记：上游 `interrupt({resume:false})` 不删 pending 行 ⇒ settle 起后继 execution）为**继承的既有残留**，本裁定**不**声称关闭它 ⇒ 缓解仍是「释放后复检判活，命中即落 `stop_raced` 留痕」（不得假装已关）；⑥ `suspended` 条目**不占槽** ⇒ 该路径是**终态翻转**而非释放槽位（`idle` 分支不变 ⇒ backlog `cancel-idle-tombstone` 未闭合）
 - [ ] V27（D13.2）D2 信封 `schema_version=3`：① **版本**：`1`/`2` ⇒ fail-closed（`unknown_schema_version`）；未知/更高 ⇒ fail-closed；**既有 v2 字段的校验口径不变**；② **字段**：`delivery_evidence` 可选（object | null；缺省 = 不可用）；非 `null` 时须为 plain object 且子字段合规（缺失/类型错/枚举非法 ⇒ fail-closed；**标志位不得省略**）；未知子键忽略；`artifacts` 为**文件数**（number，**非数组**）；`evidence_base`/`evidence_head` 为 `string | null`（**无 HEAD 可指时 = `null`，不得用哨兵串**）且由 `evidence_basis` 三值区分（`head` / `no_head`（unborn）/ `no_repo`（非 git））；`scope_check` **不承担** repo-kind 区分；**越界结论只认 `out_of_scope_files`**；U 只报告、不归责、不据此回滚；③ **行为（假绿防线）**：窗口内**有**交付证据的正常完成 ⇒ 返回时 `envelope.terminal === true` + `envelope.delivery_evidence.still_running === false` + `delivery_evidence` **非空**（路径固定 = `envelope.delivery_evidence`）+ `user_outcome`/`verification` 合 D6 映射，**且**返回耗时 **<** 测试自设的 wait 窗 `W`（超时分支耗时 ≈ `W` 且 `still_running === true` ⇒ 两条路径据此可机判区分，**不得**以「远小于」等无界表述作判据）；本轮落定但零交付（含 resume 后本轮零工作）⇒ `partial`/`unverified` + `envelope.delivery_evidence.no_work_evidence === true`；仍在跑/超时 ⇒ `verification=unknown` + `envelope.delivery_evidence.still_running === true` + `envelope.delivery_evidence.no_work_evidence === false`（**不得**出现顶层 `envelope.still_running` / `envelope.no_work_evidence`）；④ **载体**：`delivery_evidence` 只出现在 `delegate` 的 `envelope.delivery_evidence`；复合结果顶层 `task_handle` 在超时/非终态时**保留**（front 仍可 `sessions`/`cancel` 收口）；⑤ **同构**：非 build mock 的 v3 信封（无 `delivery_evidence`）通过 `validateEnvelope`；⑥ **边界**：不含 build 内部标识（V20 不变）；`user_outcome`/`verification` 映射、`unverified` 措辞义务、`provenance` 信任链、`observed_at`/`as_of` 口径均不变

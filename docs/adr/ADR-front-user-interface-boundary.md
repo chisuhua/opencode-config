@@ -13,6 +13,7 @@
 | 审稿报告 | `.rddf/reviews/adr-front-user-interface-boundary-review.md` |
 | 范围 | 只定「分层边界 + 用户级契约」原则；不实现 build 侧编排机制、**不直接改写**既有 ADR 正文（修订另案） |
 | 依据 | 用户 2026-12-22 口径；oracle 第1轮（REJECT→已处置→闭合）、metis gap（已处置）、critic 第1轮（REJECT 1 BLOCKER→已闭合→复审 APPROVE） |
+| 修订（2026-12-28，分面两阶段注记） | 按用户确认 oracle 5 条裁定，为过渡期声明与 D5 迁移顺序补 **Phase A（异步 D3 分面现行）/ Phase B（同步 `delegate` 切 D2 + 最终 readiness）** 注记，并将 `pipeline_check` 判定呈现改读作内部判定结果的用户级协议投影（不含 `pipeline_check` 标识）。**原约束字面不变**（原全 front 目标字面保留为 Phase B 判据；D2/D3/D4 目标态与 strangler 顺序不变）。 |
 
 ## 背景与问题
 
@@ -25,6 +26,8 @@
 **主决策**：front 是**用户界面层**，只持**用户级契约**；工程编排、内部协议与业务知识归**后端（build 侧）自持**。front↔任意 backend 的契约由**两个分开的协议面**组成：**(A) 用户级结果信封**（终态/阶段汇报）与 **(B) 通用任务控制协议**（后端无关状态/挂起/取消）。front 保留**只读知识能力**（explore/oracle/metis/critic/librarian）与**可 delegate plan session**（用途受限）；build 专属概念不得进入 front 契约；下沉走 **strangler 迁移**。
 
 **过渡期声明（必须）**：在「build 侧编排 ADR（新）」签批 **且** build adapter 功能对等 + 双协议 contract test 通过之前，front 行为**仍完全按既有 Accepted ADR**（含旧 `pipeline_check`、停机证据门、槽位/owner-kind、切换四步与旧 reason 码）；D2/D3/D4 是**目标态**，不授权移除/绕过旧路径；切换点 = 两者同时满足。
+
+> **2026-12-28 分面注记（用户确认 oracle 5 条裁定）**：过渡期门槛按 `ADR-build-side-orchestration` D9 **分面两阶段**适用 —— **Phase A**（异步 `dispatch`/`sessions`/`suspend`/`cancel` 的 D3 分面）已先行生效（B2 授权 + 顺序追认）；**Phase B**（同步 `delegate` 切 D2 信封 + 最终 readiness）仍须上述三门槛同时满足 **且** build 侧编排 ADR D12 前置 **且** D13.2 宿主证据提供方前提。**原全 front 目标字面保留为 Phase B 判据**（不因 Phase A 收窄）。另：上文「旧 `pipeline_check`」按裁定读作「内部管线/join/门禁判定结果的用户级协议投影（不含 `pipeline_check` 标识）」——该机制 `not-implemented`、front 从无旧 `pipeline_check` 可见行为，归 `ADR-front-pipeline-orchestration` 另案。详见 `.rddf/reviews/front-switch-readiness.md` §8。
 
 ### D1 分层职责
 
@@ -70,7 +73,7 @@
 
 - **不裁定 build 内部编排形态**（build 之间编排 vs architect/planner/builder/verifier 作 subagent）：只要求两种形态对 front 的 D2/D3 面产生**同构**结果。
 - **阻断迁移的最小承接项**（build 侧编排 ADR 必含）：用户任务编译/执行通道、run/DAG 所有权、单槽/worktree/`role_class`、**跨 adapter 的工作树级互斥**（同一工作树一次一个活跃写入者的不变式不得因槽位下沉到各 adapter 而放开，须由共享 worktree lease / 跨 adapter 互斥承接）、停机/取消、交付证据→信封映射（含 `unverified` 呈现措辞义务）、**登记/审计面归属**（D3.6）。可后续另案：编排内部细节等。
-- **迁移顺序**：build adapter 功能对等 → 双协议 contract test → front 切换 → 逐份取代旧 ADR。过渡期旧 ADR 仍行为真源；本 ADR 不构成绕过许可。
+- **迁移顺序**：build adapter 功能对等 → 双协议 contract test → front 切换 → 逐份取代旧 ADR。过渡期旧 ADR 仍行为真源；本 ADR 不构成绕过许可。（⚠ 2026-12-28 分面注记：**Phase A 异步 D3 分面已先行**，属 B2 授权 + `ADR-build-side-orchestration` D9 顺序追认；**Phase B（同步 `delegate` 切 D2 + 最终 readiness）仍严格按本顺序**。见上方过渡期声明下注记。）
 
 ### D6 受影响 ADR 影响矩阵（逐项含落点）
 
