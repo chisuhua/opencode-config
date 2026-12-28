@@ -137,6 +137,9 @@ git -C "<project_root>" diff --quiet "$BASE_REF" -- "<file>"; echo $?   # 0 = �
 
 5) metis 审查（按本仓角色矩阵：新建 / 大改 improvement 须过 metis 1 轮）：
    调 metis subagent 做 1 轮改进稿审查，把 6 节结论写进该稿头部的 `## metis 结论` 段。
+   ⚠ metis 是**后台**子会话，结果可能**晚于你本回合结束** ⇒ 若本回合结束时结果还没到，
+     **不要**把该段留空就交差：明确报告「metis 未到」+ 给出 metis 的 session id
+     （编排方会 `resume_session` 续接你补写）。
 
 6) 收尾（幂等）：
    - `.rddf/improvement-suggestions.md` 里该稿对应行的状态改成 `待审`（已是 `待审` 就不动）
@@ -160,6 +163,28 @@ git -C "<project_root>" diff --quiet "$BASE_REF" -- "<file>"; echo $?   # 0 = �
 ```
 
 </details>
+
+## Step 3.5 — 交付自愈（`## metis 结论` 段缺失 ⇒ 续接后端会话）
+
+派发返回后**必须**核实稿头部有没有 `## metis 结论` 段：
+
+```bash
+grep -q '^## metis 结论' "<project_root>/<plan_ref>"
+```
+
+- **有** ⇒ 交付成立 ⇒ 进 Step 4，末行 `DELEGATED_SESSION: <session id>`。
+- **没有** ⇒ 后端在 metis 子会话的结果到达前就结束了回合（metis 是**后台**子会话，结果可能晚到）
+  ⇒ **续接**该工程会话补完（用 `delegate` 的 `resume_session` = 上一次返回的**后端** session id）：
+  - `project_dir` / `agent` / `role_class` / `scope` / `plan_ref` **照旧再填一遍**（resume 也要过 `plan_ref` 运行期校验）
+  - `task`: metis 结论段未写入。请：① 先看你会话里是否已收到 metis 的结果（收到就写入）；② 没收到就**重新调一次 metis subagent** 做 1 轮改进稿审查，把 6 节结论写进稿头 `## metis 结论` 段；③ 复跑硬门禁确认 exit 0；④ 报告。
+  - `acceptance`: 1. 稿头部有 `## metis 结论` 段；2. 硬门禁 exit 0；3. 稿的其它章节内容未被改动；4. 未执行 git add/commit/push、未在 issue 上评论
+  - `constraints`: 不得 git add/commit/push；不得改其它文件；不得在 issue 上评论
+  ⇒ 续接是**同步面** ⇒ 返回时后端已写完 ⇒ **再核实一次** `grep -q '^## metis 结论'`
+- **续接后仍没有** ⇒ 交付**不成立** ⇒ 末行 `DELEGATED_SESSION: none`（原因：metis 结论段未写入，续接后仍未到位），并写明后端 session id 供人工续接。
+
+⚠ 为什么要有这一步：metis 是**后台**子会话 ⇒ 后端可能「已交付但没写 metis 段」。
+实测（issue #16 首轮）：后端自陈「⏳ 等 subagent」⇒ 稿 187 行、门禁过、但 `## metis 结论` 段缺失
+⇒ 靠本步续接才补上（+86 行）⇒ **没有这一步，后端会把「半份交付」报成「已交付」**。
 
 ## Step 4 — 报告（**输出契约：末行只有三种形态**）
 
