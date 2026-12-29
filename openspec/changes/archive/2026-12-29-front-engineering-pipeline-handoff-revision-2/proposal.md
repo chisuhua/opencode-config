@@ -45,21 +45,6 @@
 - **代价/风险**：`result_sha256` 依赖发布正确写入；D9 定点读是 prompt 层纪律；V16 需同步改 `prompts/build.md` + 目标 ADR。
 - **不做/另案**：不解决重试生产代际（见 `front-pipeline-orchestration`）；不改 multi-backend。
 
-## Capabilities
-
-- checker 新增/变更判据与违规码（见 Acceptance）；`manifest.result_sha256`；`input_refs` 第 4 段；`goal` 的 `result_sha256=<64hex>` token。
-- 可消费判定更严格（保守拦截）；`RESULT §4` 获得精确语法；路径与时间 fail-closed。
-- 文档同步：`prompts/build.md` 例外、`ADR-backend-handoff-role-class` 镜像注（治理面，architect 批）。
-- **MUST**：`result_sha256` 字节级 sha256（不归一化）；`§4`/`HANDOFF:` 精确解析而非子串；回滚须同时撤第 4 段与 goal token + checker/模板。
-- **MUST NOT**：不做 Markdown 语义归一化；不引入新开关/持久状态机/attempt/fence；不改 `ADR-front-multi-backend`。
-
-## Impact
-
-- **行为**：可消费门更严格（会拦「途中权限拒绝但最终有效」与「合法完成却 HANDOFF」→ 需**新建干净后端 session 重派**）；`input_refs` 四段（旧 checker 判 `input_ref_malformed`，硬切不承诺兼容）；发布后任何字节变化使旧下游 `input_content_stale`。
-- **用户可感知**：只有干净的 `succeeded` 才能作为上游；失败/交回走重派。
-- **代价/风险**：`result_sha256` 依赖发布正确写入；D9 定点读是 prompt 层纪律；V16 需同步改 `prompts/build.md` + 目标 ADR。
-- **不做/另案**：不解决重试生产代际（见 `front-pipeline-orchestration`）；不改 multi-backend。
-
 ## Acceptance
 
 - [x] AC-16 V16 `last_assistant_text` 首行 `HANDOFF:` 且 `settled=true ∧ outcome=succeeded` ⇒ `upstream_not_consumable` blocking（单向排除，不判 kind/凭据/路由）；`ADR-backend-handoff-role-class` D5 非管线路径不变；`prompts/build.md` 例外 + 目标 ADR 镜像注同批落

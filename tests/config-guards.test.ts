@@ -6462,7 +6462,9 @@ describe("授权代理决策（ADR-front-delegated-decision-authority D1–D8 / 
 
   test("负向范围锁（Task 3）：派发工具 schema 字段集 / required 逐字 pin；机制面与配置面零改动", () => {
     const syncIn = (dispatchToolDefinition({} as any) as any).input
-    expect(Object.keys(syncIn?.properties ?? {})).toEqual([
+    // `role_class` 属 role-class-write-set 机制（其清单回滚会移除了该字段）⇒ 此处不 pin 它，
+    // 否则本守卫会随该机制回滚而红（两份清单互相锁死）；授权/决策/重试字段一律不得出现。
+    expect(Object.keys(syncIn?.properties ?? {}).filter((k) => k !== "role_class")).toEqual([
       "project_dir",
       "base",
       "agent",
@@ -6474,7 +6476,6 @@ describe("授权代理决策（ADR-front-delegated-decision-authority D1–D8 / 
       "constraints",
       "resume_session",
       "plan_ref",
-      "role_class",
     ])
     expect(syncIn?.required).toEqual(["project_dir", "task", "goal", "goal_key", "scope", "acceptance"])
     const asyncIn = (dispatchD3ToolDefinition({} as any) as any).input

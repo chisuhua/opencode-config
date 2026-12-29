@@ -8,8 +8,8 @@
 | Date | 2026-12-22 |
 | Author | architect |
 | Parent | **部分修订** `docs/adr/ADR-front-knowledge-capability.md` D1（「需裁决」→ `question` 问用户）与 `.rddf/state/adr-front-agent-redesign.md` D1（四分类路由）；**补充** `docs/adr/ADR-front-engineering-pipeline-handoff.md` 的「失败上游后续处置由用户裁决」；沿用 `ADR-front-multi-backend` 的工具面/单槽、`ADR-front-cancel-release`（`cancel` 成功后永久不可 resume；`cancel_refused` 未终止）、`ADR-role-aware-permissions` D4（破例已废止）、`ADR-delegate-delivery-evidence` D4（插件不自动重试）、`ADR-commit-verification-gate`（commit 由验证门决定而非逐次问用户）、`ADR-front-stop-ownership`（槽位授权释放是锁内 CAS，与用户授权无关） |
-| 关联 change | `openspec/changes/front-delegated-decision-authority/`（已立项，实施中；AC 编号待回填） |
-| AC 映射 | 待立项回填（V01–V11 为前瞻判据） |
+| 关联 change | `openspec/changes/front-delegated-decision-authority/`（已立项，实施中；AC-01..AC-23 见其 proposal） |
+| AC 映射 | `openspec/changes/front-delegated-decision-authority/proposal.md`：V01↔AC-01,02 · V02↔AC-03 · V03↔AC-04 · V04↔AC-05,06 · V05↔AC-07,08 · V06↔AC-09,10 · V07↔AC-11,12 · V08↔AC-13,14 · V09↔AC-15,16 · V10↔AC-17 · V11↔AC-18；V21(D9, 挂 B)↔AC-19..21；HANDOFF 分流↔AC-22；授权态可自主面↔AC-23 |
 | 审稿报告 | `.rddf/reviews/adr-front-delegated-decision-authority-review.md` |
 | 依据 | `.rddf/reviews/adr-front-engineering-pipeline-handoff-review-v2.md` §4–§5（含 oracle 第 1 轮 finding） |
 | 范围 | 只定义 front 的「授权代理决策」：授权态语义、排除清单、逐决策汇报、留痕、重试预算。**不改**工具面/槽位/`grants`/`auto_switch_window`；**不新增**持久状态文件；不做不可逆动作授权 |

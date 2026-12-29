@@ -381,13 +381,21 @@
     {
       "mechanism": "front-delegated-decision-authority",
       "adr_primary": "docs/adr/ADR-front-delegated-decision-authority.md",
-      "state": "exempt",
-      "exempt_class": "not-implemented",
-      "exempt_evidence": ".rddf/reviews/adr-front-delegated-decision-authority-review.md",
+      "state": "proving",
       "watch": [
-        "tests/front-delegated-decision-authority.test.ts"
+        "prompts/front.md",
+        "tests/config-guards.test.ts"
       ],
-      "notes": "front 授权代理决策权（ADR-front-delegated-decision-authority，Accepted 2026-12-22）。机制未实施 ⇒ exempt + not-implemented；实现落地后须同批离开 exempt（转 proving/active + 补 manifest_ref 指向新建清单 + watch 换成当前存在的路径）。"
+      "notes": "front 授权代理决策权（ADR-front-delegated-decision-authority，Accepted 2026-12-22）。机制未实施 ⇒ exempt + not-implemented；实现落地后须同批离开 exempt（转 proving/active + 补 manifest_ref 指向新建清单 + watch 换成当前存在的路径）。 **2026-12-29（B 落地）**：实现落地 ⇒ 离开 exempt 转 proving（bootstrap 债），清单 `.rddf/rollback/front-delegated-decision-authority.json`；隔离副本 drill PASS 后回填 last_drill 转 active。",
+      "manifest_ref": "front-delegated-decision-authority",
+      "proving_debt": {
+        "kind": "bootstrap",
+        "review_epoch": 1,
+        "close_conditions": [
+          "drill_pass"
+        ],
+        "since": "2026-12-29"
+      }
     },
     {
       "mechanism": "front-pipeline-orchestration",

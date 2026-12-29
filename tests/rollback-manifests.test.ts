@@ -537,6 +537,10 @@ const FIND_SHAPE_BASELINE: Record<string, { sep: number; pipe: number; maxLen: n
   "plan-topics.json": { sep: 1, pipe: 1, maxLen: 5229 },
   "role-class-write-set.json": { sep: 3, pipe: 3, maxLen: 8844 },
   "rollback-manifest-enforcement.json": { sep: 0, pipe: 1, maxLen: 752 },
+  // ⚠ 2026-12-29（front-delegated-decision-authority 首建）：本清单须整段删 `prompts/front.md` §九
+  //   （含 3 张 Markdown 表：§9.1 / §9.4 / §9.5）⇒ 删除 find 必然覆盖表格分隔行（sep）与连续 `|` 行
+  //   （pipe）⇒ 形态指标超 DEFAULT 硬上限（sep 0 / pipe 1）⇒ 登记实测值（只减不增）。
+  "front-delegated-decision-authority.json": { sep: 2, pipe: 3, maxLen: 2442 },
 }
 
 /** 未登记清单适用的全局硬上限。 */
