@@ -345,22 +345,14 @@
     {
       "mechanism": "front-engineering-pipeline-handoff",
       "adr_primary": "docs/adr/ADR-front-engineering-pipeline-handoff.md",
-      "state": "proving",
+      "state": "active",
       "watch": [
         "scripts/pipeline-handoff-check.ts",
         "tests/pipeline-handoff-check.test.ts",
         "docs/adr/ADR-front-engineering-pipeline-handoff.md"
       ],
       "notes": "front 工程管线交接契约（ADR-front-engineering-pipeline-handoff，Accepted 2026-12-22；oracle→critic 双审 + 复审）。实现批落地（sync delegate 单行字段 + dispatch_id + checker 闭环判据 + 测试）；清单见 `.rddf/rollback/front-engineering-pipeline-handoff.json`，隔离副本 drill 后回填 last_drill 转 active。 **2026-12-29（revision-2 批 · D6–D8）**：checker 锚点重切（清单内容实质改动）⇒ 撤 last_drill 退 proving（bootstrap 债）→ 隔离副本 drill PASS → 回填 last_drill 转回 active。",
-      "manifest_ref": "front-engineering-pipeline-handoff",
-      "proving_debt": {
-        "kind": "bootstrap",
-        "review_epoch": 1,
-        "close_conditions": [
-          "drill_pass"
-        ],
-        "since": "2026-12-29"
-      }
+      "manifest_ref": "front-engineering-pipeline-handoff"
     },
     {
       "mechanism": "front-delegated-decision-authority",
