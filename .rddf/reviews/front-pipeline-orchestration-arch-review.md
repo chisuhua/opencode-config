@@ -110,3 +110,8 @@ C ADR（Accepted 2026-12-22）D1–D6 要求 front 生成 `run_id`、持 run 根
 4. **builder（B-2，另批）**：adapter 内 runner 接线与端到端自动派发（V04）。**执行通道已裁 = 同步 `delegate` 执行内核**（ledger 有 `dispatch_id`/`settled`，遵从 pipeline D2.4）；**异步 `dispatch` 管线节点不在本 change 范围**（需另立裁决，勿另行补 adapter 取证映射绕过 D2.4）。按 D1.5 宿主/绑定模型实现（`S0` 不占槽须先实测确认 `slotBusyHolders`；控制路由到活动子执行体；状态聚合不暴露节点标识）；红灯后停止派发 + 选项甲出口；**重派由 front 显式发起**（新 `submit` ⇒ 新 handle/新 generation；预算只计 front 任务级）。B-2 同时验单槽/worktree 互斥、V05「下游未派发」硬证据。
 5. **Phase B 后（D10 批）**：front 旧消费面退役与 ADR 消费面逐份修订。
 6. **零 diff 面（不得动）**：`prompts/front.md`、`opencode.jsonc`、`plugins/delegate.ts`（5 工具）、`tests/fixtures/front-boundary-allowlist.json`（基线不增）、边界 ADR、D12 五工具闭集。
+
+## 6. 签批与遗留处置（2026-12-29）
+
+- **用户签批 ADR v3 修订**：2026-12-29 用户选择「选 A 签批 ADR v3」→ 修订批（commit `0ea9dd3`）通过；下一步交 planner 重写 `openspec/changes/front-pipeline-orchestration/{proposal.md,tasks.md}`（AC 由 V01–V10 派生）→ 之后切 builder 重走 P0。AC 编号定稿后由 architect 回填 ADR `AC 映射` 行。
+- **commit `2bd44d8` 混入 2 个无关文件**：用户裁决「选 A：保留并在后续说明/记录中注明」（`commands/issue-to-improvement.md`、`scripts/lesson-mining-submit-issue.py`，标签改名）——不 revert，此处留档。
