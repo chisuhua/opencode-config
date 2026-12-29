@@ -232,6 +232,23 @@ describe("parseManifest", () => {
     expect(m.resultPath).toBe("RESULT.md")
     expect(m.decisionIds).toEqual(["D1", "D2"])
   })
+
+  test("解析 result_sha256 / acceptance / open_questions（P2-1 遗留收口）", () => {
+    const sha = "a".repeat(64)
+    const m = parseManifest(
+      [
+        "# MANIFEST",
+        "- node_id: A",
+        `- result_sha256: ${sha}`,
+        "- acceptance: PASS 1/1",
+        "- open_questions: 1",
+        "",
+      ].join("\n"),
+    )
+    expect(m.resultSha256).toBe(sha)
+    expect(m.acceptance).toBe("PASS 1/1")
+    expect(m.openQuestions).toBe("1")
+  })
 })
 
 // ── 检查层 ──────────────────────────────────────────────────────────────────
@@ -924,6 +941,14 @@ describe("D6 可消费排除项（V16 / V17 / V18）", () => {
       ledgerText: twoNodeLedger(dir, { last_assistant_text: "完成\nHANDOFF: blocked" }),
     })
     expect(codesOf(r.violations)).toEqual([])
+  })
+
+  test("V16：只认首行（不判 kind/凭据/路由）—— 无 kind 的 HANDOFF: 同样排除", () => {
+    const dir = twoNodeTrial()
+    const r = checkTrial(dir, {
+      ledgerText: twoNodeLedger(dir, { last_assistant_text: "HANDOFF:\n正文" }),
+    })
+    expect(codesOf(r.violations)).toContain("upstream_not_consumable")
   })
 
   test("V17：blocked_reason 非空 ⇒ upstream_not_consumable", () => {
