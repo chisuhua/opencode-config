@@ -1,10 +1,15 @@
 ---
-状态: "已立项（rdd-builder P0 approved）"
+状态: "✅ **已完成并归档**（2026-12-29 归档） · 原记录：已立项（openspec/changes/front-engineering-pipeline-handoff-revision-2/）；归档路径 openspec/changes/archive/2026-12-29-front-engineering-pipeline-handoff-revision-2/（AC-21 V21 挂 B；其余 AC 验收见 .rddf/reviews/front-engineering-pipeline-handoff-revision-2-verify.md）"
 优先级: P1
 revision_count: 0
+last_feedback_id: feedback-20261229-001
+last_feedback_at: '2026-12-29T08:33:32+00:00'
+feedback_status: noted
 ---
 
 # front-engineering-pipeline-handoff-revision-2 — 管线交接契约复审修订（可消费封闭面 / fail-closed / 内容指纹 / 汇报面）
+
+> **实施状态**：✅ **已归档**（2026-12-29）⇒ `openspec/changes/archive/2026-12-29-front-engineering-pipeline-handoff-revision-2/`（逐条判据以该 proposal 的 **AC-16..AC-31** 为唯一真源；验收报告 = `.rddf/reviews/front-engineering-pipeline-handoff-revision-2-verify.md`；AC-21（V21 D9）deferred → B，见 `feedback-20261229-001`）。
 
 > 5 段草稿（Why / What Changes / Acceptance / Capabilities / Impact）。planner 产出（**内置流程**：增强层已装但 `rdd-planner` 前置 #1 `.arch-handoff.json` 缺失；`add-improve` HARD-GATE 要求 `**主题**` 匹配 `.rddf/roadmap/` 的 `主题:` 行，本仓 roadmap 无该行 ⇒ 该 gate 不可满足；按工件归属规则第 3 条走内置流程）。
 > 决策依据：`docs/adr/ADR-front-engineering-pipeline-handoff.md` 的 **2026-12-22 复审修订（D6–D9 + V16–V22，Status 修订行 = Accepted，同日用户签批）**；原 D1–D5=Accepted 不变。
@@ -75,3 +80,14 @@ revision_count: 0
 - **不做/另案**：不解决重试生产代际（见 `front-pipeline-orchestration`）；不改 multi-backend。
 
 ## Feedback
+
+### feedback-20261229-001
+
+- **source**: rdd-builder
+- **kind**: noted
+- **created_at**: 2026-12-29T08:33:32+00:00
+- **resolution**: open
+
+#### Body
+
+V21（D9 汇报面）挂 B（front-delegated-decision-authority）：V21 的「按 D4 标注类别」依赖 B 的 D4（授权态逐决策汇报三类标注），且 D9 的定点读/prompt 条款须随 B 的 prompts/front.md 治理批同落。依 .rddf/state/.planner-handoff.json order_note「实施顺序以 builder 裁量 + 该依赖说明为准」取「把 V21 挂 B」分支：A 的 AC-21(V21) 留未勾、验收报告记 deferred(挂 B)；A 其余 AC 验收后归档。B 落地时须一并验收 V21 三项（goal 仅指针/汇报要素带来源+recorded_at+新鲜度+类别标注/不读整份 RESULT）。

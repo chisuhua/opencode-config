@@ -77,6 +77,6 @@
 **Files:**
 - Modify: `prompts/build.md`（治理面）、`docs/adr/ADR-backend-handoff-role-class.md`（镜像注）、`.rddf/rollback/registry.json`、相关 rollback manifests、`tests/pipeline-handoff-check.test.ts`
 
-- [ ] **Step 1**：治理面改动交 architect（oracle→critic 审稿留档）+ 目标 ADR 镜像注；`.rddf/rollback/registry.json` 补两篇新 ADR。
-- [ ] **Step 2**：回归 `bun test tests/` + `bash scripts/check-upstream-anchors.sh`。
-- [ ] **Step 3**：负向回归（不重开 multi-backend；历史产物不重判）。
+- [x] **Step 1**：治理面改动交 architect（oracle→critic 审稿留档）+ 目标 ADR 镜像注；`.rddf/rollback/registry.json` 补两篇新 ADR。
+- [x] **Step 2**：回归 `bun test tests/` + `bash scripts/check-upstream-anchors.sh`。
+- [x] **Step 3**：负向回归（不重开 multi-backend；历史产物不重判）。
