@@ -1,25 +1,26 @@
-# ADR-front-pipeline-orchestration：front 管线的运行时编排契约（run 根 / checker 执行面 / 重试代际 / 只读 run 投影）
+# ADR-front-pipeline-orchestration：管线运行时编排契约（build 内部；front 仅消费用户级投影）
 
 ## 元数据
 
 | 字段 | 值 |
 |---|---|
-| Status | **Accepted**（2026-12-22 oracle→critic 双审通过、同日用户签批） |
+| Status | **Accepted**（2026-12-22 用户签批） |
 | Date | 2026-12-22 |
 | Author | architect |
-| Parent | `docs/adr/ADR-front-engineering-pipeline-handoff.md`（D1–D9 产物交接契约；本篇补其未定义的「运行时编排」面，不改其判据）；`docs/adr/ADR-front-multi-backend.md`（四工具面 / 单槽 / D6 / D1「唯一门控入口指门控边界」）；`docs/adr/ADR-front-stop-confirmation.md` 与 `docs/adr/ADR-front-cancel-release.md`（停机/释放，本篇只引用其边界）；`docs/adr/ADR-front-delegated-decision-authority.md`（授权态边界，D3 排除清单） |
-| 关联 change | `backlog: front-pipeline-orchestration`（尚未立项；立项后回填 AC 编号） |
-| AC 映射 | 待立项回填（V01–V10 为前瞻判据） |
-| 审稿报告 | `.rddf/reviews/adr-front-pipeline-orchestration-review.md` |
-| 依据 | `.rddf/reviews/adr-front-engineering-pipeline-handoff-review-v2.md` §4–§5（含 oracle 第 1 轮 finding） |
-| 范围 | 只定义「无人值守自主管线」所需的运行时编排：`run_id`/run 根/节点目录/checker 执行面/重试代际/红灯路由/只读 run 投影。不重开交接契约、单槽、工具面语义；不新增持久 run 状态机 |
-| **签批依赖** | V04/V05/V10 的新增前提 = `ADR-front-engineering-pipeline-handoff` 修订案（D6–D9）与 `ADR-front-delegated-decision-authority` 先经签批并落实；两者尚未签批落实时不宣称无人值守能力已成立 |
+| Parent | `docs/adr/ADR-front-engineering-pipeline-handoff.md`（D1–D9 产物交接契约；**D2.4 已裁「本篇管线契约按同步 `delegate` 路径定义；异步 `dispatch` 节点在 `--ledger` 严格模式下恒阻断，支持异步管线节点不在该篇范围、需另立裁决」**；本篇补其未定义的「运行时编排」面，不改其判据）；`docs/adr/ADR-front-user-interface-boundary.md`（**上位**：D1 分层 / D6 下沉矩阵 / V09 去 build 耦合 / 过渡期 Phase A-B）；`docs/adr/ADR-build-side-orchestration.md`（D2 build 内部归属 / D3 task generation 绑定 / D6 失败语义映射 / D9 功能对等 / D12 五工具闭集）；`docs/adr/ADR-front-multi-backend.md`（四工具面 / 单槽 / 唯一门控边界）；`docs/adr/ADR-front-stop-confirmation.md` 与 `docs/adr/ADR-front-cancel-release.md`（停机/释放边界）；`docs/adr/ADR-front-delegated-decision-authority.md`（授权态边界 D3/D6） |
+| 关联 change | `openspec/changes/front-pipeline-orchestration/`（已立项；**旧 proposal/tasks/plan 已作废、待按 B′ 重写并重走 P0**——见修订行与 D7 冻结硬门） |
+| AC 映射 | **待回填**：V01–V10 已重写 ⇒ **planner 重写 `proposal.md` 并定 AC ↔ V 映射** → **architect 回填本行 AC**（`tasks.md` / `.rddf/plans/` 由 builder 对齐） |
+| 审稿报告 | `.rddf/reviews/adr-front-pipeline-orchestration-review.md`（原签批）；修订审稿：`.rddf/reviews/front-pipeline-orchestration-arch-review.md` |
+| 依据 | `.rddf/reviews/adr-front-engineering-pipeline-handoff-review-v2.md` §4–§5；`.rddf/reviews/front-switch-readiness.md` §8（2026-12-28 用户裁定：`pipeline_check` N/A / **不含 `pipeline_check` 标识** / 不实现 `pipeline_check` 工具 /「第 6 工具冲突**另裁**」）；2026-12-29 oracle 架构咨询（`ses_d3deb8d56ffe9FmXhEeL2Di0kL`）与修订审稿（见审稿报告） |
+| 范围 | **build 内部**的管线运行时编排契约：`run_id`/run 根/节点目录/checker 执行面（join 预检 + run 审计）/`supersedes` 代际/红灯机械阻断/只读 run 投影。**front 不持编排**——不设 `pipeline_check` 工具、不新增 permission action、`prompts/front.md` 零 diff；front 消费的用户级面在 Phase A 现状 = 异步 `sessions` 的 `{task_handle, state, observed_at, 用户级摘要}` 与同步 `delegate` 旧 outcome（**D2 字段消费在 Phase B（同步 `delegate` 切 D2 信封）之后才成立**）。不重开交接契约、单槽、工具面语义；不新增持久 run 状态机 |
+| 修订（2026-12-29，用户裁决 B′） | **编排下沉 build 内部、不设 front `pipeline_check` 工具**（闭合 `ADR-build-side-orchestration` D10 / `front-switch-readiness.md` §8.5 的「第 6 工具冲突另裁」）。① 撤原 D3.2 front 第 6 工具 / 权限 / 能力投影（`plugins/delegate.ts` 仍 5 工具、`opencode.jsonc` 零改、`prompts/front.md` 零 diff、front 依赖面棘轮：`pipeline_check`/`run_id`/`supersedes` 基线为 0 且总棘轮只减不增）；② 规则内核保留、主语改 **build 内部 runner**；**执行通道 = 同步 `delegate` 内核**（对齐 pipeline D2.4），runner 以内部 `Brief` 调用，`scope` 写入 `Brief.scope`；③ D3 载体 = build 内部共享 checker core（TS 模块 + build 侧 CLI），ledger 缺失/不可读双轴定型 `unobserved` + gate 恒 `blocking`；定「内部 finding → 用户级映射白名单」（禁止内部 `code`/`detail` 原文进对外文本）；④ D4 术语收敛（禁止同父分叉 / 每条链末端唯一 / run 可多链头）；`stale` 经 `supersedes` 关系表判定；⑤ D5 重写：**未授权态只机械阻断并如实汇报**、授权态重试仍 **front 显式发起**（不改授权 ADR）、`needs_user_decision` 定 **选项甲**（结束本轮窗口 + `open_questions[]`，用户下一条消息触发新 `submit`/新 generation、新 `task_handle`）；⑥ D6 只经 adapter 映射既有 D3/D2 字段（不改 `sessions` 形状）；⑦ V01–V10 重写（V09 整条反转为零权限/工具面回归 + 映射入口字符串值注入负向）；⑧ **不触发 strangler 切换** + **实施冻结硬门**（见 D7）；⑨ 原「front 生成 `run_id` / 第 6 工具 `pipeline_check`」字面作废。**边界 ADR、2026-12-28 其余裁定、D12 五工具闭集、Phase B 门槛、棘轮基线均不变** |
+| 签批依赖 | V04/V05/V10 的新增前提 = `ADR-front-engineering-pipeline-handoff` 修订案（D6–D9）与 `ADR-front-delegated-decision-authority` 先经签批并落实 —— 两者已于 2026-12-29 验收归档（`2bd44d8`..`52f140c`）⇒ 前提已满足。**front 旧消费面退役与 D10 切换宣称仍留到 Phase B 后**（`ADR-build-side-orchestration` D9/D10/D12 门槛不变） |
 
 ## 背景与问题
 
-`ADR-front-engineering-pipeline-handoff` 只定义「产物交接 + 事后检查」的静态契约。试验里 run 根准备与 checker 执行交给了「人 / 会话，**不是 front**」，且 front 被明确禁止跑扫描脚本（`prompts/front.md` §4.1：`bash`/`skill` 被 deny）。要宣称「front 可无人值守推进管线」，必须裁决 6 个运行时缺口：
+`ADR-front-engineering-pipeline-handoff` 只定义「产物交接 + 事后检查」的静态契约。试验里 run 根准备与 checker 执行交给了「人 / 会话，**不是 front**」，且 front 被明确禁止跑扫描脚本（`prompts/front.md` §4.1：`bash`/`skill` 被 deny）。要支持「无人值守推进管线」，必须裁决 6 个运行时缺口：
 
-1. `run_id` 谁生成、run 根怎么定、**跨 front 唯一性**与身份一致性；
+1. `run_id` 谁生成、run 根怎么定、**跨 runner 唯一性**与身份一致性；
 2. 节点目录谁创建（front `edit: deny`；`scope` 只生成 edit 规则，**不负责 mkdir**）；
 3. **join 前的预检**与**全 run 审计**由谁执行、输入/阻断域各是什么（现有 checker 只在遍历下游 `input_refs` 时查上游可消费性 ⇒ 下游未创建时上游失败不会阻断）；
 4. 红灯如何阻止下一次派发；
@@ -28,63 +29,97 @@
 
 **不重开既有结论**：不改交接判据（pipeline D1–D9 为准）、不改 multi-backend 工具面/单槽、不改停机/释放判据。不引入 plan 侧 `graph.json` / `attempt[]` / `converged`。
 
+**归属与执行基座前提（2026-12-29 修订）**：`ADR-front-user-interface-boundary`（Accepted 2026-12-23）D1/D6/V09 已把「build 内部编排（`pipeline_check` / `run_id` / `supersedes` / run 投影）」定为**下沉 build 内部**；`ADR-build-side-orchestration`（Accepted 2026-12-24，12-28 修订）D2 同向、D12 钉死五工具闭集；2026-12-28 用户裁定把 `pipeline_check` 在 AC-1 判 N/A、真源改为「内部判定结果的用户级协议投影（**不含 `pipeline_check` 标识**）」并「**不实现 `pipeline_check` 工具**」。因此本篇运行时的**执行主体是 build 内部（adapter 内 runner / checker core）**，front 只消费既有 D3/D2 的用户级投影。
+**执行通道 = 同步 `delegate` 内核**：pipeline D2.4 已裁「本篇管线契约按同步 `delegate` 路径定义；经异步 `dispatch` 派发的节点其 ledger 为 `event:"dispatched"` 动作行（无 `dispatch_id`/`settled`）⇒ 在 `--ledger` 严格模式下按关联判据恒阻断；**支持异步管线节点明确不在该篇范围，需另立裁决**」。本篇**遵从该裁定**——节点派发走同步 `delegate` 内核（其 ledger 行含 `dispatch_id`/`settled`/`outcome`/`dispatched_at`/`completed_at`）；本篇**不**顺带支持异步 `dispatch` 管线节点，也不改 pipeline D2.4。
+
 ## 决策
 
-**主决策**：为 front 管线定义独立运行时编排契约——front 生成 `run_id` 并编排节点；产物落约定 run 根（每节点后端经 `scope` 写产物时隐式建目录）；由**独立只读 `pipeline_check` 工具**（内含**join 预检**与**run 审计**两个判定面）在 join 前判定；重试用新 `node_id` + `supersedes` 表达生产代际（旧代际仅审计投影）；run 视图「现存产物 + ledger」只读派生，不新增持久 run 状态机。
+**主决策**：为 **build 内部**管线定义运行时编排契约——由 **build 内部 runner**（宿主见 D1.5）生成 `run_id`，逐节点**经同步 `delegate` 内核**派发（内部 `Brief`，`scope` 写入 `Brief.scope`）；产物落约定 run 根（每节点后端经 `scope` 写产物时隐式建目录）；由 **build 内部共享 checker core**（TS 模块 + build 侧 CLI；含 **join 预检**与 **run 审计**两个判定面）在 join 前判定；重试用新 `node_id` + `supersedes` 表达生产代际（旧代际仅审计投影）；run 视图「现存产物 + ledger」只读派生，不新增持久 run 状态机。**front 不持编排**：不设 `pipeline_check` 工具、不新增 permission action、不在 `prompts/front.md` 写 build 内部标识；front 只经既有 5 个 delegate 工具消费其**现状**可见的用户级面（**Phase A 门禁结论的合法载体 = 同步 `delegate` 旧 `outcome`** + 其既有可见文本字段；异步 `sessions` 的 `state`/`summary` 按现行 `prompts/front.md` §3.3 不是交付结论、不作为门禁结论载体；**D2 信封字段在 Phase B 后才可消费**）。
 
-### D1 run 身份与目录约定
+### D1 run 身份、目录与 runner 宿主
 
-- `run_id`：front 生成的 slug，字符集限 `^[a-z0-9][a-z0-9._-]{0,63}$`（与 node_id 同族）；启动时 run 根已存在 ⇒ **拒绝复用**；采用足够随机后缀。**如实声明**：无持久预留时不提供跨 front 的原子唯一保证。
-- run 根：`<workRoot>/.rddf/pipeline-runs/<run_id>/`（运行态，`.gitignore`——须同批登记该 ignore 条目；对未配置该规则的目标工程须显式检查，不得默认声称已 ignored）。需版本化交付的：由 front 在 `scope` 显式指定另一个 `workRoot` 内根（如 `pipeline/<run_id>/`），并同步给 `pipeline_check`；版本化根只表示「可被追踪」，**不表示 front 自动 commit**。本篇 **run 根 = pipeline 契约的 trial 根的实例化**。
-- **一致性**：run 根 basename、各节点 `RESULT`/`manifest` 的 `run_id` 三者必须一致（checker 校验）。节点目录 = `<run-root>/<node_id>/`，目录名 = `node_id`。
-- 改 plan 若意味**放弃已有节点** ⇒ 终止旧 run、**新建 run**（不继续同 run 假装旧红节点消失；本 ADR 不引入 `cancelled` 状态）。
+1. **`run_id`**：由 **build 内部 runner** 生成的 slug，字符集限 `^[a-z0-9][a-z0-9._-]{0,63}$`（与 node_id 同族）；启动时 run 根已存在 ⇒ **拒绝复用**；采用足够随机后缀。**如实声明**：无持久预留时不提供跨 runner / 跨会话的原子唯一保证。
+2. **run 根**：`<workRoot>/.rddf/pipeline-runs/<run_id>/`（运行态）。目标 `workRoot` 仓的 `.gitignore` 规则须在启动前**核验**；**核验未命中 ignore 规则 ⇒ 拒绝在该根启动**（或显式降级并告知，不得默认声称已 ignored）；**不由 front 写**。需版本化交付的：由 runner 在**内部 `Brief`** 层指定 `workRoot` 内显式根（如 `pipeline/<run_id>/`，写进节点 `Brief.scope`/`base` 层）并同步给 checker core；版本化根只表示「可被追踪」，**不表示自动 commit**。本篇 **run 根 = pipeline 契约的 trial 根的实例化**。
+3. **一致性**：run 根 basename、各节点 `RESULT`/`manifest` 的 `run_id` 三者必须一致（checker 校验）。节点目录 = `<run-root>/<node_id>/`，目录名 = `node_id`。
+4. 改 plan 若意味**放弃已有节点** ⇒ 终止旧 run、**新建 run**（不继续同 run 假装旧红节点消失；本 ADR 不引入 `cancelled` 状态）。
+5. **runner 宿主、`task_handle` 基数与绑定模型**（B-2 须按此实现与验收）：
+   - **宿主机位**：runner 属于 **build adapter 内部组件**（非 front 工具面、非用户可见 session）；不阻塞 D3 `submit` 的立即返回（`submit` 接受后立即返 `accepted + task_handle`，runner 在 adapter 的后台执行中推进节点）。
+   - **`task_handle` 基数 = 1 / 绑定**：一次用户级 `submit` ⇒ 一个 `task_handle`，绑定**外层协调实体** `(session_id=S0, dispatch_id=D0, task generation=G0)`（合 `ADR-build-side-orchestration` D3）；**一次 `submit` 只产生一代 `G0`，内部节点重试/升代不改变 front 的 generation 与 `task_handle`**；内部子节点各自的 `session_id`/`dispatch_id` 只由 adapter 持有，不暴露给 front。
+   - **`S0` 不占 workRoot 写槽**：`S0` 是只登记的协调实体（idle 态、不写 `workRoot`）；**内部子节点**逐节点串行派发、每次**各取并释放一次单槽**（并发度 = 1，串行）—— 从而不与外层协调实体自撞槽位。⚠ B-2 接线前须以实测确认 `slotBusyHolders` 对协调实体的判定成立；不成立 ⇒ 回 oracle 另裁，不得静默按此实施。
+   - **状态聚合**：`sessions(handle)` 的状态取自外层协调状态（`accepted`/`running`/`terminal`/`unknown`）+ adapter 内部「当前执行阶段」聚合（`running` 期间为 `running`；不暴露节点标识/节点数/节点名）；内部子节点的 `RESULT`/`manifest` 不进 `sessions` 返回。
+   - **控制路由**：`suspend(handle)` / `cancel(handle)` 由 adapter 解析到**当前活动子执行体**（无活动子执行体 = 节点间隙 ⇒ 置外层任务 `terminal`、停止后续节点派发）并按其结果投影 D3 控制结果枚举；**不得**只停一个不干活的 `S0` 而放任子节点继续写。
+   - **红灯时**：runner 检出 current blocking / `stale` ⇒ **停止派发下游节点**、结束本轮执行窗口（D5.2 选项甲）；**任何重派 = front 显式发起**（新一次用户级 `submit` ⇒ 新 `task_handle` / 新 generation）。runner **不做**内部自动重试/级联重派（与 D5.2、`ADR-front-delegated-decision-authority` D6 一致）。
 
-### D2 节点目录创建（front 不写文件）
+### D2 节点目录创建（front 不写文件；`scope` 写入节点内部 `Brief.scope`）
 
-1. front 不创建 run 根、不创建节点目录（`edit: deny`）。
-2. **每个节点**的 brief `scope` 必须包含 `<run-root>/<node_id>/`（及该节点实现产物路径）；目录由该节点后端在写产物时隐式创建（`scope` 只是 edit allow 规则，**不负责 mkdir**；须从**多级父目录均不存在**起实测）。
-3. `pipeline_check` 对不存在的 run 根返回「未观测」，**不自动创建**。
+1. front **不写任何文件、不创建 run 根、不创建节点目录**（`prompts/front.md` 零 diff）。
+2. **每个节点**的内部 `Brief.scope` 必须包含 `<run-root>/<node_id>/`（及该节点实现产物路径）——由 **runner 直接写进该节点 `Brief.scope`**（不用 `CompileOverrides`：它属异步编译通道、无 run 根字段）；目录由该节点后端在写产物时隐式创建（`scope` 只是 edit allow 规则，**不负责 mkdir**；须从**多级父目录均不存在**起实测）。
+3. checker core 对不存在的 run 根返回「未观测」，**不自动创建**。
 
-### D3 checker 执行面：独立只读 `pipeline_check` 工具（采用方案 B）
+### D3 checker 执行面：build 内部共享 checker core（TS 模块 + build 侧 CLI）
 
-1. **两个判定面**（同一 checker core，CLI 与工具共用，防判据漂移）：
-   - **join 预检**（输入：拟消费的上游节点集合）：在下游尚不存在时也逐节点检查 `RESULT`、**必需 `manifest`**、结构 / §4、ledger 关联、`settled/outcome`、`HANDOFF`、`blocked_reason`、`out_of_scope_files` 及 pipeline D6–D9 判据全集；任一项 blocking ⇒ 不得派发下游。**不得**用「全 run 任一历史 blocking」直接当 join 结果。
+1. **两个判定面**（同一 checker core，**内部 TS 调用与 CLI 共用**，防判据漂移；等价性测试；**归属 B-1**）：
+   - **join 预检**（输入：拟消费的上游节点集合）：在下游尚不存在时也逐节点检查 `RESULT`、**必需 `manifest`**、结构 / §4、ledger 关联（`dispatch_id` 精确匹配；同步 `delegate` 路径的 `settled/outcome`）、`HANDOFF`、`blocked_reason`、`out_of_scope_files` 及 pipeline D6–D9 判据全集；任一项 blocking ⇒ 不得派发下游。**不得**用「全 run 任一历史 blocking」直接当 join 结果。
    - **run 审计**：继续全量检查下游指针、简报、顺序、图判据。
-2. 工具形态：与 delegate 同插件、同门控边界（multi-backend D1：唯一性指门控边界）、**仅 front 可见**；权限用**顶层 deny + 仅 front allow**，**不得**加入 front/plan 共用的 action 清单（否则守卫会错要求 plan 也放行）。**同批**修订 `plugins/delegate.ts`、`docs/front-delegate-architecture.md`、使用手册、`prompts/front.md` 能力投影与守卫测试。
-3. 路径安全：**ledger 由 `stateRoot` 推导为唯一 `.rddf/state/ledger.jsonl`，不接受调用方任意 `--ledger` 路径**；run 根只允许默认根或 `workRoot` 内显式根，canonical/realpath 后不得逃逸（覆盖绝对路径、`..`、symlink、文件冒充目录）。**ledger 缺失 / 不可读 ⇒ 相关节点判「未观测」或 blocking（fail-closed），不得沿用 info 放行**。只读、不投递 prompt、不写文件。
-4. 备选（否决）：**方案 A**（外部执行者 + 事后检查）= 试验期形态，保留降级路径，不得宣称自主 gate；**方案 C**（给 front 放开固定 bun 命令）= 安全审计面最差，否决。
+   - 输入/输出分级（`current blocking` / `audit` / `unobserved` / `info`）是**内部接口**，不是 front 可见 schema。
+2. **不注册任何 front 工具**：**不增设** `pipeline_check` 工具 / 不新增 permission action / 不改 `plugins/delegate.ts` 注册面（仍 5 工具）/ 不改 `opencode.jsonc` / 不在 `prompts/front.md` 与 `docs/front-user-interface-contract.md` 写 build 内部标识（`ADR-front-user-interface-boundary` D1/D6/V09、`ADR-build-side-orchestration` D2/D12/V20、2026-12-28 裁定）。内部模块 / 子命令可用 `pipeline-check` 命名（建议 CLI kebab 形式），**front 侧零 diff**。
+3. **内部 finding → 用户级映射白名单（防泄漏硬要求；映射函数落 `lib/`（随 checker core 的投影件，**B-1 可单测**），adapter 只调用它、不另写一份）**：对 checker finding **只做白名单枚举 → 固定用户级文案映射**；**禁止**把内部 `code` / `detail` 原文拼进任何对外文本（现有 checker 报错码本身含禁用子串，如 `run_id_missing_or_mismatch`、`supersedes_cycle`；现有 `tests/front-d3-tool-surface.test.ts` 的 `INTERNAL_LEAK` 与 `tests/build-orchestration-adapter-api.test.ts` 的 `NOT_INTERNAL` 是**测试局部正则**，且既有注入用例只注入**多余键** ⇒ `summary`/`message` 字符串值仍可原样透传 ⇒ 光靠既有哨兵不足以证明不泄漏）。**内部 → 用户级状态映射（按载体分列，每格单一合法枚举值）**：
 
-### D4 重试与生产代际（`supersedes` 代数）
+   | 内部判定 | 载体 A：D3 `state`（异步 `sessions`，取值 `accepted`/`running`/`suspended`/`terminal`/`unknown`） | 载体 B：Phase A 同步 `delegate` 旧 `outcome`（取值 `succeeded`/`unverified`/`failed`/`unknown`/`busy`/`interrupted`） | 载体 C：D2 `user_outcome`（**Phase B 起**；取值 `completed`/`partial`/`needs_user_decision`/`failed`） |
+   |---|---|---|---|
+   | `current blocking`（有已完成节点被后续阻断） | `terminal` | `failed` | `partial` |
+   | `current blocking`（无任何可消费产物） | `terminal` | `failed` | `failed` |
+   | `unobserved`（无法判定 / 读失败 / 缺失） | `unknown` | `unknown` | `verification=unknown` + `terminal=false`（不得报成功） |
+   | `audit`（旧代际 finding） | 不变（不改变任何载体结论；仅内部审计可见） | 不变 | 不变 |
+   | `info` | 不变 | 不变 | 不变 |
 
-1. **字段位置与形状**：新节点 `RESULT §1` 与 `manifest` 记 `supersedes: <old_node_id>`；**单父引用**；`old_node_id` 必须存在于同 run；**禁自指、禁成环、禁多个当前链头**（两个节点同 `supersedes` 同一旧节点 ⇒ blocking）。（此处的环检查作用于 **`supersedes` 链自身**，与 D4.2 排除的 `input_refs` 依赖图成环判据是**两个独立检查**）
+   - **`verification` 不得无条件写 `verified`**：按 `ADR-build-side-orchestration` D6/D13.2 的 `provenance` 规则，**宿主证据提供方（D13.2）落地前 adapter 侧不得把结果升为 `verified`**，只可按既有规则给 `unverified` / `unknown`（`backend_self_report` 降级）；D2 的 `verification=verified` 只在宿主证据提供方落地后适用。（本表格 C/D2 列亦只列 `user_outcome` 与 `terminal`/`verification` 的约束，不预设 `verified`。）
+   - **Phase A 门禁结论的合法载体 = 载体 B（同步 `delegate` 旧 `outcome`）+ 其既有可见文本字段**。**异步 `sessions.summary` 不是交付结论**——`prompts/front.md` §3.3（零 diff）已明写「`summary` 是目标摘要，不是后端汇报文本」、并规定异步 `state`/`summary` 不能当交付结论、要交付结论须走同步面 ⇒ **不得**假定 front 会把 `sessions.summary` 当门禁结论解读；异步 `sessions` 面承载门禁投影留到与契约相容的阶段（Phase B 或另案，且须同批改 prompt 才可改解读）。故本 ADR 的**用户级闭环（D5.2 选项甲）在 Phase A 只经同步 `delegate` 路径成立**。
+   - 对外可见字符串/键名（D2 字段、D3 入出参、`summary`/`message`/`reason` 文本、旧 `outcome` 旁的可见文本）**不得**出现 `pipeline_check`、`run_id`、`node_id`、`supersedes` 子串（V09 用**真实映射入口上的字符串值注入负向用例**证，不靠键集断言）。
+
+4. **路径安全与 fail-closed**：**ledger 由 `stateRoot` 推导为唯一 `.rddf/state/ledger.jsonl`，不接受调用方任意 `--ledger` 路径**；**`stateRoot` 按 canonical 归一（与 `lib/delegate-core.ts` 的 `canonicalRoot` 同构：`superproject 非空 ? superproject : dirname(git rev-parse --git-common-dir)`；`workRoot` = `git rev-parse --show-toplevel`）** —— worktree 场景 ledger 在**主仓** `stateRoot`，**不得**把 `workRoot` 当 `stateRoot`（否则恒 `unobserved`）。run 根只允许默认根或 `workRoot` 内显式根，canonical/realpath 后不得逃逸（覆盖绝对路径、`..`、symlink、文件冒充目录）。**ledger 缺失 / 不可读 ⇒ 双轴定型**：投影报 **`unobserved`**、**gate 恒 `blocking`**（fail-closed，不得以 info 放行）。只读、不投递 prompt、不写文件。
+5. 备选（否决）：**方案 A**（外部执行者 + 事后检查）= 过渡/降级执行形态，不得宣称自主 gate；**方案 C**（给 front 放开固定 bun 命令）= 安全审计面最差，否决；**原「front 第 6 工具 `pipeline_check`」= 否决**（见 D7 与修订行）。
+
+### D4 重试与生产代际（`supersedes` 代数；主语：build 内部 runner）
+
+1. **字段位置与形状**：新节点 `RESULT §1` 与 `manifest` 记 `supersedes: <old_node_id>`；**单父引用**；`old_node_id` 必须存在于同 run；**禁自指、禁环（链自身）、禁同父分叉**（同一 `old_node_id` 至多被一个节点作为 `supersedes` 引用；两节点引用同一旧节点 ⇒ blocking）。（环检查作用于 **`supersedes` 链自身**，与 D4.2 排除的 `input_refs` 依赖图成环判据是两个独立检查）
 2. `supersedes` 表达**代际关系**，**不是** `input_refs` 之外的第二类依赖边（不得参与图依赖派生/成环判据）。
-3. **当前代际子图** = `supersedes` 链末端及其下游；join/run gate 只对当前代际子图产生 current blocking；**旧代际仅作审计投影**，不得持续制造 current blocking（否则旧红节点会让 run 永远红）。**输出分级**：旧代际 finding 以 **audit 级**输出、**不进 gate blocking 集**；stale 判定由 join 预检给出（见 D3.1）。甲升代后仍引用旧代际的当前下游 ⇒ 报 stale，**要求级联重试**。
-4. 重试**不得**复用同一 `node_id`（新 `node_id` 合法且未用）；旧产物**保留**作审计痕迹，不删除；不得同名目录静默覆盖（覆盖 ⇒ 旧 `dispatch_id`/产物丢失）。
+3. **当前代际识别与 stale（定义唯一）**：**当前节点 = 未被任何同 run 节点 `supersedes` 的节点**（各重试链的末端 tip）；**每条重试链的链末端（tip）唯一，一个 run 可有多条链 / 多个当前链末端**（≠ 全 run 单当前节点）。**当前节点的 `input_refs` 直接或间接（传递闭包）引用了已被 `supersede` 的节点 ⇒ 该当前节点 `stale` ⇒ join 判 `current blocking`**（**级联重试由 front 显式发起的新执行窗口承载，非 runner 自动级联**（见 D1.5/D5.2）；命中范围只限该链下游，不影响无关分支）。`stale` 必须查 **`supersedes` 关系表**判定（旧代际文件保留不改 ⇒ pipeline D6–D9 的 `result_sha256` 三方比对拿新下游对比未变旧文件永远一致、**查不出已升代**）。**旧代际仅作审计投影**：旧代际 finding 以 **`audit` 级**输出、**不进 gate blocking 集**（否则旧红节点会让 run 永远红）。
+4. 重试**不得**复用同一 `node_id`（新 `node_id` 合法且未用）；旧产物**保留**作审计痕迹，不删除；不得同名目录静默覆盖（覆盖 ⇒ 旧 `dispatch_id`/产物丢失）。`node_id` 分配由 build 内部 runner 负责；对 front 的可见面不变（不暴露节点标识：`task_handle` 基数 = 1，见 D1.5）。
 5. 简化降级路径：若要放弃/改 plan，可**新建整个 run**（自然隔离旧代际），不必以 `supersedes` 承载放弃语义。
 
-### D5 红灯路由
+### D5 红灯路由与补救出口（两层；不改授权 ADR）
 
-1. join 预检或 run 审计有 **current blocking**（旧代际 audit 级 finding 不计）⇒ **不得派发下游**（沿用 pipeline D1 闭环约束 3 / V10）。
-2. front 对红灯路由：修复 / 重派 / 改 plan（→ 新 run）/ 停止；**不得**绕过或人工豁免（`ADR-front-delegated-decision-authority` D3）。授权态可按授权自主选择路由，但仍不得把红判改变绿。
+1. **机械阻断（B-1 能力，checker 侧判定）**：join 预检或 run 审计有 **current blocking**（旧代际 `audit` 级不计）⇒ **不得派发下游**（沿用 pipeline D1 闭环约束 3 / V10）——**在 build adapter / 内部 runner 内强制执行**，不靠 front 自觉。授权态也不得把红判变绿（`ADR-front-delegated-decision-authority` D3 现行）；不得绕过或人工豁免。
+2. **补救出口（不改 `ADR-front-delegated-decision-authority`；无 build 内部自主重派）**：
+   - **未授权态**：红灯只**机械阻断并如实汇报**（D3.3 映射表），**不**做内部自动重试/跨节点重派。
+   - **授权态**：**重试仍由 front 显式发起**（`ADR-front-delegated-decision-authority` D6：front 显式发起、逐次 `front_decision_id`、逐次汇报、受预算约束；插件/内部**不做隐式自动重试**）。build 内部只负责**单次执行内的确定性门禁**；跨节点/跨任务的重派仍是 front 动作（front 按其 D6 计数；**预算归属单一：只计 front 任务级授权重试预算**，build 内部不设第二套重试预算）。若将来要在 build 内部做自主重派 ⇒ 须先**另案修订** `ADR-front-delegated-decision-authority` D1/D2/D6（主体、授权来源、预算），本篇不做。
+   - **补救出口 = 选项甲（选定）**：遇不可内部自决的红灯 ⇒ **结束本轮执行窗口（不挂起等答复，不承诺跨轮 `public_correlation_id` 恢复）**；按 D3.3 映射表产出合法**非完成**结果——**Phase A 的合法载体 = 同步 `delegate` 旧 `outcome`**（`failed`，或 `unknown` 视证据；其既有可见文本字段写**用户级问题与选项代价**、不得含内部标识）；**D2 `open_questions[]` / `summary` 等结构化载体属 Phase B 起**（届时 `needs_user_decision` 保持**空数组**；结构化 `needs_user_decision` 交付/决策链 + `docs/front-user-interface-contract.md` 的 task 级 `public_correlation_id` 注册表属 **Phase B 之后另案**，本 ADR 不作当前可验收闭环）。front 问用户后，由用户的**下一条直接消息**触发**新一次 `submit`（新 `task_handle`、新 generation）**继续。
+3. **D3.2 授权选路由的边界**：授权态 front 可在既有允许路径内选择「重派 / 改 plan（→ 新 run）/ 停止」，但仍不得把红判变绿、不得改 AC/ADR（`ADR-front-delegated-decision-authority` D3/D7 现行）。
 
 ### D6 只读 run 投影（不新增持久状态 / 不扩 `sessions`）
 
-1. run 视图由 `pipeline_check` 从「现存产物 + ledger」只读派生：节点、边、各节点可消费性、**未观测**项；front 再用**当前会话内计划**计算剩余项。
-2. **不**新增持久文件；**不**扩 `sessions` 成 run 状态机；**不**引入 `converged`（pipeline 无声明完整计划节点集 ⇒ 扫目录答不出「尚未创建的计划节点」；无计划真源时不得报 `converged=true`）。
-3. **跨 front / 换会话**：仅有 run 根时，计划剩余项必须报**未知**，并按 `ADR-front-delegated-decision-authority` **停自治**（不得自动续跑）。
+1. run 视图由 checker core 从「现存产物 + ledger」只读派生：节点、边、各节点可消费性、**未观测**项；供 build 侧 checker/CLI 与 adapter 内部判定；**对 front 只经 adapter 映射到既有可见面**——映射表见 D3.3：**Phase A 的门禁结论合法载体 = 同步 `delegate` 旧 `outcome`**（+ 既有可见文本字段）；异步 `sessions` 的 `state` 可反映外层协调状态，但其 `summary` 按现行 `prompts/front.md` §3.3「目标摘要、不是后端汇报文本」**不作交付/门禁结论**；**D2 信封字段在 Phase B 之后才由 front 消费**。
+2. **不**新增持久文件；**不**修改 `sessions` 协议形状与字段（节点/边不进 `sessions` 返回）；**不**引入 `converged`（pipeline 无声明完整计划节点集 ⇒ 扫目录答不出「尚未创建的计划节点」；无计划真源时不得报 `converged=true`）。
+3. **跨 front / 换会话**：仅有 run 根时，计划剩余项必须报**未知**，并按 `ADR-front-delegated-decision-authority` **停自治**（不得自动续跑）。build/adapter 侧「只报已观测项 + 会话内计划」——front 会话内计划仅过渡期成立（Phase B 后 front 不持计划真源）。
 4. 如需按 run 聚合的插件状态：另案（可选 brief/ledger `run_id`/`node_id` 字段 = 对 `ADR-front-knowledge-capability` D5 的增量扩展；**不复用 `goal_key`**）。本篇不做。
 
-### D7 范围与既有 ADR 关系
+### D7 范围、既有 ADR 关系与实施冻结硬门
 
-- 不重开 `ADR-front-multi-backend`、不改 `ADR-front-stop-confirmation` / `ADR-front-cancel-release` 职责（中止活跃后端按 cancel-release、释放槽位按 stop-confirmation）。
-- 不改 pipeline D1–D9 交接判据（本篇以其为 checker 核心）。
+- **遵从** `ADR-front-user-interface-boundary` D1–D6/V09（front 只持用户级契约、build 编排下沉）与 `ADR-build-side-orchestration` D2/D3/D6/D9/D12（build 内部归属、task generation 绑定、失败语义映射、功能对等清单、五工具闭集）；**不重开** `ADR-front-multi-backend`、不改 `ADR-front-stop-confirmation` / `ADR-front-cancel-release` 职责；不改 pipeline D1–D9 交接判据（本篇以其为 checker 核心；执行通道遵从 pipeline D2.4 = 同步 `delegate`）。
+- **不触发 strangler 切换**：C 机制尚未实现 ⇒ 本修订不改变任何现行 front 运行时行为；`ADR-front-engineering-pipeline-handoff` 与 `ADR-front-delegated-decision-authority` 的 front 消费面仍按既有真源运行到 **Phase B** 后由 D10 批逐份修订（`ADR-build-side-orchestration` D9/D10）。
+- **原「front 生成 `run_id` / front 持 run 根 / 第 6 工具 `pipeline_check` 仅 front allow」字面作废**。
+- **实施冻结硬门（一次性生效）**：现有 `openspec/changes/front-pipeline-orchestration/proposal.md` / `tasks.md` / `.rddf/plans/front-pipeline-orchestration.md` / `.rddf/improvements/front-pipeline-orchestration.md` 及 `.rddf/state/.planner-handoff.json` / builder state 中涉及 **front 第 6 工具**的内容自本修订生效起**作废**；**在完成按 B′ 重写（proposal/tasks/plan/improvement/handoff）并重新 P0 批准前，禁止对本 change 进入 builder P1/P2 或执行旧 plan**（旧 plan 会改 `prompts/front.md` / `tests/config-guards.test.ts` ⇒ 撞在册回滚清单 `front-user-interface-boundary.json` / `build-side-orchestration.json` / `front-delegated-decision-authority` 的 `find` 锚点，使 `tests/rollback-manifests.test.ts` 红）。
+- **批次边界定义（B-1 / B-2）**：**B-1** = build 内部 checker core（TS 模块）+ 内部→用户级映射函数（落 `lib/`，可单测）+ build 侧 CLI + 单测（`tests/pipeline-orchestration.test.ts`）＋ 回滚清单/registry —— 覆盖 V01/V02/V03/V05/V06（checker 侧 `stale` 判定）/V07/V08/V09/V10 的可机判部分；**B-2** = adapter 内 runner 接线与端到端自动派发（D1.5 宿主与绑定模型、逐节点串行调用同步 `delegate` 内核、D5.2 选项甲出口、红灯后**停止派发**并产出用户级阻断结果）—— 覆盖 **V04**。**任何重派 = front 显式发起**（新一次用户级 `submit` ⇒ 新 `task_handle`/新 generation；授权态逐次 `front_decision_id`/汇报、只计 front 预算），runner **不做**内部自动重试/级联重派。front 旧消费面退役与 D10 批仍留 Phase B 后。
 
 ## 选项对比表
 
 | 方案 | 结论 | 理由 |
 |---|---|---|
-| **独立只读 `pipeline_check`（方案 B，含 join 预检 + run 审计两判定面）+ run 根 + `supersedes` 代际** | 采用 | 支持自主 gate 的最小安全面：零写零 prompt、路径受限、不改 delegate 五工具语义；join 预检解决「下游未创建时上游失败不阻断」 |
-| 方案 A：外部执行者 + 事后检查 | 仅降级路径 | 试验期形态；不能宣称自主机械 gate |
+| **build 内部共享 checker core（join 预检 + run 审计两判定面）+ run 根 + `supersedes` 代际 + 同步 `delegate` 执行通道；front 只消费 D3/D2 用户级投影** | 采用（2026-12-29 修订后结论） | 支持自主 gate 的最小安全面：零 front 工具/权限/prompt 增量，不撞边界 ADR 与五工具闭集；join 预检解决「下游未创建时上游失败不阻断」；证据通道用同步 `delegate` 的 `dispatch_id`/`settled` ledger 行 |
+| 原方案 B：front 第 6 工具 `pipeline_check`（顶层 deny + 仅 front allow + `front.md` 能力投影） | 否决（2026-12-29 修订） | 与边界 ADR D1/D6/V09、BSO D2/D12/V20、2026-12-28 裁定「不含 `pipeline_check` 标识 / 不实现 `pipeline_check` 工具」正面冲突；Phase A 现行机判（五工具闭集 + `pipeline_check`/`run_id`/`supersedes` 棘轮基线 0 且总棘轮只减不增 + `INTERNAL_LEAK`）立即红；且 front「不得承担 join gate/重试/调度」（`prompts/front.md` §八） |
+| 异步 `dispatch` 管线节点（`CompileOverrides` 编译通道） | 否决（遵从 pipeline D2.4） | 异步 `dispatch` ledger 为 `event:"dispatched"` 动作行、**无 `dispatch_id`/`settled`** ⇒ `--ledger` 严格模式按关联判据恒阻断；支持异步管线节点须另立裁决 |
+| 方案 A：外部执行者 + 事后检查 | 仅降级/过渡形态 | 不能宣称自主机械 gate |
 | 方案 C：给 front 放开固定 bun 命令 | 否决 | shell 路径/参数读取/安全审计面最差 |
 | 原样复用现有 `checkTrial` 当 join 门 | 否决 | 它是现存图的事后检查器，缺上游预检与代际隔离语义 |
 | 每次重试直接新建整个 run | 仅用于改 plan / 放弃（降级） | 隔离旧红产物但重做未受影响节点、丢同 run 部分重试语义 |
@@ -92,26 +127,27 @@
 | 搬 plan 的 `graph.json` / `attempt[]` / `converged` | 否决 | 冲突 pipeline D4/D5；无父写计划图、front 无写权 |
 | 重试复用同名目录 / 同 `node_id` | 否决 | 静默覆盖丢 `dispatch_id`/产物，无判据 |
 | 把 stop-confirmation 停机判据并入 join | 否决 | 两轴不同（产物可消费 vs 槽位可释放） |
+| build 内部自主重派（不修订授权 ADR 直接做） | 否决 | `ADR-front-delegated-decision-authority` D2/D6：授权来源限 front 当前会话用户直接消息、重试须 front 显式发起且预算是 front transcript 纪律（宿主不读取）⇒ build 内部拿不到可校验授权与预算；要做得先另案修订该 ADR |
 
 ## 后果 / 代价
 
-**正面**：front 可无人值守跑合法 A→B；红灯能阻断下游；重试代际可隔离旧红；run 视图只读派生；无持久 run 状态机/无第二本账。
+**正面**：build 侧可无人值守跑合法 A→B（内部 join gate 自动放行）；红灯能阻断下游；重试代际可隔离旧红；run 视图只读派生；无持久 run 状态机/无第二本账；**front 工具面 / 权限 / prompt / 棘轮零 diff**。
 
-**负面 / 代价**：新增只读工具（配置/权限/prompt/守卫须同批）；run 根默认 gitignored 需同批登记 `.gitignore` 并在目标工程检查；无 `converged`，front 只能报已观测项 + 会话内计划；`supersedes` 代数引入代际判据复杂度。
+**负面 / 代价**：新增 build 内部 checker core（TS 模块 + CLI + 内部接线 + 测试）；run 根默认 gitignored 需在目标工程**核验**（未命中 ignore 规则 ⇒ 拒绝在该根启动或显式降级并告知）；无 `converged`；`supersedes` 代数引入代际判据复杂度；`needs_user_decision` 选项甲下「问用户 → 用户答复 → 新 `submit`/新 generation」不是跨轮挂起恢复。
 
-**风险**：路径逃逸（allowed roots + realpath 必须钉）；工具权限配置漂移（守卫派生比对）；多实例/跨 server 只读本机文件（沿用 stop-confirmation 跨实例假设）；旧 node 产物累积（清理策略待定）；授权态误绕红判据（delegated-decision-authority D3 兜底）；**签批依赖**：pipeline 修订案与授权 ADR 未签批前不得宣称无人值守能力。
+**风险**：路径逃逸（allowed roots + realpath 必须钉）；**worktree 下 `stateRoot` 推导**（必须 canonical 归一，否则恒 `unobserved`）；**内部报错码经 `summary`/`message` 透传泄漏**（必须有映射白名单 + 字符串值注入负向测试）；多实例/跨 server 只读本机文件（沿用 stop-confirmation 跨实例假设）；旧 node 产物累积（清理策略待定）；授权态误绕红判据（`ADR-front-delegated-decision-authority` D3 兜底）；**`front` 仍不得宣称无人值守切换达标**（Phase B 门槛不变）。
 
-**回滚口径**：移除 `pipeline_check` 工具与配置条目、撤相关 prompt/文档增项即回到「外部执行者 + 事后检查」；run 根残留为只读文件，无需迁移。
+**回滚口径**：本篇机制落地时按本仓 registry 规则办理 —— 当前条目是 `exempt`（`not-implemented`）；实现落地同批须**离开 `exempt` → `proving`**（补 `manifest_ref`、`watch` 换真实路径）→ 隔离副本 drill PASS 回填 `last_drill` → `active`。**退役**须走**新 rollback 清单的 `retire[]`**（`retire[]` 只接受来源态 `active`/`proving`，且与 `edits` 改 registry 互斥、清单自删）；共享文件接线点（如 adapter 接线）与 `tests/config-guards.test.ts` 的 `EXPECTED` 新增文件闸门登记行须进清单 `edits` 并重跑 drill；**`prompts/front.md` 与五工具面零 diff，无需回退**；run 根残留产物不再被消费、无需迁移清理。
 
-## Verification（可勾选验收判据）
+## Verification（可勾选验收判据；2026-12-29 重写）
 
-- [ ] V01 front 生成 `run_id`（字符集/碰撞/随机后缀；根已存在拒绝复用）；固定 run 根；run 根 basename、RESULT、manifest 的 `run_id` 三者一致
-- [ ] V02 每节点目录由该节点后端经 `scope` 隐式创建（从多级父目录不存在起实测）；front 不写任何文件 / 不建 run 根
-- [ ] V03 `pipeline_check` 两判定面：join 预检（下游未创建时上游失败/缺 manifest 也阻断）与 run 审计；只读、不投递 prompt、不写文件；ledger 由 `stateRoot` 推导（不接受任意路径）；ledger 缺失/不可读 ⇒ 未观测或 blocking（不得 info 放行）；run 根/realpath 不逃逸（覆盖 `..`、绝对外部路径、symlink、文件冒充目录）；CLI 与工具共用 checker core
-- [ ] V04 无人工准备 root / 无外部执行者，front 仅经 `pipeline_check` 完成合法 A→B（前提：pipeline D6–D9 与授权 ADR 已签批落实）
-- [ ] V05 上游红灯 ⇒ 下游未派发（含「只有失败 A、无 B」必红；「成功 A 但缺 manifest」必红）
-- [ ] V06 `supersedes` 代数：单父/同 run/禁自指/禁环/禁多链头；当前代际唯一（链末端）；旧代际仅审计投影不持续 blocking（audit 级、不进 gate blocking 集）；A 升代后旧 B 未升代报 stale 并级联重试；覆盖 A1→A2→B、分支重试、悬空引用、代际环
-- [ ] V07 run 投影只读派生自现存产物 + ledger；不新增持久文件；不扩 `sessions`；无计划真源不得报 `converged=true`；未创建节点报「未观测 / 未知」；换 front 后计划未知且停自治
-- [ ] V08 若后续加可选 brief/ledger `run_id`/`node_id` 字段，须显式声明对 `ADR-front-knowledge-capability` D5 的增量（不复用 `goal_key`）；本篇未实施则标注
-- [ ] V09 回归：pipeline D1–D9 判据不变；multi-backend D1/D2/D4/D6 与 stop-confirmation/cancel-release 职责不变；权限用顶层 deny + 仅 front allow（未加入 front/plan 共用 action 清单）
-- [ ] V10 授权态红灯仍阻断（与 `ADR-front-delegated-decision-authority` D3 联动）
+- [ ] V01 **build 内部 runner** 生成 `run_id`（字符集/碰撞/随机后缀；根已存在拒绝复用）；固定 run 根；run 根 basename、RESULT、manifest 的 `run_id` 三者一致；`.gitignore` 在目标工程**核验**（未命中 ignore 规则 ⇒ 拒绝在该根启动或显式降级并告知，不得默认声称已 ignored）；版本化根不自动 commit（负向）；「无跨 runner 原子唯一保证」声明在案
+- [ ] V02 每节点目录由该节点后端经 `scope`（**runner 写入节点内部 `Brief.scope`**，含 `<run-root>/<node_id>/`）隐式创建（多级父目录不存在起实测）；front 不写任何文件 / 不建 run 根 / `prompts/front.md` 零 diff
+- [ ] V03 checker core（**B-1**）两判定面：join 预检（下游未创建时上游失败/缺 manifest 也阻断）+ run 审计；只读、不投递 prompt、不写文件；ledger 由 **canonical 归一的 `stateRoot`** 推导（不接受任意路径；**worktree 用例：ledger 在主仓**）；**ledger 缺失/不可读 ⇒ 投影 `unobserved` + gate 恒 `blocking`**；run 根/realpath 不逃逸（`..`、绝对外部路径、symlink、文件冒充目录）；**内部 TS 调用与 CLI 共用同一 core 的等价性测试**；输入/输出分级是内部接口（不进 front schema）；**内部→用户级映射白名单**（禁内部 `code`/`detail` 原文进对外文本）
+- [ ] V04（**B-2**）build 侧编排路径在**无人工准备 root / 无人工跑 checker** 下由内部 join gate 自动放行合法 A→B（D1.5：adapter 内 runner 逐节点串行调同步 `delegate` 内核、`task_handle` 基数 = 1、`S0` 不占槽、控制路由到活动子执行体）；**≥2 节点串行 + 中途红灯/控制查询的端到端断言**：同一 handle 查到的状态对应当前真实执行阶段；`cancel(handle)` 作用到活动子执行体（不止停 `S0`）；内部子节点不因外层协调实体自撞槽位被拒；红灯后 runner **停止派发**并按 D3.3 载体 B 产出非完成结果，**重派由 front 显式发起**（新 `submit`）；**不得**宣称 front 已完成无人值守切换（Phase B 门槛不变）
+- [ ] V05 上游红灯 ⇒ 下游未派发（含「只有失败 A、无 B」必红、「成功 A 缺 manifest」必红）；join 预检**不得**用「全 run 任一历史 blocking」直接当 join 结果（无关旧红节点不阻断合法上游）
+- [ ] V06 `supersedes` 代数（**checker 侧**）：单父/同 run/禁自指/禁环/禁同父分叉；**每条链末端（tip）唯一、run 可多链头**；旧代际仅 `audit` 不进 gate blocking；当前节点 `input_refs` 直接或传递闭包引用已 supersede 节点 ⇒ `stale` ⇒ **current blocking**（查 `supersedes` 关系表判定；不影响无关分支）；覆盖 A1→A2→B、分支重试、悬空引用、代际环；`supersedes` 在 RESULT §1 与 manifest 镜像一致性（缺一/不一致 ⇒ blocking）。
+- [ ] V07 run 投影只读派生自现存产物 + ledger；不新增持久文件；**不改 `sessions` 协议形状与字段**（节点/边不进 `sessions` 返回）；对 front 仅经 adapter 映射既有可见面（**Phase A：D3 `state`（非结论）+ 同步 `delegate` 旧 `outcome` 及其可见文本（门禁结论载体）**；Phase B 后才 D2 字段）；无计划真源不得报 `converged=true`；未创建节点报「未观测/未知」；换 front 后计划未知且停自治
+- [ ] V08 本 change **不实施**可选 brief/ledger `run_id`/`node_id` 字段（若后续加须显式声明对 `ADR-front-knowledge-capability` D5 的增量、不复用 `goal_key`）；负向：ledger schema 不变、不复用 `goal_key`
+- [ ] V09 **零权限/工具面回归**：`opencode.jsonc` 五 delegate 权限（顶层 deny + front/plan 各 allow 五项）不变；`plugins/delegate.ts` 仍注册原 5 个工具工厂；`prompts/front.md` 与 `docs/front-user-interface-contract.md` **零 diff** 且 `scripts/front-contract-check.ts` **0 violations**、`tests/fixtures/front-boundary-allowlist.json` 基线**不增**；**真实映射入口上的字符串值注入负向用例**（向内部 finding 的 `code`/`detail` 注入 `run_id`/`node_id`/`supersedes`/`pipeline_check` 与 `supersedes_cycle`/`run_id_missing_or_mismatch`，断言 D2 全字段与 D3 `message`/`reason`/`summary` 均不匹配 `INTERNAL_LEAK`）；pipeline D1–D9 判据不变；multi-backend / stop-confirmation / cancel-release 职责不变
+- [ ] V10 授权态红灯仍阻断（与 `ADR-front-delegated-decision-authority` D3 联动）；**未授权态只机械阻断并如实汇报**；授权态重试仍**由 front 显式发起**且**预算只计 front 任务级授权重试预算**（build 内部不设第二套重试预算、不做隐式自动重试）；`needs_user_decision` 走**选项甲**（本轮结束 + `open_questions[]`，新 `submit`/新 generation；不承诺跨轮挂起恢复）
