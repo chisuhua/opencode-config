@@ -111,3 +111,11 @@ oracle 另要求：把 3 个需用户裁决点整理成选择题提交用户 —
 5. **ADR `AC 映射` 回填**：`docs/adr/ADR-front-delegated-decision-authority.md` 的 `AC 映射` 行（待 AC 编号定稿后由 architect 回填 `V01–V11 ↔ AC-…`；本条由 architect 做，builder 只需在 AC 定稿后回执编号）。
 6. **归档 proposal 重复段修复**（A 遗留）：`openspec/changes/archive/2026-12-29-front-engineering-pipeline-handoff-revision-2/proposal.md` 的重复 `## Capabilities` + `## Impact` 段。
 7. **与待办 1 同批**：待办 1（ADR 元数据回填）的 `tests/config-guards.test.ts` 改写已使 `role-class-write-set.json` edits[111] 与 `front-engineering-pipeline-handoff.json` edits[132..134] find 漂移 → 见 `.rddf/reviews/adr-metadata-backfill-governance-review.md` 的「交办 builder」；**B 本身未新增 manifest 漂移**（`prompts/front.md` / ADR B 的改动未触碰任何现有清单锚点；B 完成后需按第 1–2 条新建 B 自己的清单 + registry 转态）。
+
+## builder 收口（2026-12-29）
+
+- commit #2 `64af1b0`：B 回滚清单 `.rddf/rollback/front-delegated-decision-authority.json`（19 edits：ADR 8 段回旧文 + prompts/front.md 指针 3 行 + §九 3 段 + config-guards 守卫 describe 4 段 + rollback-manifests 基线行；`retire` + 自删清单）；registry 条目 `exempt → proving`（bootstrap 债、`manifest_ref`、watch = `prompts/front.md` + `tests/config-guards.test.ts`）；`FIND_SHAPE_BASELINE` 登记实测值（sep 2 / pipe 3 / maxLen 2442）；openspec：proposal AC-01..AC-23 重写、tasks.md 补 Task 5/6、`.openspec.yaml` skip_specs、ADR AC 映射 / 关联 change 回填、归档 proposal 去重。
+- 首轮 drill 暴露一处跨机制耦合：B 守卫负向锁逐字 pin `dispatchToolDefinition` 的 `role_class` 字段（属 role-class-write-set 机制 ⇒ 该机制回滚后 B 守卫红）⇒ 已修（过滤 `role_class` 后断言并注释），B 清单 config-guards 段重切。
+- drill（隔离副本，commit #2 树）：`role-class-write-set` **PASS**、`front-engineering-pipeline-handoff` **PASS**、`front-delegated-decision-authority` **PASS**。
+- commit #3：回填三清单 `last_drill`（sha `64af1b0`）+ 4 个 registry 条目转回 `active`（删 `proving_debt`）；tasks.md Task 5/6 勾选。
+- 待 verifier：AC-01..AC-23 逐条验收（L1 锚点已绿 193 config-guards / L2 人工抽查 / L3 e2e 场景模拟）+ 归档。

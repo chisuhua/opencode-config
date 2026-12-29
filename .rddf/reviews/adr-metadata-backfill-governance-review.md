@@ -47,3 +47,12 @@
 
 - `docs/adr/ADR-class-write-scope-alignment.md:147/:220` 的「Status 行」指针订正（下批治理面 patch）。
 - critic NITS 的冗余断言（可留）。
+
+## builder 收口（2026-12-29）
+
+- commit #1 `2bd44d8`：2 篇 ADR + `tests/config-guards.test.ts` + 2 份重切清单 + `registry.json`（3 条目 `proving` + bootstrap 债）+ 本留档 + B 治理面批（`prompts/front.md` §九、ADR-front-delegated-decision-authority、B 留档）。
+- 重切实测：`role-class-write-set.json` edits[111] = 新 AC10 块（680 字符，含尾 `\n\n`）；`front-engineering-pipeline-handoff.json` edits[131..134] = 4 段连续无重叠（2687/2618/2659/2459），首段 `replace "\n"` 余 `""`。
+- drill（隔离副本，commit #2 `64af1b0` 树）：`role-class-write-set` **PASS**、`front-engineering-pipeline-handoff` **PASS**（`bun test tests/` exit 0）。
+- commit #3：回填两清单 `last_drill`（sha `64af1b0`、at 2026-12-29、result pass、content_hash 见各清单）+ 3 个 registry 条目转回 `active` 并删 `proving_debt`。
+- 附：归档 proposal 重复 Capabilities/Impact 段已去重（同一批）。
+- 遗留不变：`ADR-class-write-scope-alignment.md:147/:220` 陈旧指针（backlog）；critic NITS 冗余断言。
