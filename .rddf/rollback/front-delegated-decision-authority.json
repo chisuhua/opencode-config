@@ -12,7 +12,7 @@
   "edits": [
     {
       "path": "docs/adr/ADR-front-delegated-decision-authority.md",
-      "find": "| 关联 change | `openspec/changes/front-delegated-decision-authority/`（已立项，实施中；AC-01..AC-23 见其 proposal） |\n| AC 映射 | `openspec/changes/front-delegated-decision-authority/proposal.md`：V01↔AC-01,02 · V02↔AC-03 · V03↔AC-04 · V04↔AC-05,06 · V05↔AC-07,08 · V06↔AC-09,10 · V07↔AC-11,12 · V08↔AC-13,14 · V09↔AC-15,16 · V10↔AC-17 · V11↔AC-18；V21(D9, 挂 B)↔AC-19..21；HANDOFF 分流↔AC-22；授权态可自主面↔AC-23 |",
+      "find": "| 关联 change | `openspec/changes/archive/2026-12-29-front-delegated-decision-authority/`（已立项，实施中；AC-01..AC-23 见其 proposal） |\n| AC 映射 | `openspec/changes/archive/2026-12-29-front-delegated-decision-authority/proposal.md`：V01↔AC-01,02 · V02↔AC-03 · V03↔AC-04 · V04↔AC-05,06 · V05↔AC-07,08 · V06↔AC-09,10 · V07↔AC-11,12 · V08↔AC-13,14 · V09↔AC-15,16 · V10↔AC-17 · V11↔AC-18；V21(D9, 挂 B)↔AC-19..21；HANDOFF 分流↔AC-22；授权态可自主面↔AC-23 |",
       "replace": "| 关联 change | `backlog: front-delegated-decision-authority`（尚未立项；立项后回填 AC 编号） |\n| AC 映射 | 待立项回填（V01–V11 为前瞻判据） |"
     },
     {
@@ -122,11 +122,5 @@
         "content": "{\n  \"current_role\": \"general\",\n  \"updated_at\": \"2026-12-29T00:00:00Z\"\n}\n"
       }
     ]
-  },
-  "last_drill": {
-    "sha": "64af1b0c11b32f78d0ee339f3b5922ec2b502e1c",
-    "at": "2026-12-29",
-    "result": "pass",
-    "content_hash": "968b2c50df4c4457de979984499823a288aed340de144f9d7f62e2baa92f6970"
   }
 }

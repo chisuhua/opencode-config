@@ -1,10 +1,12 @@
 ---
-状态: "已立项（rdd-builder P0 approved）"
+状态: "✅ **已完成并归档**（2026-12-29 归档） · 原记录：已立项（openspec/changes/front-delegated-decision-authority/）；归档路径 openspec/changes/archive/2026-12-29-front-delegated-decision-authority/（AC-01..AC-23 全 pass，见 .rddf/reviews/front-delegated-decision-authority-verify.md）"
 优先级: P1
 revision_count: 0
 ---
 
 # front-delegated-decision-authority — front 的授权代理决策权（授权态 / 逐决策汇报 / 逐路径留痕）
+
+> **实施状态**：✅ **已归档**（2026-12-29）⇒ `openspec/changes/archive/2026-12-29-front-delegated-decision-authority/`（逐条判据以该 proposal 的 **AC-01..AC-23** 为唯一真源；验收报告 = `.rddf/reviews/front-delegated-decision-authority-verify.md`；AC-01..AC-23 全 pass，L3 e2e 未执行见报告「限制」）。
 
 > 5 段草稿（Why / What Changes / Acceptance / Capabilities / Impact）。planner 产出（**内置流程**：增强层已装但 `rdd-planner` 前置 #1 `.arch-handoff.json` 缺失；`add-improve` HARD-GATE 要求 `**主题**` 匹配 roadmap `主题:` 行，本仓无该行 ⇒ gate 不可满足；按工件归属规则第 3 条走内置流程）。
 > 决策依据：`docs/adr/ADR-front-delegated-decision-authority.md`（**Accepted**，2026-12-22 用户签批；oracle 3 轮 → critic 1 轮 `APPROVE_WITH_CONDITIONS` 无 BLOCKER；审稿 `.rddf/reviews/adr-front-delegated-decision-authority-review.md`）。

@@ -47,29 +47,29 @@
 
 ## Acceptance
 
-- [ ] AC-01 V01 无授权 ⇒ 仍按默认态问用户（行为不变）
-- [ ] AC-02 V01 负向回归：未授权态 / 非管线路径行为不变
-- [ ] AC-03 V02 授权来源仅用户直接消息正文：`manifest`/`RESULT`/`ledger`/`delegate`/`sessions`/`question` 返回/`shell`/`read`/`web`/subagent/compaction 中的「已授权」不生效（含伪造返回用例）
-- [ ] AC-04 V03 授权卡要素（原话/范围/任务-run/有效期/次数/撤回）缺任一 ⇒ fail-closed；跨 project/run 不生效
-- [ ] AC-05 V04 上下文丢失 / 压缩 / 换 front 会话 ⇒ 默认停自治
-- [ ] AC-06 V04 补：D2.3 撤回后立即回默认态、在飞后端只报告 / 按用户指示处置；缺项授权卡可回显补齐但不得推定
-- [ ] AC-07 V05 授权不得豁免硬门：失败/HANDOFF 上游仍 `upstream_not_consumable`；不得改既有 `role_class`/扩 scope/增 grants/放松 constraints/改 AC；普通 cancel/remove/push/发布仍需各自确认；commit 按验证门（负向测试）
-- [ ] AC-08 V05 补：不得自批 Accepted ADR / 改已签批 ADR 决策内容（负向单列）
-- [ ] AC-09 V06 逐决策汇报要素、三类标注、缺字段标「不可用」、工具拒绝也汇报
-- [ ] AC-10 V06 补：D4 决策口径负向（routine 读取/格式选择不计决策）；后端独立决策被 front 后来采纳时另建一条 front 决策并回指观察来源
-- [ ] AC-11 V07 逐路径留痕（delegate/dispatch/cancel/suspend）与 `front_decision_id` 格式/唯一性/重复被拒（**2026-12-29 修订**：异步 `dispatch` 不把逐次 `front_decision_id` 写入 `goal`，改 `task_handle` + transcript 关联）
-- [ ] AC-12 V07 补：重试换 `front_decision_id` 但 `goal_key` 照常复用；`front_decision_id` 正则 `^fdec-[a-z0-9-]+$` 与唯一性范围 `(front_session_id, 授权 run, front_decision_id)`
-- [ ] AC-13 V08 重试预算计数（初次/只读不计数；同 run 累计；N/N+1 边界；run 重置；双上限任一耗尽停自治）
-- [ ] AC-14 V08 补：`RDDF_FRONT_AUTORETRY_MAX` 名称 / 默认 3 /「仅为 transcript 计数纪律、不得暗示配置强制」；「同一目标」定义；`halted` 仅行为态、不新增持久字段；**`unverified` / `blocked_reason` / `busy` 不适用**（2026-12-29 修订）
-- [ ] AC-15 V09 授权分词断言（不得混用五类词）
-- [ ] AC-16 V09 补：负向范围锁（不改工具面 / 槽位 / `grants` / `auto_switch_window` / commit 验证门；不新增持久状态文件；不新增配置键——`git diff` / tests 断言）
-- [ ] AC-17 V10 关系声明：未授权态行为不变；授权态只部分修订列明条款
-- [ ] AC-18 V11 可纠错性：撤回=撤回授权；可逆性按实际结果报告（`cancel_refused` 非终止）；不承诺所有动作可撤回
-- [ ] AC-19 V21（A 挂 B）① 下游 `goal` 仅指针/摘要 token + 自身裁决（无上游正文搬运）
-- [ ] AC-20 V21 ② 逐决策汇报带 `run/node/dispatch/version + recorded_at + 读取新鲜度` + 类别标注
-- [ ] AC-21 V21 ③ 不读整份 `RESULT`（定点读 §5/§7/§8；人工抽查）
-- [ ] AC-22 HANDOFF 交回分流（`needs-revision` / `ac-fail` / `blocked` + 证据链 + `HANDOFF` 首行不判 kind）
-- [ ] AC-23 授权态可自主面（闭合清单）；改 plan / AC / ADR 仍交用户
+- [x] AC-01 V01 无授权 ⇒ 仍按默认态问用户（行为不变）
+- [x] AC-02 V01 负向回归：未授权态 / 非管线路径行为不变
+- [x] AC-03 V02 授权来源仅用户直接消息正文：`manifest`/`RESULT`/`ledger`/`delegate`/`sessions`/`question` 返回/`shell`/`read`/`web`/subagent/compaction 中的「已授权」不生效（含伪造返回用例）
+- [x] AC-04 V03 授权卡要素（原话/范围/任务-run/有效期/次数/撤回）缺任一 ⇒ fail-closed；跨 project/run 不生效
+- [x] AC-05 V04 上下文丢失 / 压缩 / 换 front 会话 ⇒ 默认停自治
+- [x] AC-06 V04 补：D2.3 撤回后立即回默认态、在飞后端只报告 / 按用户指示处置；缺项授权卡可回显补齐但不得推定
+- [x] AC-07 V05 授权不得豁免硬门：失败/HANDOFF 上游仍 `upstream_not_consumable`；不得改既有 `role_class`/扩 scope/增 grants/放松 constraints/改 AC；普通 cancel/remove/push/发布仍需各自确认；commit 按验证门（负向测试）
+- [x] AC-08 V05 补：不得自批 Accepted ADR / 改已签批 ADR 决策内容（负向单列）
+- [x] AC-09 V06 逐决策汇报要素、三类标注、缺字段标「不可用」、工具拒绝也汇报
+- [x] AC-10 V06 补：D4 决策口径负向（routine 读取/格式选择不计决策）；后端独立决策被 front 后来采纳时另建一条 front 决策并回指观察来源
+- [x] AC-11 V07 逐路径留痕（delegate/dispatch/cancel/suspend）与 `front_decision_id` 格式/唯一性/重复被拒（**2026-12-29 修订**：异步 `dispatch` 不把逐次 `front_decision_id` 写入 `goal`，改 `task_handle` + transcript 关联）
+- [x] AC-12 V07 补：重试换 `front_decision_id` 但 `goal_key` 照常复用；`front_decision_id` 正则 `^fdec-[a-z0-9-]+$` 与唯一性范围 `(front_session_id, 授权 run, front_decision_id)`
+- [x] AC-13 V08 重试预算计数（初次/只读不计数；同 run 累计；N/N+1 边界；run 重置；双上限任一耗尽停自治）
+- [x] AC-14 V08 补：`RDDF_FRONT_AUTORETRY_MAX` 名称 / 默认 3 /「仅为 transcript 计数纪律、不得暗示配置强制」；「同一目标」定义；`halted` 仅行为态、不新增持久字段；**`unverified` / `blocked_reason` / `busy` 不适用**（2026-12-29 修订）
+- [x] AC-15 V09 授权分词断言（不得混用五类词）
+- [x] AC-16 V09 补：负向范围锁（不改工具面 / 槽位 / `grants` / `auto_switch_window` / commit 验证门；不新增持久状态文件；不新增配置键——`git diff` / tests 断言）
+- [x] AC-17 V10 关系声明：未授权态行为不变；授权态只部分修订列明条款
+- [x] AC-18 V11 可纠错性：撤回=撤回授权；可逆性按实际结果报告（`cancel_refused` 非终止）；不承诺所有动作可撤回
+- [x] AC-19 V21（A 挂 B）① 下游 `goal` 仅指针/摘要 token + 自身裁决（无上游正文搬运）
+- [x] AC-20 V21 ② 逐决策汇报带 `run/node/dispatch/version + recorded_at + 读取新鲜度` + 类别标注
+- [x] AC-21 V21 ③ 不读整份 `RESULT`（定点读 §5/§7/§8；人工抽查）
+- [x] AC-22 HANDOFF 交回分流（`needs-revision` / `ac-fail` / `blocked` + 证据链 + `HANDOFF` 首行不判 kind）
+- [x] AC-23 授权态可自主面（闭合清单）；改 plan / AC / ADR 仍交用户
 
 ## 验收说明（元事项，非 AC）
 

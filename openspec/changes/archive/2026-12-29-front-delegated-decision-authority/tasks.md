@@ -1,6 +1,6 @@
 - [x] ### Task 1: `prompts/front.md` 授权态条款（治理面 → architect）
 - [x] ### Task 2: 文字锚点守卫测试（治理面）
 - [x] ### Task 3: 负向范围锁
-- [ ] ### Task 4: 验证协议（人工/e2e）
+- [x] ### Task 4: 验证协议（人工/e2e）— L2 人工抽查由 verifier 执行；L3 e2e 未执行（prompt 契约层无自动化 harness，见 `.rddf/reviews/front-delegated-decision-authority-verify.md`）
 - [x] ### Task 5: 回滚清单 + registry 转态 + drill
 - [x] ### Task 6: AC ↔ V 回填与 ADR AC 映射回填
