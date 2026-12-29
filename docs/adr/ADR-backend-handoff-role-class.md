@@ -4,7 +4,7 @@
 
 | 字段 | 值 |
 |---|---|
-| Status | Accepted（2026-11-13 用户签批）；**同日 D3 修订**（用户选 **J**：builder 上限改为 `scope − archRoots` 的两级规则，依据 `feedback-20261113-001`）；**2026-11-14：`ADR-class-write-scope-alignment` 修订 D3 的 verifier 写集行**（D3 verifier 写集修订） |
+| Status | Accepted（2026-11-13 用户签批）；**同日 D3 修订**（用户选 **J**：builder 上限改为 `scope − archRoots` 的两级规则，依据 `feedback-20261113-001`）；**2026-11-14：`ADR-class-write-scope-alignment` 修订 D3 的 verifier 写集行**（D3 verifier 写集修订）；**2026-12-29：`ADR-front-engineering-pipeline-handoff` 修订 D6 对 D5 作管线局部修订**（`last_assistant_text` 首行 `HANDOFF:` 仅作管线可消费门的单向排除证据；不判 kind / 凭据 / 路由） |
 | Date | 2026-11-13 |
 | Author | architect（主会话） |
 | Parent | `ADR-plan-delegate-engineering-session`（D1–D7）、`ADR-front-stop-ownership`（归属门控） |
@@ -83,6 +83,7 @@
 - **不新增** `handoff_pending` / `SlotState` / delivery 判态 / session metadata 字段。`no_work_evidence` 只认「角色开场白 / model_switched」，HANDOFF 文本不触发，`outcome` 保持 `succeeded`。
 - 识别：同步路径看 `summary.last_assistant_text` 首行（**triage 提示，不作门禁**）；异步路径**没有完成通知** —— 由用户回来、或主会话下次读 `sessions` 观测到 `running=false` 后，再读 `rddf feedback list`（记录为唯一权威）。⚠ **不必等 `state=idle`**：槽位释放是 **reconcile-on-read**（惰性），自然完成后 `state` 可能仍为 `active`；此时 `running=false` + `outcome=succeeded` 即足以继续，**不得因 `state` 未翻转而等待**。（D5 措辞修订 2026-11-14：澄清「完成」= 轮询观测，无决策变更）
 - kind 复用既有三类，禁止第三套标签；验收阶段映射 `implementation_gap → ac-fail`、`proposal_drift → needs-revision`；纯换类不需改计划 ⇒ `blocked`（不复用 `revision_count`：它衡量的「同一 change 被修订几轮」，纯换类不改变计划内容，计入会把额度耗在与修订无关的交接上）。
+- **管线局部修订（2026-12-29，`ADR-front-engineering-pipeline-handoff` 修订 D6 / V16）**：在**管线可消费门**（`scripts/pipeline-handoff-check.ts` 的 D6 封闭面）内，`last_assistant_text` **首行 `HANDOFF:`** 作**单向排除证据**（命中 ⇒ 上游不可消费 ⇒ `upstream_not_consumable` blocking；**不可人工豁免**）。**仅用于判不可消费**：不得据它判 kind、确认交回凭据或路由（权威仍是 feedback 记录）；`outcome` 仍保持 `succeeded`（本条既有结论不变）；**非管线路径**仍按「triage 提示，不作门禁」。同日 `prompts/build.md` 的「HANDOFF 文本永不参与任何判定」写明该例外。
 
 ### D6 resume 的 scope 与 class 都不可漂移
 
