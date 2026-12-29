@@ -9,7 +9,7 @@
   1. 从 `mine_lessons.py` 的 md 读检测器分布，生成标题/正文
   2. 去重：在目标仓全部 issue 里找 `lesson-mining-daily-<date>` 标记，命中 ⇒ 打印已有 URL，不重复创建
      （**查询失败会抛错并中止** —— 不能与「不存在」混同，否则会重复建 issue）
-  3. `gh issue create -R <repo> --title ... --body-file ... --label auto-reported,manual,needs-triage`
+  3. `gh issue create -R <repo> --title ... --body-file ... --label needs-proposal,manual,needs-triage`
   4. 打印 issue URL；失败退出非 0
   5. 可选：把 issue 交给 `scripts/issue-to-improvement.sh`（= `commands/issue-to-improvement.md` 的
      机器入口）派发工程会话补全改进提案。
@@ -28,7 +28,7 @@ import tempfile
 from pathlib import Path
 
 DEFAULT_REPO = "chisuhua/rdd-workflow"
-DEFAULT_LABELS = "auto-reported,manual,needs-triage"
+DEFAULT_LABELS = "needs-proposal,manual,needs-triage"
 
 DET_ROW = re.compile(r"^\|\s*`([a-z_]+)`\s*\|\s*(\d+)\s*\|\s*$")
 TOTAL = re.compile(r"候选总数：(\d+)\s*类")

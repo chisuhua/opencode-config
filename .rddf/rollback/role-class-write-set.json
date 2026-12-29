@@ -572,7 +572,7 @@
     },
     {
       "path": "tests/config-guards.test.ts",
-      "find": "  test(\"AC10：父篇 D3 verifier 行已落改 + Status 有修订记录（未完成指针已删）\", () => {\n    const row = ADR_PARENT.split(\"\\n\").find((l) => l.startsWith(\"| `verifier` |\"))!\n    expect(row).toContain(\".rddf/state/verifier/**\")\n    expect(row).toContain(\"ADR-class-write-scope-alignment\")\n    expect(row).not.toContain(\"仅 `.rddf/reviews/**`\")\n    const status = ADR_PARENT.split(\"\\n\").find((l) => l.includes(\"| Status |\"))!\n    expect(status).toContain(\"D3 verifier 写集修订\")\n    expect(status).not.toContain(\"实施时与代码同批落改\")\n  })\n\n",
+      "find": "  test(\"AC10：父篇 D3 verifier 行已落改 + 修订行有修订记录（未完成指针已删；Status 只留当前态）\", () => {\n    const row = ADR_PARENT.split(\"\\n\").find((l) => l.startsWith(\"| `verifier` |\"))!\n    expect(row).toContain(\".rddf/state/verifier/**\")\n    expect(row).toContain(\"ADR-class-write-scope-alignment\")\n    expect(row).not.toContain(\"仅 `.rddf/reviews/**`\")\n    const rev = ADR_PARENT.split(\"\\n\").find((l) => l.startsWith(\"| 修订 |\"))!\n    expect(rev).toContain(\"D3 verifier 写集修订\")\n    expect(rev).not.toContain(\"实施时与代码同批落改\")\n    const status = ADR_PARENT.split(\"\\n\").find((l) => l.startsWith(\"| Status |\"))!\n    expect(status).toContain(\"Accepted（2026-11-13 用户签批）\")\n    expect(status).not.toContain(\"修订\")\n  })\n\n",
       "replace": ""
     },
     {
@@ -687,11 +687,5 @@
         "tests/"
       ]
     ]
-  },
-  "last_drill": {
-    "sha": "33f3b7c551e9c1a3afc5588ef5c6c31e7da2478f",
-    "at": "2026-12-27",
-    "result": "pass",
-    "content_hash": "5fdbe39626920654e6bd9bb468d9a9856539b1096470359e9e7bed884b18f634"
   }
 }

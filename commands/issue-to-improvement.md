@@ -212,7 +212,7 @@ E 态点名（若存在别的 issue 的本地改动）。
 | 归类 | 落点 | 动作 |
 |---|---|---|
 | **opencode-config 的问题**（本仓的 prompt / 权限真源 / 工具面 / 门控 / 脚本） | 本仓 `~/.config/opencode` | **在当前会话里起草**（不走 `delegate` —— 新稿不存在 ⇒ `plan_ref` 运行期校验必拒）：写 `.rddf/improvements/<name>.md`，frontmatter `状态: 待审查` + `优先级: P1/P2/P3`，正文 5 段（`## Why` / `## What Changes` / `## Acceptance` / `## Capabilities` / `## Impact`）。⚠ 本仓**不适用** `**主题**:` 字段（本仓无 roadmap Phase Skeleton，见 `.rddf/improvements/commit-gate-d9-three-place-registration.md` 注记），也**不注册** `improvement-suggestions.md`（本仓无此文件）。⚠ 编排方 `plan` 的 `edit` 对 `.rddf/improvements/**` 落 `*: ask` ⇒ **交互会话需用户批准**；**headless 下不可做 ⇒ 跳过该候选并在报告里列出**（不硬写） |
-| **其它仓的问题**（rdd-workflow 等） | 那个仓 | ① `gh issue create --repo <owner/repo> --title … --body … --label auto-reported,manual,needs-triage`；② 等该仓 CI 建出占位稿并 push（本地 `git pull` 同步后），再按 **issue 模式** 走 Step 2.5 → Step 3 补全 |
+| **其它仓的问题**（rdd-workflow 等） | 那个仓 | ① `gh issue create --repo <owner/repo> --title … --body … --label needs-proposal,manual,needs-triage`；② 等该仓 CI 建出占位稿并 push（本地 `git pull` 同步后），再按 **issue 模式** 走 Step 2.5 → Step 3 补全 |
 
 归类存疑 ⇒ **交互会话**用 `question` 问用户（plan 有 question 权限），别硬分；**headless 禁止调 `question`** ⇒ 归类存疑的候选**跳过并列出**，不硬分。
 

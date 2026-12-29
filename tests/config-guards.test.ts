@@ -3841,14 +3841,17 @@ describe("能力面写集对齐（class-write-scope-alignment 投影守卫）", 
     expect(planBuilder).toContain("只落响应正文")
   })
 
-  test("AC10：父篇 D3 verifier 行已落改 + Status 有修订记录（未完成指针已删）", () => {
+  test("AC10：父篇 D3 verifier 行已落改 + 修订行有修订记录（未完成指针已删；Status 只留当前态）", () => {
     const row = ADR_PARENT.split("\n").find((l) => l.startsWith("| `verifier` |"))!
     expect(row).toContain(".rddf/state/verifier/**")
     expect(row).toContain("ADR-class-write-scope-alignment")
     expect(row).not.toContain("仅 `.rddf/reviews/**`")
-    const status = ADR_PARENT.split("\n").find((l) => l.includes("| Status |"))!
-    expect(status).toContain("D3 verifier 写集修订")
-    expect(status).not.toContain("实施时与代码同批落改")
+    const rev = ADR_PARENT.split("\n").find((l) => l.startsWith("| 修订 |"))!
+    expect(rev).toContain("D3 verifier 写集修订")
+    expect(rev).not.toContain("实施时与代码同批落改")
+    const status = ADR_PARENT.split("\n").find((l) => l.startsWith("| Status |"))!
+    expect(status).toContain("Accepted（2026-11-13 用户签批）")
+    expect(status).not.toContain("修订")
   })
 
   test("AC11：build.md 内部状态文件描述收口为「全部在记账落点」+ 负向不得再有「待产品侧收拢」", () => {
@@ -6166,12 +6169,19 @@ describe("管线可消费门 HANDOFF 例外（ADR-front-engineering-pipeline-han
       if (!blk.includes("非管线路径不受此例外影响")) v.push("例外块缺「非管线路径不受此例外影响」")
       if (!blk.includes("triage 提示、不作门禁")) v.push("例外块缺非管线尾句「triage 提示、不作门禁」")
     }
-    // ── ③ ADR Status 行（唯一 `| Status |` 行）+ D5 镜像注（切片 + 引导 bullet）──
+    // ── ③ ADR Status 行（只留当前态；唯一 `| Status |` 行）+ 修订行（版本史外移到 `| 修订 |`）+ D5 镜像注 ──
     const statusLines = adr.split("\n").filter((l) => l.startsWith("| Status |"))
     if (statusLines.length !== 1) {
       v.push(`ADR-backend-handoff-role-class 的 | Status | 行应恰好 1 条（实得 ${statusLines.length}）`)
-    } else if (!/2026-12-29：`?ADR-front-engineering-pipeline-handoff`? 修订 D6 对 D5 作管线局部修订/.test(statusLines[0]!)) {
-      v.push("ADR-backend-handoff-role-class 的 Status 行缺管线局部修订记载")
+    } else {
+      if (!statusLines[0]!.includes("Accepted（2026-11-13 用户签批）")) v.push("ADR-backend-handoff-role-class 的 Status 行缺当前态 Accepted（2026-11-13 用户签批）")
+      if (statusLines[0]!.includes("修订")) v.push("ADR-backend-handoff-role-class 的 Status 行不得承载修订史（应外移到 | 修订 | 行）")
+    }
+    const revLines = adr.split("\n").filter((l) => l.startsWith("| 修订 |"))
+    if (revLines.length !== 1) {
+      v.push(`ADR-backend-handoff-role-class 的 | 修订 | 行应恰好 1 条（实得 ${revLines.length}）`)
+    } else if (!/2026-12-29\*\* `ADR-front-engineering-pipeline-handoff` 修订 D6 对 D5 作管线局部修订/.test(revLines[0]!)) {
+      v.push("ADR-backend-handoff-role-class 的修订行缺管线局部修订记载")
     }
     const D5 = section(adr, /^### D5\b.*$/m, /^### /m)
     if (D5.length === 0) {
@@ -6196,7 +6206,7 @@ describe("管线可消费门 HANDOFF 例外（ADR-front-engineering-pipeline-han
     return v
   }
 
-  test("原禁令 + 例外块 + D5 镜像注 + Status 行齐全且原位", () => {
+  test("原禁令 + 例外块 + D5 镜像注 + Status 当前态与 修订 行齐全且原位", () => {
     expect(violations(BUILD, ADR)).toEqual([])
   })
 
@@ -6214,7 +6224,8 @@ describe("管线可消费门 HANDOFF 例外（ADR-front-engineering-pipeline-han
     const mutBlk = (f: (s: string) => string): string => BUILD.replace(blockLine, f(blockLine))
     const d5Line = ADR.split("\n").find((l) => l.startsWith("- **管线局部修订（"))!
     const mutD5 = (f: (s: string) => string): string => ADR.replace(d5Line, f(d5Line))
-    const statusSeg = "；**2026-12-29：`ADR-front-engineering-pipeline-handoff` 修订 D6 对 D5 作管线局部修订**（`last_assistant_text` 首行 `HANDOFF:` 仅作管线可消费门的单向排除证据；不判 kind / 凭据 / 路由）"
+    const revSeg = "**2026-12-29** `ADR-front-engineering-pipeline-handoff` 修订 D6 对 D5 作管线局部修订（`last_assistant_text` 首行 `HANDOFF:` 仅作管线可消费门的单向排除证据；不判 kind / 凭据 / 路由）"
+    const statusLine = ADR.split("\n").find((l) => l.startsWith("| Status |"))!
     const cases: Array<[string, () => [string, string], string]> = [
       ["原禁令被改", () => [BUILD.replace("triage 提示", "triage"), ADR], "原禁令被改/删"],
       ["原禁令被挪出 HANDOFF 契约段", () => [BUILD.replace(PROHIBITION, ""), ADR], "原禁令被改/删"],
@@ -6231,8 +6242,11 @@ describe("管线可消费门 HANDOFF 例外（ADR-front-engineering-pipeline-han
       ["豁免对象消歧句被删", () => [mutBlk((s) => s.replace("豁免对象是该脚本的判定逻辑，不改变本节对后端交回的约束；", "")), ADR], "消歧句"],
       ["非管线限定被删", () => [mutBlk((s) => s.replace("**非管线路径不受此例外影响**", "")), ADR], "非管线路径不受此例外影响"],
       ["非管线尾句被反转", () => [mutBlk((s) => s.replace("triage 提示、不作门禁", "亦可作通用门禁")), ADR], "triage 提示、不作门禁"],
-      ["Status 记录被删", () => [BUILD, ADR.replace(statusSeg, "")], "Status 行缺管线局部修订记载"],
-      ["Status 记录被挪到普通段落", () => [BUILD, ADR.replace(statusSeg, "") + `\n${statusSeg}\n`], "Status 行缺管线局部修订记载"],
+      ["修订记录被删", () => [BUILD, ADR.replace(revSeg, "")], "修订行缺管线局部修订记载"],
+      ["修订记录被挪到普通段落", () => [BUILD, ADR.replace(revSeg, "") + `\n${revSeg}\n`], "修订行缺管线局部修订记载"],
+      ["修订行缺失", () => [BUILD, ADR.split("\n").filter((l) => !l.startsWith("| 修订 |")).join("\n")], "| 修订 | 行应恰好 1 条"],
+      ["Status 行回退承载修订史", () => [BUILD, ADR.replace(statusLine, "| Status | Accepted（2026-11-13 用户签批）；同日 D3 修订 |")], "Status 行不得承载修订史"],
+      ["Status 行当前态被改", () => [BUILD, ADR.replace(statusLine, "| Status | Draft |")], "Status 行缺当前态"],
       ["D5 镜像注被删", () => [BUILD, ADR.replace(`${d5Line}\n`, "")], "镜像注应恰好 1 条"],
       ["D5 镜像注重复", () => [BUILD, ADR.replace(d5Line, `${d5Line}\n${d5Line}`)], "镜像注应恰好 1 条"],
       ["D5 指向丢失", () => [BUILD, mutD5((s) => s.replace("`ADR-front-engineering-pipeline-handoff`", "`ADR-x`"))], "D5 镜像注未指向"],
@@ -6257,6 +6271,229 @@ describe("管线可消费门 HANDOFF 例外（ADR-front-engineering-pipeline-han
 
   test("判别力：无突变基准全绿（防上表被「恒报同一条错」洗绿）", () => {
     expect(violations(BUILD, ADR)).toEqual([])
-    expect(violations(BUILD, ADR).some((e) => e.includes("Status 行缺"))).toBe(false)
+    expect(violations(BUILD, ADR).some((e) => e.includes("修订行缺"))).toBe(false)
+  })
+})
+
+/**
+ * 授权代理决策（`ADR-front-delegated-decision-authority` D1–D8 / V01–V11）的治理面投影守卫。
+ *
+ * 真源 = ADR 的 D1–D8 与 V01–V11（2026-12-29 用户裁决修订 D3/D5/D6/D7 与 V07/V08）；
+ * 投影 = `prompts/front.md` §九（授权代理决策）+ §五 第 2 条条件化。
+ * 判别力：**段作用域（截到下一个 `\n## `）+ 精确短语表 `NEEDS`（逐条可突变）+ 结构分支突变**；
+ * 负向范围锁（Task 3）：两个派发工具 schema 的字段集 / required 逐字 pin（只减不增），
+ * 机制面与配置面不得出现 `front_decision_id` / `RDDF_FRONT_AUTORETRY_MAX`。
+ *
+ * ⚠ **不可机判面（如实登记）**：授权是否真来自用户 text-part、五类词是否被真正区分使用、
+ * 汇报是否「按类」且「可逆性按实际结果」、重试计数是否真是 transcript 纪律 —— 词面锚点只钉
+ * **条款存在性**，行为达标须靠人工抽查 / e2e 场景模拟（见 Task 4 验证协议）。
+ */
+describe("授权代理决策（ADR-front-delegated-decision-authority D1–D8 / V01–V11 投影守卫）", () => {
+  const ROOT = path.join(import.meta.dir, "..")
+  const FRONT = readFileSync(path.join(ROOT, "prompts", "front.md"), "utf8")
+  const S9_TITLE = "## 九、授权代理决策"
+  const S5_TITLE = "## 五、禁止事项"
+  const S5_LINE_2 =
+    "2. **不替用户拍板**——给 A/B/C 选项与代价，让用户选（**例外仅在授权态**：授权范围内的编排选择按 §九 授权代理决策执行；未授权态本条不变）。"
+
+  /** 截取某 `## ` 段到下一个 `\n## `（不切到 EOF，防后文串扰）。 */
+  const section = (text: string, title: string): string => {
+    const i = text.indexOf(title)
+    if (i < 0) return ""
+    const rest = text.slice(i)
+    const next = rest.indexOf("\n## ", title.length)
+    return next > 0 ? rest.slice(0, next) : rest
+  }
+
+  /** §九 的精确短语表（label 唯一；needle 在 §九 内逐字出现）。 */
+  const NEEDS: Array<[string, string]> = [
+    // D1 授权分词
+    ["D1 代理决策授权行", "**代理决策授权**"],
+    ["D1 不得互相借用措辞", "不得互相借用措辞"],
+    ["D1 槽位授权释放", "槽位授权释放"],
+    ["D1 逐动作确认", "逐动作确认"],
+    // D2 来源 / 授权卡 / 失效
+    ["D2 来源直接消息正文", "**直接消息正文**"],
+    ["D2 排除 question 返回", "`question` 工具返回"],
+    ["D2 排除 compaction", "compaction 摘要"],
+    ["D2 授权卡·用户原话", "用户原话"],
+    ["D2 授权卡·范围", "允许的 project / 工作树集"],
+    ["D2 授权卡·任务run", "任务 / run 身份"],
+    ["D2 授权卡·有效期", "有效期"],
+    ["D2 授权卡·次数语义", "次数语义"],
+    ["D2 授权卡·撤回方式", "撤回方式"],
+    ["D2 缺项 fail-closed", "按**未授权**处理，fail-closed"],
+    ["D2 跨范围不生效", "**跨范围不生效**"],
+    ["D2 上下文丢失停自治", "**默认停自治**"],
+    // D3 授权边界（硬门）
+    ["D3 不得让失败判据变绿", "让失败判据变绿"],
+    ["D3 失败/HANDOFF 上游不得放行", "不得被放行成可消费或 join"],
+    ["D3 不得改角色类", "修改既有 session 的角色类"],
+    ["D3 不得扩 scope/grants/constraints/AC", "扩 `scope` / 增 `grants` / 放松用户 `constraints` / 改 AC"],
+    ["D3 选类仅同步面", "**仅同步面 `delegate`**"],
+    ["D3 异步恒 builder", "异步 `dispatch` 恒为 `builder`、不传类字段"],
+    ["D3 普通 cancel 确认", "普通 `cancel` 成功墓碑（永久不可 resume）"],
+    ["D3 force cancel 确认", "cancel({force:true})"],
+    ["D3 remove 确认", "remove=true"],
+    ["D3 commit 按验证门", "`git commit` 按 `ADR-commit-verification-gate`"],
+    ["D3 不得自批 ADR", "自批 Accepted ADR"],
+    ["D3 改 plan/AC/tasks 仍交用户", "改 plan / AC / tasks 仍按 `prompts/plan.md`"],
+    // D4 逐决策汇报
+    ["D4 类别 front 自主", "**front 自主**"],
+    ["D4 类别 front 采纳或放行上游", "**front 采纳或放行上游**"],
+    ["D4 类别 后端独立（观察性）", "**后端独立（观察性）**"],
+    ["D4 front 自主五要素", "结论 / 依据 / 风险与未决 / 实际动作 / 可逆性与纠正入口"],
+    ["D4 缺字段标不可用", "缺字段标「不可用」"],
+    ["D4 未执行也汇报", "未执行 + 原因"],
+    ["D4 批量独立 ID 与段落", "独立 ID 与独立段落"],
+    ["D4 决策口径", "≥2 可选项"],
+    // V21 / D9 汇报要素与信任级
+    ["V21 汇报来源四元组", "run / node / dispatch / version"],
+    ["V21 recorded_at", "`recorded_at`"],
+    ["V21 读取新鲜度", "**读取新鲜度**"],
+    ["V21 类别标注", "**类别标注**"],
+    ["D9 构造简报只读 manifest", "构造下游简报时仍只读上游 manifest"],
+    ["D9 定点读 RESULT", "定点读 RESULT §5/§7/§8"],
+    ["D9 定点读 offset/limit", "`offset` / `limit`"],
+    ["D9 禁止无区间整读", "**禁止无区间整读**"],
+    ["D9 后端自述数据", "后端自述数据"],
+    ["D9 ledger 动作事实", "插件动作事实"],
+    ["V21 下游 goal 上限", "**下游 `goal` 上限**"],
+    ["V21 不搬运上游正文", "不搬运上游正文"],
+    ["V21 handoff_content_copied", "handoff_content_copied"],
+    // D5 留痕
+    ["D5 不新建持久状态文件", "不新建**持久状态文件"],
+    ["D5 fdec 格式", "`fdec-<slug>`"],
+    ["D5 fdec 正则", "^fdec-[a-z0-9-]+$"],
+    ["D5 不得含产物名/摘要 token", "含后端产物文件名或摘要 token 形态"],
+    ["D5 唯一性范围", "(front_session_id, 授权 run, front 决策 ID)"],
+    ["D5 重试换决策ID·goal_key 复用", "重试换 **front 决策 ID**；`goal_key` 保持目标判等职责不变、照常复用"],
+    ["D5 同步 delegate 留痕", "同步 `delegate` | front 决策 ID 写入 `goal`"],
+    ["D5 同步关联 dispatch_id", "关联 ledger `dispatch_id`"],
+    ["D5 异步不写 goal", "**不把逐次变动的 front 决策 ID 写入 `goal`**"],
+    ["D5 异步 task_handle 关联", "以 `task_handle` + 本汇报的 front 决策 ID 关联"],
+    ["D5 异步 ledger 佐证字段", "`goal_key` + `backend_session_id` + `recorded_at`"],
+    ["D5 异步无 dispatch_id/settled", "**明确无 `dispatch_id` / `settled`**"],
+    ["D5 cancel 留痕", "| `cancel` | 汇报自己的 front 决策 ID"],
+    ["D5 cancel 三类行", "`cancelled` / `cancel_refused` / `cancel_forced`"],
+    ["D5 suspend 留痕", "| `suspend` | 仅 transcript + 工具返回留痕"],
+    ["D5 suspend reported_at", "`reported_at`"],
+    ["D5 不得冒充 recorded_at", "不得冒充"],
+    // D6 重试三拆 + 预算
+    ["D6 显式发起", "显式发起"],
+    ["D6 否决隐式自动重试", "隐式自动重试"],
+    ["D6 否决失败/HANDOFF 放行", "**否决**：失败 / `HANDOFF` 上游直接判可消费或 join"],
+    ["D6 unverified 不适用", "`unverified` 仍按 §3.3 呈现证据并**问用户**重试 / 换做法"],
+    ["D6 blocked_reason 不绕过", "`blocked_reason` 权限拦截不得靠重试绕过"],
+    ["D6 busy 不计数", "`outcome=busy` 按既有规则等待、**不计数**"],
+    ["D6 计数口径-可重试失败", "**可重试失败**后的再次 delegate / dispatch 计 1 次"],
+    ["D6 N/N+1", "第 N 次允许，第 N+1 次**停止自治并问用户**"],
+    ["D6 新 run 归零", "**每个新授权 run 的自主重试计数从 0 开始、同一 run 累计**"],
+    ["D6 双上限任一耗尽", "任一耗尽即停止自治并问用户"],
+    ["D6 N 取值", "N = min(授权卡剩余次数, 当前 run 重试预算上限)"],
+    ["D6 预算名", "RDDF_FRONT_AUTORETRY_MAX"],
+    ["D6 默认 3", "推荐默认 **3**"],
+    ["D6 非环境变量标签", "不是环境变量"],
+    ["D6 不新增持久状态字段", "不新增持久状态字段"],
+    // D7 关系与 HANDOFF 分流
+    ["D7 未授权态行为不变", "**未授权态行为不变**"],
+    ["D7 §二/§七 同此例外", "本文件 §二「需裁决」行与 §七「不替用户决定」在授权态同此例外"],
+    ["D7 可自主面闭合清单", "**授权态可自主面（闭合清单）**"],
+    ["D7 HANDOFF 分流", "**`HANDOFF` 交回分流（授权态也不放宽）**"],
+    ["D7 needs-revision 信号", "`needs-revision`（改 plan / AC / tasks）"],
+    ["D7 ac-fail 信号", "`ac-fail`（改已签批 ADR 决策）"],
+    ["D7 blocked 信号", "`blocked`（缺凭据 / 外部信息）"],
+    ["D7 证据链", "`rddf feedback` 新增条目 > 回复首行 > `outcome` / `state`"],
+    ["D7 HANDOFF 首行不判 kind", "**`HANDOFF` 首行不判 kind**"],
+    ["D7 真源路径写实", ".rddf/state/adr-front-agent-redesign.md"],
+    ["D7 不改工具面等", "不改 `grants` / `auto_switch_window` / 工具面 / 槽位 / commit 验证门"],
+    // D8 可纠错性
+    ["D8 定位+纠正路径+可逆性", "「定位 + 纠正路径 + 可逆性声明」"],
+    ["D8 cancel_refused 不等终止", "`cancel_refused` 不等终止"],
+    ["D8 不承诺都可撤回", "**不承诺所有动作可撤回**"],
+  ]
+
+  const violations = (front: string): string[] => {
+    const v: string[] = []
+    const hits = front.split(S9_TITLE).length - 1
+    if (hits === 0) return ["front.md 缺「## 九、授权代理决策」段"]
+    if (hits !== 1) v.push("§九 标题应恰好出现 1 次")
+    const s8 = front.indexOf("## 八、用户级界面边界")
+    if (s8 < 0 || s8 > front.indexOf(S9_TITLE)) v.push("§九 应在 §八 之后")
+    const s = section(front, S9_TITLE)
+    for (const [label, needle] of NEEDS) {
+      if (!s.includes(needle)) v.push(`§九 缺「${label}」`)
+    }
+    // §五 第 2 条：整行精确匹配 + 全段唯一（防「反转第 2 条、短语挪到别条」洗绿）
+    const s5 = section(front, S5_TITLE)
+    const s5Lines = s5.split("\n")
+    const exact = s5Lines.filter((l) => l === S5_LINE_2).length
+    if (exact !== 1) v.push("§五 第 2 条被改写或缺失（需整行精确匹配且唯一）")
+    return v
+  }
+
+  test("§九 齐全（D1–D8 + V21/D9 + §五 第 2 条条件化）", () => {
+    expect(violations(FRONT)).toEqual([])
+  })
+
+  test("判别力：逐 NEED（每个分支）各做一条突变 ⇒ 命中自己的 label", () => {
+    for (const [label, needle] of NEEDS) {
+      const mutated = FRONT.replaceAll(needle, "")
+      expect(mutated, `突变「${label}」没生效（needle 已不在盘上）`).not.toBe(FRONT)
+      const vs = violations(mutated)
+      expect(vs, `突变「${label}」未被预期断言抓住；实际: ${JSON.stringify(vs.slice(0, 5))}`).toContain(
+        `§九 缺「${label}」`,
+      )
+    }
+  })
+
+  test("判别力：结构分支（标题缺失/重复/顺序/§五 改写/§五 重复）", () => {
+    const noTitle = FRONT.replaceAll(S9_TITLE, "## 九、（已删）")
+    expect(violations(noTitle)).toContain("front.md 缺「## 九、授权代理决策」段")
+    const dup = `${FRONT}\n${section(FRONT, S9_TITLE)}`
+    expect(violations(dup)).toContain("§九 标题应恰好出现 1 次")
+    const noS8 = FRONT.replace("## 八、用户级界面边界", "## 八、（已删）")
+    expect(violations(noS8)).toContain("§九 应在 §八 之后")
+    const flipped = FRONT.replace(S5_LINE_2, "2. **可以替用户拍板**——任何情况都直接替用户决定。")
+    expect(violations(flipped)).toContain("§五 第 2 条被改写或缺失（需整行精确匹配且唯一）")
+    const dupLine = FRONT.replace(S5_LINE_2, `${S5_LINE_2}\n${S5_LINE_2}`)
+    expect(violations(dupLine)).toContain("§五 第 2 条被改写或缺失（需整行精确匹配且唯一）")
+  })
+
+  test("负向范围锁（Task 3）：派发工具 schema 字段集 / required 逐字 pin；机制面与配置面零改动", () => {
+    const syncIn = (dispatchToolDefinition({} as any) as any).input
+    expect(Object.keys(syncIn?.properties ?? {})).toEqual([
+      "project_dir",
+      "base",
+      "agent",
+      "task",
+      "goal",
+      "goal_key",
+      "scope",
+      "acceptance",
+      "constraints",
+      "resume_session",
+      "plan_ref",
+      "role_class",
+    ])
+    expect(syncIn?.required).toEqual(["project_dir", "task", "goal", "goal_key", "scope", "acceptance"])
+    const asyncIn = (dispatchD3ToolDefinition({} as any) as any).input
+    expect(Object.keys(asyncIn?.properties ?? {})).toEqual([
+      "project_dir",
+      "task",
+      "goal",
+      "acceptance",
+      "idempotency_key",
+      "grants",
+      "remove",
+    ])
+    expect(asyncIn?.required).toEqual(["project_dir", "task", "goal", "acceptance"])
+    for (const rel of ["lib/delegate-core.ts", "lib/delegate-async.ts", "plugins/delegate.ts", "opencode.jsonc"]) {
+      const t = readFileSync(path.join(ROOT, rel), "utf8")
+      expect(t, `${rel} 不得出现 front_decision_id（零工具改动）`).not.toContain("front_decision_id")
+      expect(t, `${rel} 不得出现 RDDF_FRONT_AUTORETRY_MAX（不得暗示配置强制）`).not.toContain("RDDF_FRONT_AUTORETRY_MAX")
+    }
+    const cfgRaw = readFileSync(path.join(ROOT, "opencode.jsonc"), "utf8")
+    expect(cfgRaw).not.toMatch(/AUTORETRY|front_decision/i)
   })
 })

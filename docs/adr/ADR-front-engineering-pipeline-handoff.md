@@ -8,11 +8,11 @@
 | Date | 2026-12-22 |
 | Author | architect |
 | Parent | `ADR-front-multi-backend`（沿用其 D2.2 dispatched 行 / D3 goal_key / D4 工具面 / D6 单槽；**不重开**本篇结论）；**概念对齐** `ADR-plan-multi-session-collaboration`（node / deps / RESULT.md / fork-join 判据思想，见 D4）与 `ADR-plan-synthesis-offload`（指针交接、父不吸收子全文）；试验依据 `.rddf/plans/front-pipeline-handoff-trial.md`、`.rddf/reviews/front-pipeline-handoff-trial.md`（第 1 步 PASS，附 F1–F4） |
-| 关联 change | `openspec/changes/archive/2026-12-22-front-engineering-pipeline-handoff/`（2026-12-22 立项、实施、本地验收并归档）；**本次修订（D6–D9 / V16–V22）尚未立项** ⇒ 登记为 `backlog: front-engineering-pipeline-handoff-revision-2`（立项后回填 AC 编号） |
-| AC 映射 | 本文 Verification **V01–V15 ↔ change `proposal.md` 的 AC1–AC15**（逐条同号；V15 为人工抽检、不进 CI）；修订 **V16–V22** 待 `backlog: front-engineering-pipeline-handoff-revision-2` 立项后回填 AC |
+| 关联 change | `openspec/changes/archive/2026-12-22-front-engineering-pipeline-handoff/`（2026-12-22 立项、实施、本地验收并归档）；**本次修订（D6–D9 / V16–V22）**：`openspec/changes/archive/2026-12-29-front-engineering-pipeline-handoff-revision-2/`（2026-12-23 立项 → 2026-12-29 验收归档；验收报告 `.rddf/reviews/front-engineering-pipeline-handoff-revision-2-verify.md`） |
+| AC 映射 | 本文 Verification **V01–V15 ↔ 首个 change 的 `proposal.md` 的 AC1–AC15**（逐条同号；V15 为人工抽检、不进 CI）；**修订 V16–V22 ↔ 修订 change 的 AC-16..AC-22**（逐条同号；**V21↔AC-21 deferred → B**：`front-delegated-decision-authority`，`feedback-20261229-001`）；该 change 另有 AC-23..AC-31（补充/回滚面/治理面/负向回归/遗留，逐条以该 proposal 为准） |
 | 审稿报告 | `.rddf/reviews/adr-front-engineering-pipeline-handoff-review.md` |
 | 范围 | 只收口四个概念（`run_id` / 节点依赖 / `input_refs` / 产物 join）与 F1、F2 两处裁决；不改 delegate 四工具面、槽位、权限、并发模型 |
-| 修订（2026-12-22，复审） | **Accepted**（2026-12-22 oracle→critic 双审通过、同日用户签批）。增补 D6–D9 与 V16–V22；**保留 D1–D5 主决策结论与编号不变**（**D9.1 对 D1「front 只读 manifest」作口径收窄**：限定为构造下游简报时；D1 闭环约束 3 的可消费定义由 D6 取代）。**对 `ADR-backend-handoff-role-class` D5 作管线局部修订**（HANDOFF 首行仅作单向排除证据，不作 kind 判定/凭据；须同批修订 `prompts/build.md` 的绝对禁令，并在**目标 ADR 自身**记录该局部修订注记）。D6/D8/D9 引用同批 ADR（`ADR-front-delegated-decision-authority` / `ADR-front-pipeline-orchestration`，均 Proposed 尚未签批）为原则性对齐，**其生效以各自签批为前提**（同批签批依赖）。V16–V22 属本修订案新判据，**不复用**已归档 change 的 AC1–AC15，须随修订案另立/回填 change AC。复审依据 `.rddf/reviews/adr-front-engineering-pipeline-handoff-review-v2.md` |
+| 修订（2026-12-22，复审） | **Accepted**（2026-12-22 oracle→critic 双审通过、同日用户签批）。增补 D6–D9 与 V16–V22；**保留 D1–D5 主决策结论与编号不变**（**D9.1 对 D1「front 只读 manifest」作口径收窄**：限定为构造下游简报时；D1 闭环约束 3 的可消费定义由 D6 取代）。**对 `ADR-backend-handoff-role-class` D5 作管线局部修订**（HANDOFF 首行仅作单向排除证据，不作 kind 判定/凭据；须同批修订 `prompts/build.md` 的绝对禁令，并在**目标 ADR 自身**记录该局部修订注记）。D6/D8/D9 引用同批 ADR（`ADR-front-delegated-decision-authority` / `ADR-front-pipeline-orchestration`，均 Accepted，2026-12-22 同日签批）为原则性对齐，**其生效以各自签批为前提**（已同批签批生效）。V16–V22 属本修订案新判据，**不复用**已归档 change 的 AC1–AC15，已随修订案回填 AC-16..AC-31。复审依据 `.rddf/reviews/adr-front-engineering-pipeline-handoff-review-v2.md` |
 
 ## 背景与问题
 

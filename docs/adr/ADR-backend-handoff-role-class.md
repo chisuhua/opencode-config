@@ -4,7 +4,8 @@
 
 | 字段 | 值 |
 |---|---|
-| Status | Accepted（2026-11-13 用户签批）；**同日 D3 修订**（用户选 **J**：builder 上限改为 `scope − archRoots` 的两级规则，依据 `feedback-20261113-001`）；**2026-11-14：`ADR-class-write-scope-alignment` 修订 D3 的 verifier 写集行**（D3 verifier 写集修订）；**2026-12-29：`ADR-front-engineering-pipeline-handoff` 修订 D6 对 D5 作管线局部修订**（`last_assistant_text` 首行 `HANDOFF:` 仅作管线可消费门的单向排除证据；不判 kind / 凭据 / 路由） |
+| Status | Accepted（2026-11-13 用户签批） |
+| 修订 | **2026-11-13** 同日 D3 修订（用户选 **J**：builder 上限改为 `scope − archRoots` 的两级规则，依据 `feedback-20261113-001`）；**2026-11-14** `ADR-class-write-scope-alignment` 修订 D3 的 verifier 写集行（D3 verifier 写集修订）；**2026-12-29** `ADR-front-engineering-pipeline-handoff` 修订 D6 对 D5 作管线局部修订（`last_assistant_text` 首行 `HANDOFF:` 仅作管线可消费门的单向排除证据；不判 kind / 凭据 / 路由）；**2026-12-29 元数据订正（不变更决策）**：Status 行收敛为当前态、版本史外移本行 |
 | Date | 2026-11-13 |
 | Author | architect（主会话） |
 | Parent | `ADR-plan-delegate-engineering-session`（D1–D7）、`ADR-front-stop-ownership`（归属门控） |
