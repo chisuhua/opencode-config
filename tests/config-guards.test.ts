@@ -1874,6 +1874,9 @@ describe("subagent 输入契约：规则真源 ↔ prompt / description 一致",
         // ADR-build-side-orchestration D3/D6（Task 1）：build 侧 adapter 纯核（内部态→D3 映射 /
         //   task generation + terminal latch / D2 交付证据→信封映射）；无 I/O 无锁无持久
         "build-adapter.ts",
+        // ADR-front-pipeline-orchestration v3（2026-12-29 用户裁决 B′，B-1）：build 内部共享
+        //   checker core（join 预检 + run 审计 / supersedes 代际 / 内部→用户级映射白名单）
+        "pipeline-orchestration-check.ts",
       ],
     }
     for (const [dir, expected] of Object.entries(EXPECTED)) {

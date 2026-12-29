@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "mechanism": "front-pipeline-orchestration",
+  "adr": "docs/adr/ADR-front-pipeline-orchestration.md",
+  "notes": "front 管线运行时编排契约（ADR-front-pipeline-orchestration v3，2026-12-29 用户裁决 B′，B-1 批）：build 内部共享 checker core（join 预检 + run 审计 / supersedes 代际 / run 投影 / 内部→用户级映射白名单）+ build 侧 CLI + 单测 + tests/config-guards.test.ts EXPECTED.lib 登记行。回滚 = 删新增文件（lib/scripts/tests）+ 撤 config-guards 登记行（3 行）+ 自删清单；registry 条目由 retire[] 结构化转 retired（ADR 保留）。",
+  "retire": [
+    "front-pipeline-orchestration"
+  ],
+  "delete": [
+    "lib/pipeline-orchestration-check.ts",
+    "scripts/pipeline-orchestration-check.ts",
+    "tests/pipeline-orchestration.test.ts",
+    ".rddf/rollback/front-pipeline-orchestration.json"
+  ],
+  "edits": [
+    {
+      "path": "tests/config-guards.test.ts",
+      "find": "        // ADR-front-pipeline-orchestration v3（2026-12-29 用户裁决 B′，B-1）：build 内部共享\n        //   checker core（join 预检 + run 审计 / supersedes 代际 / 内部→用户级映射白名单）\n        \"pipeline-orchestration-check.ts\",\n",
+      "replace": ""
+    }
+  ],
+  "verify": {
+    "commands": [
+      [
+        "bun",
+        "test",
+        "tests/"
+      ]
+    ]
+  },
+  "drill_env": {
+    "seed_files": [
+      {
+        "path": ".rddf/state/role.json",
+        "content": "{\n  \"current_role\": \"general\",\n  \"updated_at\": \"2026-12-30T00:00:00Z\"\n}\n"
+      }
+    ]
+  }
+}
