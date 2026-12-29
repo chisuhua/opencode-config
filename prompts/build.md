@@ -720,6 +720,8 @@ subagent 调用可能失败（额度上限 / 网络 / 权限拒绝）。任一�
 
 ⚠ **HANDOFF 文本永不参与任何判定**：它只是给主会话的 triage 提示（同步路径看 `summary.last_assistant_text` 首行）；凭据的权威是 feedback 记录。**不得**为它新增正则门禁、状态字段或 outcome 值。
 
+> **管线可消费门的例外（`ADR-front-engineering-pipeline-handoff` 修订 D6 / V16，2026-12-29）**：`scripts/pipeline-handoff-check.ts` 的**可消费终结**判定可用 `last_assistant_text` **首行 `HANDOFF:`** 作**单向排除证据**（命中 ⇒ `upstream_not_consumable` blocking，**不可人工豁免**）。**仅**用于判「不可消费」：**不得**据它判 kind、确认交回凭据或路由（权威仍是 feedback 记录），也不得把它当通用门禁。豁免对象是该脚本的判定逻辑，不改变本节对后端交回的约束；**非管线路径不受此例外影响**（仍按上句：triage 提示、不作门禁）。
+
 #### 授权窗口（用户显式授权后，AI 可在窗口内自动切换）
 
 用户可在切换口令里附带授权，例如：
