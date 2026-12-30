@@ -68,3 +68,5 @@ skills.disable/
 # D12 前置2：task_handle 映射持久化（每 handle 一文件；含活的 session id，非版本化）
 # ⚠ 逐项登记（同手头 handoff 注释）：漏登记 ⇒ 工作树脏 ⇒ e2e 巡检停摆
 .rddf/state/task-handles/
+# ADR-front-pipeline-orchestration D1.2：内部 runner 的 run 根（运行态产物；ADR 要求 .gitignore 覆盖方可启动）
+.rddf/pipeline-runs/

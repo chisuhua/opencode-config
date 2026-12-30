@@ -774,6 +774,8 @@ export async function runPipelineCore(
     }
     const brief = composeNodeBrief(node.spec, node.nodeId, deps.runRoot, upstreamRefs)
     const r = await deps.dispatchNode({ nodeId: node.nodeId, brief })
+    // 控制动作（cancel/suspend）在节点执行中到达 ⇒ 收口为 stopped（不等 outcome 判定）
+    if (deps.isStopped()) return { status: "stopped", executed, lastNode: node.nodeId }
     if (r.outcome !== "succeeded") {
       return { status: "blocked", executed, lastNode: node.nodeId, detail: `node outcome: ${r.outcome}` }
     }

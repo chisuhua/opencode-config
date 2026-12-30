@@ -113,7 +113,7 @@ export function isWithinRoot(candidate: string, root: string): boolean {
 }
 
 /** realpath；路径不存在时向上找最近存在祖先并拼接剩余段。 */
-function realpathOrNearest(p: string): string {
+export function realpathOrNearest(p: string): string {
   const abs = path.resolve(p)
   const tail: string[] = []
   let cur = abs

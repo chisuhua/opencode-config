@@ -85,6 +85,19 @@ import {
   validatePipelinePlan,
 } from "../lib/build-adapter.ts"
 
+// ── B-2 adapter 接线端到端所需（AC-09 / AC-14）────────────────────────────────
+import { createHash } from "node:crypto"
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import {
+  submitBuildTask,
+  queryBuildTasks,
+  controlBuildTask,
+  waitPipelineCompletion,
+  __pipelineRuntimeForTest,
+  __setPipelineBeforeNodeHookForTest,
+  __resetBuildAdapterMemoryForTest,
+} from "../lib/delegate-async.ts"
+
 describe("D1.6 PipelinePlan 校验（fail-closed）", () => {
   const workRoot = "/w"
   const runRoot = "/w/.rddf/pipeline-runs/r1"
@@ -243,4 +256,469 @@ describe("D1.6 runner 主循环（纯核，依赖注入）", () => {
     const { deps: d2 } = mkDeps({ dispatchNode: async () => ({ outcome: "failed" }) })
     expect((await runPipelineCore(d2, plan())).status).toBe("blocked")
   })
+})
+
+// ── B-2 adapter 接线端到端（AC-09 / AC-14）────────────────────────────────────
+
+const B2_TMP = mkdtempSync(path.join(tmpdir(), "po-b2-e2e-"))
+let b2seq = 0
+
+function pipelineRepo(): string {
+  const dir = path.join(B2_TMP, "repo-" + ++b2seq)
+  mkdirSync(path.join(dir, ".rddf"), { recursive: true })
+  writeFileSync(path.join(dir, ".gitignore"), ".rddf/\n")
+  writeFileSync(path.join(dir, "a.txt"), "a\n")
+  spawnSync("git", ["init", "-q"], { cwd: dir })
+  spawnSync("git", ["config", "user.email", "t@t"], { cwd: dir })
+  spawnSync("git", ["config", "user.name", "t"], { cwd: dir })
+  spawnSync("git", ["add", "-A"], { cwd: dir })
+  spawnSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init"], { cwd: dir })
+  return dir
+}
+
+const baseInput = (dir: string, extra: Record<string, unknown> = {}) => ({
+  project_dir: dir,
+  task: "整条管线",
+  goal: "完成管线",
+  acceptance: "两节点完成",
+  ...extra,
+})
+
+const twoNodePlan = () => ({
+  nodes: [
+    { task: "做 A", goal: "目标 A", acceptance: "A 验收" },
+    { task: "做 B", goal: "目标 B", acceptance: "B 验收" },
+  ],
+})
+
+type NodeBehavior = { outcome?: string; acceptanceFail?: boolean; hang?: boolean }
+
+interface ParsedBrief {
+  nodeId?: string
+  runRoot?: string
+  runId?: string
+  dispatchId?: string
+}
+
+function parseBriefText(text: string): ParsedBrief {
+  const dispatchId = /执行标识（dispatch_id）: (dsp_[0-9a-f]+)/.exec(text)?.[1]
+  const scopeLine = /允许变更范围（scope）: (.+)/.exec(text)?.[1] ?? ""
+  for (const item of scopeLine.split(/,\s*/)) {
+    const m = /^(.*\/\.rddf\/pipeline-runs\/[^/]+)\/(n\d+)\/?$/.exec(item.trim())
+    if (m) return { nodeId: m[2], runRoot: m[1], runId: path.basename(m[1]), dispatchId }
+  }
+  return { dispatchId }
+}
+
+function buildResultMarkdown(args: {
+  nodeId: string
+  runId: string
+  dispatchId: string
+  upstream: Array<{ nodeId: string; sha: string }>
+  acceptanceFail?: boolean
+}): string {
+  const { nodeId, runId, dispatchId, upstream } = args
+  const acc = args.acceptanceFail ? "FAIL" : "PASS"
+  const inputLines =
+    upstream.length === 0
+      ? "- (none)"
+      : upstream.map((u) => `- ${u.nodeId} :: ${u.nodeId}/manifest.md :: v1 :: ${u.sha}`).join("\n")
+  const carried = upstream.length === 0 ? "- (none)" : upstream.map((u) => `- ${u.nodeId}/D1 :: 继承`).join("\n")
+  return [
+    "## 1. 标识",
+    `- node_id: ${nodeId}`,
+    `- run_id: ${runId}`,
+    `- dispatch_id: ${dispatchId}`,
+    "",
+    "## 2. 输入",
+    inputLines,
+    "",
+    "## 3. 输出",
+    "- RESULT.md",
+    "",
+    "## 4. 验收",
+    `- 判据 :: ${acc} :: 证据`,
+    "",
+    "## 5. 决策",
+    "- D1 :: 决策",
+    "",
+    "## 6. 假设",
+    "- 无",
+    "",
+    "## 7. 开放问题",
+    "- 无",
+    "",
+    "## 8. 失败与未覆盖",
+    "- 无",
+    "",
+    "## 9. 下游契约",
+    carried,
+    "",
+  ].join("\n")
+}
+
+function createPipelineFakeCtx(opts: { behavior?: Record<string, NodeBehavior> } = {}) {
+  const sessions = new Map<string, any>()
+  const childSessions: string[] = []
+  const prompts: string[] = []
+  const interrupted: string[] = []
+  const processed: string[] = []
+  const shas: Record<string, string> = {}
+  let counter = 0
+  const ctx: any = {
+    session: {
+      create: async (input: any) => {
+        counter++
+        const id = `ses_child_${counter}`
+        childSessions.push(id)
+        sessions.set(id, {
+          id,
+          agent: input.agent,
+          location: input.location ?? { directory: "" },
+          metadata: input.metadata ?? {},
+          messages: [],
+          busy: false,
+          outcome: null,
+          idle: 0,
+          updated: Date.now(),
+          _waitPromise: undefined as any,
+          _resolveWait: undefined as any,
+        })
+        return { id }
+      },
+      prompt: async (input: any) => {
+        const s = sessions.get(input.sessionID)
+        if (!s) throw new Error("unknown session " + input.sessionID)
+        prompts.push(input.text)
+        s.messages.push({
+          id: `u_${s.messages.length + 1}`,
+          type: "user",
+          text: input.text,
+          time: { created: Date.now() },
+        })
+        const p = parseBriefText(input.text)
+        const b = (p.nodeId && opts.behavior?.[p.nodeId]) || {}
+        if (b.hang) {
+          s.busy = true
+          s.outcome = null
+          s.updated = Date.now()
+          s._waitPromise = new Promise<void>((res) => {
+            s._resolveWait = res
+          })
+          return {}
+        }
+        if (b.outcome) {
+          s.messages.push({
+            id: `a_${s.messages.length + 1}`,
+            type: "assistant",
+            time: { created: Date.now() },
+            content: [{ type: "text", text: "本轮结束" }],
+          })
+          s.outcome = b.outcome
+          s.busy = false
+          s.idle = Date.now()
+          s.updated = s.idle
+          return {}
+        }
+        // 成功路径：写本节点 RESULT.md + manifest.md（按 D8/D9 协议）
+        if (p.nodeId && p.runRoot && p.runId) {
+          const upstream = processed.map((id) => ({ nodeId: id, sha: shas[id] }))
+          const dir = path.join(p.runRoot, p.nodeId)
+          mkdirSync(dir, { recursive: true })
+          const resultPath = path.join(dir, "RESULT.md")
+          writeFileSync(
+            resultPath,
+            buildResultMarkdown({
+              nodeId: p.nodeId,
+              runId: p.runId,
+              dispatchId: p.dispatchId ?? "",
+              upstream,
+              acceptanceFail: b.acceptanceFail,
+            }),
+          )
+          const sha = createHash("sha256").update(readFileSync(resultPath)).digest("hex")
+          shas[p.nodeId] = sha
+          writeFileSync(
+            path.join(dir, "manifest.md"),
+            [
+              `- node_id: ${p.nodeId}`,
+              `- run_id: ${p.runId}`,
+              `- result_path: RESULT.md`,
+              `- version: v1`,
+              `- dispatch_id: ${p.dispatchId ?? ""}`,
+              `- result_sha256: ${sha}`,
+              `- decision_ids: D1`,
+              "",
+            ].join("\n"),
+          )
+          processed.push(p.nodeId)
+        }
+        s.messages.push({
+          id: `a_${s.messages.length + 1}`,
+          type: "assistant",
+          time: { created: Date.now() },
+          content: [{ type: "text", text: "已完成" }],
+        })
+        s.outcome = "succeeded"
+        s.busy = false
+        s.idle = Date.now()
+        s.updated = s.idle
+        return {}
+      },
+      wait: async (input: any) => {
+        const s = sessions.get(input.sessionID)
+        if (s && s.busy && s._waitPromise) await s._waitPromise
+        return {}
+      },
+      get: async (input: any) => {
+        const s = sessions.get(input.sessionID)
+        if (!s) {
+          const e: any = new Error("Session.NotFoundError: session not found: " + input.sessionID)
+          e._tag = "Session.NotFoundError"
+          throw e
+        }
+        const time = s.busy
+          ? { updated: s.updated, busy: Date.now(), idle: 0 }
+          : { idle: s.idle || Date.now(), updated: s.updated }
+        return {
+          id: s.id,
+          agent: s.agent,
+          location: s.location,
+          metadata: s.metadata,
+          outcome: s.outcome,
+          time,
+        }
+      },
+      context: async (input: any) => {
+        const s = sessions.get(input.sessionID)
+        if (!s) throw new Error("unknown session " + input.sessionID)
+        return s.messages
+      },
+      update: async (input: any) => {
+        const s = sessions.get(input.sessionID)
+        if (!s) throw new Error("unknown session " + input.sessionID)
+        if (input.metadata !== undefined) s.metadata = input.metadata
+        return {}
+      },
+      interrupt: async (input: any) => {
+        const s = sessions.get(input.sessionID)
+        if (!s) return { interrupted: false }
+        interrupted.push(input.sessionID)
+        if (!s.busy) return { interrupted: false }
+        s.busy = false
+        s.idle = Date.now()
+        s.updated = s.idle
+        if (s._resolveWait) {
+          s._resolveWait()
+          s._resolveWait = undefined
+        }
+        return { interrupted: true }
+      },
+      remove: async (input: any) => {
+        sessions.delete(input.sessionID)
+        return {}
+      },
+      list: async () => ({ data: [...sessions.values()], cursor: undefined }),
+    },
+  }
+  return { ctx, sessions, childSessions, prompts, interrupted, processed }
+}
+
+describe("B-2 adapter 接线（AC-09 / AC-14 端到端）", () => {
+  test("AC-09 合法 A→B：≥2 节点串行自动放行、单 handle、状态随阶段、terminal latch", async () => {
+    __resetBuildAdapterMemoryForTest()
+    const dir = pipelineRepo()
+    const { ctx, childSessions, prompts } = createPipelineFakeCtx()
+    const tc = { sessionID: "ses_front_b2_1" }
+    const r = await submitBuildTask(ctx, baseInput(dir), { toolContext: tc, pipelinePlan: twoNodePlan() })
+    expect(r.result).toBe("accepted")
+    if (r.result !== "accepted") return
+    // 单 handle；内部子节点标识不外泄
+    expect(JSON.stringify(r)).not.toMatch(/run_id|node_id|supersedes|pipeline_check/i)
+    const mid = await queryBuildTasks(ctx, { task_handle: r.task_handle }, { toolContext: tc })
+    expect(["running", "accepted"]).toContain(mid.tasks[0].state)
+    const done = await waitPipelineCompletion(r.task_handle, { timeoutMs: 10000 })
+    expect(done?.status).toBe("completed")
+    expect(done?.outcome).toBe("succeeded")
+    expect(done?.executed).toEqual(["n1", "n2"])
+    expect(prompts.length).toBe(2)
+    expect(childSessions.length).toBe(2)
+    expect(done?.summary ?? "").not.toMatch(/run_id|node_id|supersedes|pipeline_check/i)
+    const q = await queryBuildTasks(ctx, { task_handle: r.task_handle }, { toolContext: tc })
+    expect(q.tasks[0].state).toBe("terminal")
+  }, { timeout: 30_000 })
+
+  test("AC-09/AC-14 中途红灯：停派下游 + 载体 B 非完成结果 + 不自动重试", async () => {
+    __resetBuildAdapterMemoryForTest()
+    const dir = pipelineRepo()
+    const { ctx, prompts } = createPipelineFakeCtx({ behavior: { n1: { acceptanceFail: true } } })
+    const tc = { sessionID: "ses_front_b2_2" }
+    const r = await submitBuildTask(ctx, baseInput(dir), { toolContext: tc, pipelinePlan: twoNodePlan() })
+    if (r.result !== "accepted") throw new Error("submit failed")
+    const done = await waitPipelineCompletion(r.task_handle, { timeoutMs: 10000 })
+    expect(done?.status).toBe("blocked")
+    expect(done?.outcome).toBe("failed")
+    expect(prompts.length).toBe(1) // n2 未被派发
+    expect(done?.summary ?? "").not.toMatch(/run_id|node_id|supersedes|pipeline_check/i)
+    // 不自动重试（再等一小会，仍只有一次派发）
+    await new Promise((res) => setTimeout(res, 30))
+    expect(prompts.length).toBe(1)
+    const q = await queryBuildTasks(ctx, { task_handle: r.task_handle }, { toolContext: tc })
+    expect(q.tasks[0].state).toBe("terminal")
+  }, { timeout: 30_000 })
+
+  test("AC-09 首节点即红灯：outcome failed ⇒ 停派 + 载体 B failed", async () => {
+    __resetBuildAdapterMemoryForTest()
+    const dir = pipelineRepo()
+    const { ctx, prompts } = createPipelineFakeCtx({ behavior: { n1: { outcome: "failed" } } })
+    const tc = { sessionID: "ses_front_b2_3" }
+    const r = await submitBuildTask(ctx, baseInput(dir), { toolContext: tc, pipelinePlan: twoNodePlan() })
+    if (r.result !== "accepted") throw new Error("submit failed")
+    const done = await waitPipelineCompletion(r.task_handle, { timeoutMs: 10000 })
+    expect(done?.status).toBe("blocked")
+    expect(done?.outcome).toBe("failed")
+    expect(done?.executed).toEqual([])
+    expect(prompts.length).toBe(1)
+  }, { timeout: 30_000 })
+
+  test("AC-09 重派：同 key 同 plan 重放；异 plan 同 key 冲突；新 key 新 handle", async () => {
+    __resetBuildAdapterMemoryForTest()
+    const dir = pipelineRepo()
+    const { ctx } = createPipelineFakeCtx()
+    const tc = { sessionID: "ses_front_b2_4" }
+    const plan = twoNodePlan()
+    const r1 = await submitBuildTask(ctx, baseInput(dir, { idempotency_key: "pk1" }), {
+      toolContext: tc,
+      pipelinePlan: plan,
+    })
+    if (r1.result !== "accepted") throw new Error("submit failed")
+    const replay = await submitBuildTask(ctx, baseInput(dir, { idempotency_key: "pk1" }), {
+      toolContext: tc,
+      pipelinePlan: plan,
+    })
+    expect(replay).toEqual(r1)
+    const conflict = await submitBuildTask(ctx, baseInput(dir, { idempotency_key: "pk1" }), {
+      toolContext: tc,
+      pipelinePlan: { nodes: [{ task: "x", goal: "y", acceptance: "z" }] },
+    })
+    expect(conflict.result).toBe("rejected")
+    if (conflict.result === "rejected") expect(conflict.reason).toBe("idempotency_key_conflict")
+    await waitPipelineCompletion(r1.task_handle, { timeoutMs: 10000 })
+    const r2 = await submitBuildTask(ctx, baseInput(dir, { idempotency_key: "pk2" }), {
+      toolContext: tc,
+      pipelinePlan: plan,
+    })
+    expect(r2.result).toBe("accepted")
+    if (r2.result === "accepted") expect(r2.task_handle).not.toBe(r1.task_handle)
+    await waitPipelineCompletion(r2.result === "accepted" ? r2.task_handle : "", { timeoutMs: 10000 })
+  }, { timeout: 30_000 })
+
+  test("AC-09 预检 fail-closed：非法 plan / scope 越界 / 夹带 node_id ⇒ rejected 且无 handle / pair / run 根残留", async () => {
+    __resetBuildAdapterMemoryForTest()
+    const dir = pipelineRepo()
+    const { ctx } = createPipelineFakeCtx()
+    const tc = { sessionID: "ses_front_b2_5" }
+    const bad = await submitBuildTask(ctx, baseInput(dir), {
+      toolContext: tc,
+      pipelinePlan: { nodes: [{ task: "t", goal: "g", acceptance: "a", scope: ["../escape"] }] },
+    })
+    expect(bad.result).toBe("rejected")
+    expect("task_handle" in bad).toBe(false)
+    const bad2 = await submitBuildTask(ctx, baseInput(dir), {
+      toolContext: tc,
+      pipelinePlan: { nodes: [{ task: "t", goal: "g", acceptance: "a", node_id: "x" }] },
+    })
+    expect(bad2.result).toBe("rejected")
+    const runsDir = path.join(dir, ".rddf", "pipeline-runs")
+    expect(existsSync(runsDir) ? readdirSync(runsDir).length : 0).toBe(0)
+    const pairPath = path.join(dir, ".rddf", "state", "pair.json")
+    if (existsSync(pairPath)) {
+      const pairs = JSON.parse(readFileSync(pairPath, "utf8")).pairs ?? {}
+      expect(Object.values(pairs).some((e: any) => e?.pipeline_coordinator === true)).toBe(false)
+    }
+  })
+
+  test("AC-09 跨 frontSessionId 查询 / 控制不续跑（unknown）", async () => {
+    __resetBuildAdapterMemoryForTest()
+    const dir = pipelineRepo()
+    const { ctx } = createPipelineFakeCtx()
+    const tc = { sessionID: "ses_front_b2_6" }
+    const r = await submitBuildTask(ctx, baseInput(dir), { toolContext: tc, pipelinePlan: twoNodePlan() })
+    if (r.result !== "accepted") throw new Error("submit failed")
+    const other = { sessionID: "ses_other_b2_6" }
+    const q = await queryBuildTasks(ctx, { task_handle: r.task_handle }, { toolContext: other })
+    expect(q.tasks[0].state).toBe("unknown")
+    const c = await controlBuildTask(ctx, { action: "cancel", task_handle: r.task_handle }, { toolContext: other })
+    expect(["unknown", "rejected"]).toContain(c.result)
+    await waitPipelineCompletion(r.task_handle, { timeoutMs: 10000 })
+  }, { timeout: 30_000 })
+
+  test("AC-09 计划丢失（内存计划不在）⇒ 保守 unknown，不报假 terminal / 假成功", async () => {
+    __resetBuildAdapterMemoryForTest()
+    const dir = pipelineRepo()
+    const { ctx, childSessions } = createPipelineFakeCtx({ behavior: { n1: { hang: true } } })
+    const tc = { sessionID: "ses_front_b2_7" }
+    const r = await submitBuildTask(ctx, baseInput(dir), { toolContext: tc, pipelinePlan: twoNodePlan() })
+    if (r.result !== "accepted") throw new Error("submit failed")
+    await new Promise((res) => setTimeout(res, 60))
+    const before = await queryBuildTasks(ctx, { task_handle: r.task_handle }, { toolContext: tc })
+    expect(before.tasks[0].state).toBe("running")
+    __pipelineRuntimeForTest.drop(r.task_handle)
+    const after = await queryBuildTasks(ctx, { task_handle: r.task_handle }, { toolContext: tc })
+    expect(after.tasks[0].state).toBe("unknown")
+    // 收尾：取消（活动子节点仍可定位）
+    await controlBuildTask(ctx, { action: "cancel", task_handle: r.task_handle }, { toolContext: tc })
+    expect(childSessions.length).toBeGreaterThanOrEqual(1)
+  }, { timeout: 30_000 })
+
+  test("AC-09 节点间隙 cancel：置停止后续派发标志 + 收尾（不派后续节点）", async () => {
+    __resetBuildAdapterMemoryForTest()
+    const dir = pipelineRepo()
+    const { ctx, prompts } = createPipelineFakeCtx()
+    const tc = { sessionID: "ses_front_b2_8" }
+    let reachedGap!: () => void
+    let releaseGap!: () => void
+    const gapReached = new Promise<void>((res) => {
+      reachedGap = res
+    })
+    const gapRelease = new Promise<void>((res) => {
+      releaseGap = res
+    })
+    __setPipelineBeforeNodeHookForTest(async (nodeId) => {
+      if (nodeId === "n2") {
+        reachedGap()
+        await gapRelease
+      }
+    })
+    const r = await submitBuildTask(ctx, baseInput(dir), { toolContext: tc, pipelinePlan: twoNodePlan() })
+    if (r.result !== "accepted") throw new Error("submit failed")
+    await gapReached
+    // 节点间隙：n1 已结束、n2 尚未派发（无活动子执行体）
+    const c = await controlBuildTask(ctx, { action: "cancel", task_handle: r.task_handle }, { toolContext: tc })
+    expect(c.result).toBe("succeeded")
+    releaseGap()
+    const done = await waitPipelineCompletion(r.task_handle, { timeoutMs: 10000 })
+    expect(done?.status).toBe("stopped")
+    expect(prompts.length).toBe(1)
+    const q = await queryBuildTasks(ctx, { task_handle: r.task_handle }, { toolContext: tc })
+    expect(q.tasks[0].state).toBe("terminal")
+    __setPipelineBeforeNodeHookForTest(undefined)
+  }, { timeout: 30_000 })
+
+  test("AC-09 cancel(handle) 路由到活动子执行体（不是 idle 的协调实体 S0）", async () => {
+    __resetBuildAdapterMemoryForTest()
+    const dir = pipelineRepo()
+    const { ctx, childSessions, interrupted } = createPipelineFakeCtx({ behavior: { n1: { hang: true } } })
+    const tc = { sessionID: "ses_front_b2_9" }
+    const r = await submitBuildTask(ctx, baseInput(dir), { toolContext: tc, pipelinePlan: twoNodePlan() })
+    if (r.result !== "accepted") throw new Error("submit failed")
+    await new Promise((res) => setTimeout(res, 60))
+    const c = await controlBuildTask(ctx, { action: "cancel", task_handle: r.task_handle }, { toolContext: tc })
+    expect(c.action).toBe("cancel")
+    expect(interrupted).toContain(childSessions[0])
+    const rt = __pipelineRuntimeForTest.get(r.task_handle)
+    expect(rt?.coordinatorSessionId).not.toBe(childSessions[0])
+    const done = await waitPipelineCompletion(r.task_handle, { timeoutMs: 10000 })
+    expect(["stopped", "blocked"]).toContain(done?.status)
+  }, { timeout: 30_000 })
 })
