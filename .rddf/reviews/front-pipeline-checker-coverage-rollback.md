@@ -91,4 +91,24 @@ FPO 的 checker core（`lib/pipeline-orchestration-check.ts`）依赖 FEH 脚本
 
 ### ④ 修复后的复跑证据（2026-12-31）
 
-（按 ADR L157 的「清单先提交再 drill、回填后 amend」纪律执行；本节在修复批提交后回填。）
+按 ADR L157 的「清单先提交再 drill、回填后 amend」纪律执行：修复批先提交（`694654d`）⇒ 对该提交跑 drill ⇒ 回填 `last_drill` ⇒ 再提交（只补证据）。
+
+- **FPO 单份 drill（基线 `694654d`）**：**PASS**（`ok: true`；回滚后 `bun test tests/` exit 0）。
+  回填：`last_drill{sha:"694654d7b87930948f86fa8bd6db9ecc6bc302cc", at:"2026-12-31", result:"pass",
+  content_hash:"305852573f3be721c42cd1d6dc4ac9208b4f2e3d839054996ae3fd06ae5e7606"}`；registry 条目转 `active`（删 `proving_debt`）。
+  > 该次 drill 的**首次**执行报 2 fail（2275 pass / 62 skip / 2 fail）⇒ 同一 commit 的**手工复演**（隔离副本 + 同一清单 apply）**0 fail**
+  > ⇒ 判为非确定性抖动（与 ① 同族：drill 脚本只保留输出尾部 3000 字符，失败用例名不落盘）⇒ 重跑 PASS。
+- **FPO → FEH 有序联合演练（修复批）**：`2214 pass / 59 skip / 1 fail` —— 唯一失败为
+  `tests/commit-gate-doctor.test.ts` 的「活体：运行中宿主的 commit-gate 插件」组（**查询运行中宿主的插件列表** ⇒ 环境相关；
+  该文件单跑 `13 pass / 1 skip / 0 fail`；其源码注释已登记该抖动「doctor 与套件并行跑时曾假红，串行即 PASS」）⇒ **非回滚缺陷**。
+- **FPO → BSO 有序联合演练（修复批）**：**红** —— `lib/delegate-async.ts` 报 `SyntaxError: Unexpected }`（2658 行）+ 6 fail + 4 errors。
+  ⇒ **BSO 清单在「FPO 已退役」态 apply 后仍不自洽**（BSO 的删除块在 `lib/delegate-async.ts` 上不完整覆盖，apply 后留下多余收尾花括号与悬空引用；
+  「FPO 在位」态同理留下顶层残留语句）⇒ **BSO 的「apply 后自洽」需另案 recut**（按 FEH 同法：以 BSO 清单在最后一次 drill PASS 的基线树上的回退态为目标，重生成 edit）。
+  ⚠ **不在本 change 的 AC-9 范围**（AC-9 只列 FPO + FEH 两份清单）⇒ BSO 保持 `proving` + 债，**退役暂不可行**（另案立项）。
+- **FPO 回滚态整树（含 `tests/rollback-manifests.test.ts` 的「清单在当前工作树上可执行」守卫）**：见 ⑥。
+
+### ⑥ FPO 回滚态整树（修复批版本，2026-12-31）
+
+- 步骤：clone `694654d` → 拷入本批清单 → `applyDrill(FPO)` → **不带** `ROLLBACK_DRILL_CHILD` 跑全套件（⇒ 清单可执行性守卫**不被跳过**）。
+- 结果：**2338 pass / 1 skip / 0 fail**（exit 0）⇒ FPO 退役后，其余清单（BSO / FEH 等）的锚点**仍可执行**（两态锚点改造的目的达成）。
+
