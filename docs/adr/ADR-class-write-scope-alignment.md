@@ -143,8 +143,8 @@
    /「轮次记在 `.rddf/state/verifier/<change>.json`」/ owns 描述）⇒ 统一为「产品落点 `.rddf/reviews/` +
    记账落点 `.rddf/state/verifier/`（+ 产品侧 backlog 的根下点文件）」。
 4. **父篇本体必须落改（缺了它就是「签批文档里留两份矛盾契约」）**：`ADR-backend-handoff-role-class.md`
-   的 **D3 表 verifier 行**（`:50`）改为「`.rddf/reviews/**` + `.rddf/state/verifier/**`（过渡期规则见
-   `ADR-class-write-scope-alignment` D1b）」，并在该 ADR 的 **Status 行后续修订记录**（`:7` 已有先例：
+   的 **D3 表 verifier 行**（`:51`）改为「`.rddf/reviews/**` + `.rddf/state/verifier/**`（过渡期规则见
+   `ADR-class-write-scope-alignment` D1b）」，并在该 ADR 的 **Status 行后续修订记录**（`:8` 已有先例：
    「同日 D3 修订（用户选 J）」）追加本次修订指针。**子篇宣告 ≠ 父篇已改** —— 父篇是 Accepted，实施方
    会读它；只写子篇等于留旧契约在签批文档里冻结。
 5. **守卫钉文本**：`prompts/plan.md` 选类表与 `prompts/front.md` §3.1 的 D1c / D2b 规则字样。
