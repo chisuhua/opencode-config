@@ -37,4 +37,7 @@
 
 ## 收口记录
 
-- （commit #1 后补）rollback drill 结果与 `last_drill` 回填。
+- commit #1：`906ea84`（代码 + 测试 + 清单锚点重切 + registry 退 proving + 本留档）。
+- 隔离副本演练：`bun scripts/rollback-drill.ts .rddf/rollback/governance-paths-config.json` → **PASS**（回滚后 `bun test tests/` 全绿，含 4 个新 worktree 用例；未保留副本）。
+- commit #2：回填 `last_drill{sha:"906ea84…", at:"2026-12-30", result:"pass", content_hash:"a710fcc1…"}`，`governance-paths-config` 转回 `active` 并删除 `proving_debt`。
+- 实跑：`rollback-registry` + `rollback-manifests` 120 pass；`role-policy` 54 pass；`config-guards` 193 pass；commit-gate 全量 `bun test tests/` + `check-upstream-anchors.sh` 通过。
