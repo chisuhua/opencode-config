@@ -868,3 +868,30 @@ describe("B-2 adapter 接线（AC-09 / AC-14 端到端）", () => {
     await controlBuildTask(ctx, { action: "cancel", task_handle: r1.task_handle }, { toolContext: tc })
   }, { timeout: 30_000 })
 })
+
+describe("回滚退役顺序（BSO ⇒ FPO 的机械门）", () => {
+  /**
+   * BSO（`build-side-orchestration`）单独退役会让 FPO 侧残留未定义符号（FPO 的管线代码引用
+   * BSO 侧 `buildTaskTracker` / `submitIdempotencyStore`）⇒ **BSO retired ⇒ FPO 必须已 retired**。
+   *
+   * ⚠ 为什么放在这里（builder 可独立完成的最小机械门）：registry 的 V16⑦ 顺序门只对**长期债**
+   *   （`proving_debt.kind != "bootstrap"`）生效，而 BSO 的债按 M10 形状约束不得带
+   *   `retirement_requires` ⇒ 立 V16⑦ 需 architect 先在评审真源补一行名单（architect 写面）。
+   *   本测试提供**不依赖 architect** 的兜底：单独 apply BSO（FPO 未退）⇒ 该文件仍在 ⇒
+   *   `bun test tests/` 红 ⇒ 官方 drill CLI（verify = `bun test tests/`）机械失败。
+   *   ⚠ 先退 FPO 时本文件随 FPO 清单的 `delete[]` 整体删除 ⇒ 不挡后续 FPO→BSO 有序退役。
+   * ⚠ 本门只覆盖「drill verify / 测试层」；直接调 `applyDrill(BSO)` 而不跑测试仍不会被拦
+   *   （V16⑦ 层拦截仍待 architect 补名单行后由 registry 债承担）。
+   */
+  test("build-side-orchestration 已 retired ⇒ front-pipeline-orchestration 必须已 retired", () => {
+    const registry = JSON.parse(
+      readFileSync(path.join(import.meta.dir, "..", ".rddf", "rollback", "registry.json"), "utf8"),
+    ) as { entries: Array<{ mechanism: string; state: string }> }
+    const byMechanism = new Map(registry.entries.map((e) => [e.mechanism, e.state]))
+    if (byMechanism.get("build-side-orchestration") !== "retired") return
+    expect(
+      byMechanism.get("front-pipeline-orchestration"),
+      "BSO 已 retired 而 FPO 仍非 retired ⇒ 退役顺序被违反（FPO 的管线代码引用 BSO 侧符号）",
+    ).toBe("retired")
+  })
+})

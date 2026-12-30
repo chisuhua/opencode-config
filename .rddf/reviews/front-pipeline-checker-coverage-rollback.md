@@ -107,6 +107,12 @@ FPO 的 checker core（`lib/pipeline-orchestration-check.ts`）依赖 FEH 脚本
   ⚠ **不在本 change 的 AC-9 范围**（AC-9 只列 FPO + FEH 两份清单）⇒ BSO 保持 `proving` + 债，**退役暂不可行**（另案立项）。
 - **FPO 回滚态整树（含 `tests/rollback-manifests.test.ts` 的「清单在当前工作树上可执行」守卫）**：见 ⑥。
 
+> ⚠ **真退役时的同批 rebase 备查（oracle 复审补记）**：FPO→FEH 联合演练里两份清单本身自洽，但 G2 组清单
+> `delegate-knowledge-delivery.json` 的 `lib/delegate-core.ts` edit#17 的 `find` 在 FEH apply 后由命中 1 次变为 0 次
+> （与 FEH 的 `lib/delegate-core.ts` edits #13–#16 区间重叠）⇒ 按 `.rddf/rollback/README.md` 第 5 / 第 8 条，
+> 后退役清单的锚点漂移属正常 rebase 维护 ⇒ **若真执行 FPO→FEH 退役，必须同批 rebase G2 清单该锚点**，
+> 否则真仓跑**不带** `ROLLBACK_DRILL_CHILD` 的 `bun test tests/` 会红在 `tests/rollback-manifests.test.ts`。
+
 ### ⑥ FPO 回滚态整树（修复批版本，2026-12-31）
 
 - 步骤：clone `694654d` → 拷入本批清单 → `applyDrill(FPO)` → **不带** `ROLLBACK_DRILL_CHILD` 跑全套件（⇒ 清单可执行性守卫**不被跳过**）。
