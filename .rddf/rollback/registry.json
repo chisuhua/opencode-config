@@ -345,14 +345,26 @@
     {
       "mechanism": "front-engineering-pipeline-handoff",
       "adr_primary": "docs/adr/ADR-front-engineering-pipeline-handoff.md",
-      "state": "active",
+      "state": "proving",
       "watch": [
         "scripts/pipeline-handoff-check.ts",
         "tests/pipeline-handoff-check.test.ts",
         "docs/adr/ADR-front-engineering-pipeline-handoff.md"
       ],
-      "notes": "front 工程管线交接契约（ADR-front-engineering-pipeline-handoff，Accepted 2026-12-22；oracle→critic 双审 + 复审）。实现批落地（sync delegate 单行字段 + dispatch_id + checker 闭环判据 + 测试）；清单见 `.rddf/rollback/front-engineering-pipeline-handoff.json`，隔离副本 drill 后回填 last_drill 转 active。 **2026-12-29（revision-2 批 · D6–D8）**：checker 锚点重切（清单内容实质改动）⇒ 撤 last_drill 退 proving（bootstrap 债）→ 隔离副本 drill PASS → 回填 last_drill 转回 active。 **2026-12-29（Task 5 治理面批 drill）**：合流树隔离副本 drill PASS（`bun test tests/` exit 0）⇒ 回填 `last_drill` 并转回 `active`。 **2026-12-29（待办 1 元数据回填批）**：清单 `tests/config-guards.test.ts` 锚点重切（内容实质改动）⇒ 按 ADR D5 撤 `last_drill` 退 `proving`（bootstrap 债）→ 隔离副本 drill PASS → 回填 `last_drill` 转回 `active`。 演练（隔离副本）PASS（基线 64af1b0）⇒ 回填 `last_drill` 转回 `active`。",
-      "manifest_ref": "front-engineering-pipeline-handoff"
+      "notes": "front 工程管线交接契约（ADR-front-engineering-pipeline-handoff，Accepted 2026-12-22；oracle→critic 双审 + 复审）。实现批落地（sync delegate 单行字段 + dispatch_id + checker 闭环判据 + 测试）；清单见 `.rddf/rollback/front-engineering-pipeline-handoff.json`，隔离副本 drill 后回填 last_drill 转 active。 **2026-12-29（revision-2 批 · D6–D8）**：checker 锚点重切（清单内容实质改动）⇒ 撤 last_drill 退 proving（bootstrap 债）→ 隔离副本 drill PASS → 回填 last_drill 转回 active。 **2026-12-29（Task 5 治理面批 drill）**：合流树隔离副本 drill PASS（`bun test tests/` exit 0）⇒ 回填 `last_drill` 并转回 `active`。 **2026-12-29（待办 1 元数据回填批）**：清单 `tests/config-guards.test.ts` 锚点重切（内容实质改动）⇒ 按 ADR D5 撤 `last_drill` 退 `proving`（bootstrap 债）→ 隔离副本 drill PASS → 回填 `last_drill` 转回 `active`。 演练（隔离副本）PASS（基线 64af1b0）⇒ 回填 `last_drill` 转回 `active`。 **2026-12-30（front-pipeline-checker-coverage C 修订实现批）**：`scripts/pipeline-handoff-check.ts` 抽取共享谓词（`evaluateTrialPredicates` 等）导致清单 find 锚点重切（`lib/build-adapter.ts` / `lib/delegate-async.ts` 同批）；按 V8 撤 last_drill 退 proving（bootstrap 债）；下一步 drill → 回填转 active。 **2026-12-30（front-pipeline-checker-coverage 实现批）**：FPO checker core 依赖本机制脚本导出（`evaluateTrialPredicates` 等）⇒ FEH 不可单独回滚/单独 drill（与 `delegate-knowledge-delivery` 同构），挂 `upstream_consumer` 债 `retirement_requires:[\"front-pipeline-orchestration\"]`（有序回滚 FPO → FEH）；证据 `.rddf/reviews/front-pipeline-checker-coverage-rollback.md`。清单锚点同步重切（移除 5 条陈旧锚点）。",
+      "manifest_ref": "front-engineering-pipeline-handoff",
+      "proving_debt": {
+        "kind": "upstream_consumer",
+        "review_epoch": 1,
+        "close_conditions": [
+          "upstream_retired",
+          "adr_decision"
+        ],
+        "retirement_requires": [
+          "front-pipeline-orchestration"
+        ],
+        "evidence": ".rddf/reviews/front-pipeline-checker-coverage-rollback.md"
+      }
     },
     {
       "mechanism": "front-delegated-decision-authority",
@@ -368,15 +380,23 @@
     {
       "mechanism": "front-pipeline-orchestration",
       "adr_primary": "docs/adr/ADR-front-pipeline-orchestration.md",
-      "state": "active",
-      "notes": "front 管线运行时编排契约（ADR-front-pipeline-orchestration v3，2026-12-29 用户裁决 B′）。exempt(not-implemented) → **2026-12-30（B-1 落地）**：build 内部 checker core + CLI + 测试 + EXPECTED.lib 登记行 ⇒ 离开 exempt 转 proving（bootstrap 债），清单 `.rddf/rollback/front-pipeline-orchestration.json`；隔离副本 drill PASS 后回填 last_drill 转 active。 **2026-12-30（drill）**：隔离副本演练（基线 f0f4ded）PASS（回滚后 `bun test tests/` 全绿）⇒ 回填 `last_drill` 转 `active`。 **2026-12-30（B-2 落地）**：adapter 内 runner 接线（delegate-async.ts：submit pipelinePlan 分支 / 查询聚合 / 控制路由到活动子执行体 / 内存计划与完成通道 / 结果白名单映射；.gitignore 加 run 根；build-adapter.ts 纯核 isStopped 收口；E2E 测试 tests/pipeline-orchestration-b2.test.ts）；回滚清单补 B-2 delete + edits 锚点 ⇒ 清单内容实质改动 ⇒ 按 V8 撤 last_drill 退 proving；下一步：同批隔离副本 drill → 回填 last_drill → 转回 active。 **2026-12-30 回填**：隔离副本 drill（基线 3f45af8）PASS（回滚后 `bun test tests/` 全绿）⇒ 已回填 last_drill 并转回 active。",
+      "state": "proving",
+      "notes": "front 管线运行时编排契约（ADR-front-pipeline-orchestration v3，2026-12-29 用户裁决 B′）。exempt(not-implemented) → **2026-12-30（B-1 落地）**：build 内部 checker core + CLI + 测试 + EXPECTED.lib 登记行 ⇒ 离开 exempt 转 proving（bootstrap 债），清单 `.rddf/rollback/front-pipeline-orchestration.json`；隔离副本 drill PASS 后回填 last_drill 转 active。 **2026-12-30（drill）**：隔离副本演练（基线 f0f4ded）PASS（回滚后 `bun test tests/` 全绿）⇒ 回填 `last_drill` 转 `active`。 **2026-12-30（B-2 落地）**：adapter 内 runner 接线（delegate-async.ts：submit pipelinePlan 分支 / 查询聚合 / 控制路由到活动子执行体 / 内存计划与完成通道 / 结果白名单映射；.gitignore 加 run 根；build-adapter.ts 纯核 isStopped 收口；E2E 测试 tests/pipeline-orchestration-b2.test.ts）；回滚清单补 B-2 delete + edits 锚点 ⇒ 清单内容实质改动 ⇒ 按 V8 撤 last_drill 退 proving；下一步：同批隔离副本 drill → 回填 last_drill → 转回 active。 **2026-12-30 回填**：隔离副本 drill（基线 3f45af8）PASS（回滚后 `bun test tests/` 全绿）⇒ 已回填 last_drill 并转回 active。 **2026-12-30（front-pipeline-checker-coverage C 修订实现批）**：`scripts/pipeline-handoff-check.ts` 抽取共享谓词（`evaluateTrialPredicates` 等）导致清单 find 锚点重切（`lib/build-adapter.ts` / `lib/delegate-async.ts` 同批）；按 V8 撤 last_drill 退 proving（bootstrap 债）；下一步 drill → 回填转 active。 **2026-12-30（C 修订实现批）**：checker 全集/C 修订落地 ⇒ 清单锚点重切 + `proving`（bootstrap 债）；隔离副本 drill 后回填 last_drill 转回 active。",
       "manifest_ref": "front-pipeline-orchestration",
       "watch": [
         "lib/pipeline-orchestration-check.ts",
         "scripts/pipeline-orchestration-check.ts",
         "tests/pipeline-orchestration.test.ts",
         "tests/pipeline-orchestration-b2.test.ts"
-      ]
+      ],
+      "proving_debt": {
+        "kind": "bootstrap",
+        "review_epoch": 1,
+        "close_conditions": [
+          "drill_pass"
+        ],
+        "since": "2026-12-30"
+      }
     },
     {
       "mechanism": "front-user-interface-boundary",

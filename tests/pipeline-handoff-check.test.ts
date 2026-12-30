@@ -1313,3 +1313,28 @@ describe("D8 result_sha256 三方比对（V20）", () => {
     expect(codesOf(r.violations)).toEqual([])
   })
 })
+
+// ── 共享谓词直接单测（C 修订复审补齐；仅追加，不改既有断言）──────────────────
+import {
+  evaluateTrialPredicates as __evaluateTrialPredicates,
+  ledgerConsumabilityProblems as __ledgerConsumabilityProblems,
+  DEFAULT_MAX_BRIEF_BYTES as __DEFAULT_MAX_BRIEF_BYTES,
+} from "../scripts/pipeline-handoff-check.ts"
+
+describe("共享纯谓词（evaluateTrialPredicates / ledgerConsumabilityProblems）", () => {
+  test("ledgerConsumabilityProblems：D6 排除项", () => {
+    expect(__ledgerConsumabilityProblems({ settled: true, outcome: "succeeded" })).toEqual([])
+    expect(__ledgerConsumabilityProblems({ settled: false, outcome: "succeeded" }).length).toBe(1)
+    expect(__ledgerConsumabilityProblems({ settled: true, outcome: "blocked" }).length).toBe(1)
+    expect(__ledgerConsumabilityProblems({ settled: true, outcome: "succeeded", last_assistant_text: "HANDOFF: x" })[0]).toContain("HANDOFF:")
+    expect(__ledgerConsumabilityProblems({ settled: true, outcome: "succeeded", blocked_reason: "x" })).toEqual(["blocked_reason 非空"])
+    expect(__ledgerConsumabilityProblems({ settled: true, outcome: "succeeded", out_of_scope_files: ["a"] })).toEqual(["out_of_scope_files 非空"])
+  })
+
+  test("evaluateTrialPredicates：空节点集 ⇒ 无违例；checkTrial 默认简报上限未被放宽（4000）", () => {
+    const r = __evaluateTrialPredicates([], { trialDir: "/nonexistent-trial" })
+    expect(r.violations).toEqual([])
+    expect(r.edges).toEqual([])
+    expect(__DEFAULT_MAX_BRIEF_BYTES).toBe(4000)
+  })
+})

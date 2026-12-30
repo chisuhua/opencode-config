@@ -24,7 +24,10 @@ import {
   checkRunRoot,
   checkRunRootFresh,
   checkRunRootIdentity,
+  composeHandoffPointerBlock,
+  DEFAULT_PIPELINE_MAX_BRIEF_BYTES,
   defaultRunRoot,
+  extractHandoffPointerBlock,
   generateRunId,
   isValidNodeId,
   isValidRunId,
@@ -37,6 +40,17 @@ import {
   userTextForFinding,
   type LedgerRead,
 } from "../lib/pipeline-orchestration-check.ts"
+import {
+  PIPELINE_NODE_PROTOCOL,
+  buildNodeGoal,
+  composeNodeBrief,
+} from "../lib/build-adapter.ts"
+import {
+  DEFAULT_MAX_BRIEF_BYTES,
+  checkTrial,
+  evaluateTrialPredicates,
+  ledgerConsumabilityProblems,
+} from "../scripts/pipeline-handoff-check.ts"
 
 const ROOT = path.join(import.meta.dir, "..")
 const TMP = mkdtempSync(path.join(tmpdir(), "po-check-"))
@@ -66,9 +80,29 @@ interface NodeSpec {
   outcome?: string
   ledgerExtra?: Record<string, unknown>
   skipLedgerRow?: boolean
+  nodeIdInResult?: string
+  manifestNodeId?: string
+  manifestDecisionIds?: string
+  omitBrief?: boolean
+  omitCarried?: boolean
+  extraCarried?: string[]
+  ledgerGoalOverride?: string
+  resultStartedAt?: string
+  resultCompletedAt?: string
+  decisionText?: string
 }
 
 const LEDGERS = new Map<string, Array<Record<string, unknown>>>()
+
+/** 每个 root 的写入序号 → 递增时间戳（保证 upstream.completed_at <= downstream.dispatched_at） */
+const NODE_TIMES = new Map<string, number>()
+
+function nodeTime(root: string): { dispatched: string; completed: string } {
+  const idx = (NODE_TIMES.get(root) ?? 0) + 1
+  NODE_TIMES.set(root, idx)
+  const t = (min: number) => new Date(Date.UTC(2026, 11, 30, 0, min, 0)).toISOString().replace(/\.\d+Z$/, "Z")
+  return { dispatched: t(idx * 10), completed: t(idx * 10 + 5) }
+}
 
 function resultText(s: NodeSpec): string {
   const runId = s.runIdInResult ?? s.runId
@@ -78,7 +112,9 @@ function resultText(s: NodeSpec): string {
     if (s.omitSection === no) return
     lines.push(`## ${no}. ${title}`, "", ...body, "")
   }
-  const ident = [`- node_id: ${s.nodeId}`, `- run_id: ${runId}`, `- dispatch_id: ${s.dispatchId ?? `d-${s.nodeId}`}`, `- goal_key: gk-${s.nodeId}`]
+  const ident = [`- node_id: ${s.nodeIdInResult ?? s.nodeId}`, `- run_id: ${runId}`, `- dispatch_id: ${s.dispatchId ?? `d-${s.nodeId}`}`, `- goal_key: gk-${s.nodeId}`]
+  if (s.resultStartedAt) ident.push(`- started_at: ${s.resultStartedAt}`)
+  if (s.resultCompletedAt) ident.push(`- completed_at: ${s.resultCompletedAt}`)
   if (s.supersedes) ident.push(`- supersedes: ${s.supersedes}`)
   push(1, "标识", ident)
   push(
@@ -90,11 +126,15 @@ function resultText(s: NodeSpec): string {
   )
   push(3, "输出", ["- out.md"])
   push(4, "验收", [`- criterion-${s.nodeId} :: ${accept} :: evidence`])
-  push(5, "决策", ["- D1 :: decision"])
+  push(5, "决策", [`- D1 :: ${s.decisionText ?? "decision"}`])
   push(6, "假设", ["- (none)"])
   push(7, "开放问题", ["- (none)"])
   push(8, "失败与未覆盖", ["- (none)"])
-  push(9, "下游契约", ["- (none)"])
+  const carriedLines = [
+    ...(s.omitCarried ? [] : (s.inputs ?? []).map((i) => `- ${i.nodeId}/D1 :: inherited`)),
+    ...(s.extraCarried ?? []),
+  ]
+  push(9, "下游契约", carriedLines.length > 0 ? carriedLines : ["- (none)"])
   return lines.join("\n") + "\n"
 }
 
@@ -114,31 +154,43 @@ function writeNode(root: string, spec: NodeSpec): string {
   const actualSha = sha(txt)
   if (!spec.omitManifest) {
     const mlines = [
-      `- node_id: ${spec.nodeId}`,
+      `- node_id: ${spec.manifestNodeId ?? spec.nodeId}`,
       `- run_id: ${spec.runIdInManifest ?? spec.runId}`,
       `- result_path: ${spec.manifestResultPath ?? "RESULT.md"}`,
       `- version: v1`,
       `- dispatch_id: ${spec.dispatchId ?? `d-${spec.nodeId}`}`,
       `- result_sha256: ${spec.manifestSha ?? actualSha}`,
-      `- decision_ids: D1`,
+      `- decision_ids: ${spec.manifestDecisionIds ?? "D1"}`,
     ]
     if (spec.supersedes && spec.manifestSupersedes !== null) {
       mlines.push(`- supersedes: ${spec.manifestSupersedes ?? spec.supersedes}`)
     }
     writeFileSync(path.join(dir, "manifest.md"), mlines.join("\n") + "\n")
   }
+  // 有上游的节点必须有 brief-received.md（D3.6 brief_missing / 指针集合一致）；
+  // 完整简报副本含固定交接指针块（AC-7）。
+  if (!spec.omitBrief && spec.inputs && spec.inputs.length > 0) {
+    const block = composeHandoffPointerBlock(spec.inputs.map((i) => ({ nodeId: i.nodeId, resultSha256: i.sha })))
+    const brief = "任务：实现\n" + block + "\n"
+    writeFileSync(path.join(dir, "brief-received.md"), brief)
+  }
   if (!spec.skipLedgerRow) {
     const rows = LEDGERS.get(root) ?? []
+    const t = nodeTime(root)
+    const goalBlock =
+      (spec.inputs ?? []).length > 0
+        ? composeHandoffPointerBlock((spec.inputs ?? []).map((i) => ({ nodeId: i.nodeId, resultSha256: i.sha })))
+        : ""
     rows.push({
       event: "dispatched",
       backend_session_id: `s-${spec.nodeId}`,
       dispatch_id: spec.dispatchId ?? `d-${spec.nodeId}`,
-      recorded_at: "2026-12-30T00:00:00Z",
-      dispatched_at: "2026-12-30T00:00:00Z",
-      completed_at: "2026-12-30T00:01:00Z",
+      recorded_at: t.dispatched,
+      dispatched_at: t.dispatched,
+      completed_at: t.completed,
       settled: spec.settled ?? true,
       outcome: spec.outcome ?? "succeeded",
-      goal: "goal",
+      goal: spec.ledgerGoalOverride ?? (goalBlock ? `goal\n${goalBlock}` : "goal"),
       ...(spec.ledgerExtra ?? {}),
     })
     LEDGERS.set(root, rows)
@@ -318,7 +370,7 @@ describe("AC-07 join 预检 + run 审计（checker core）", () => {
     const ledger = ledgerFor(root)
     const r = checkJoin(root, ["a"], { ledger })
     expect(r.gate).toBe("blocking")
-    expect(codesOf(r)).toContain("acceptance_failed@a")
+    expect(codesOf(r)).toContain("result_acceptance_invalid@a")
 
     const { runId: r2, root: root2 } = mkRun()
     writeNode(root2, { nodeId: "a", runId: r2, omitManifest: true })
@@ -337,7 +389,7 @@ describe("AC-07 join 预检 + run 审计（checker core）", () => {
     expect(codesOf(j).some((c) => c.includes("@bad"))).toBe(false)
     const a = auditRun(root, { ledger })
     expect(a.gate).toBe("blocking")
-    expect(codesOf(a)).toContain("acceptance_failed@bad")
+    expect(codesOf(a)).toContain("result_acceptance_invalid@bad")
   })
 
   test("不存在 run 根 ⇒ 未观测 + gate blocking，且不自动创建；不存在上游节点 ⇒ result_missing", () => {
@@ -379,7 +431,7 @@ describe("AC-07 join 预检 + run 审计（checker core）", () => {
     {
       const { runId, root } = mkRun()
       writeNode(root, { nodeId: "a", runId, manifestResultPath: "../../etc/passwd" })
-      expect(codesOf(checkJoin(root, ["a"], { ledger: ledgerFor(root) }))).toContain("result_path_escape@a")
+      expect(codesOf(checkJoin(root, ["a"], { ledger: ledgerFor(root) }))).toContain("manifest_result_path_escape@a")
     }
     {
       const { runId, root } = mkRun()
@@ -390,7 +442,7 @@ describe("AC-07 join 预检 + run 审计（checker core）", () => {
       const { runId, root } = mkRun()
       const sA = writeNode(root, { nodeId: "a", runId })
       writeNode(root, { nodeId: "b", runId, inputs: [{ nodeId: "a", sha: "1".repeat(64) }] })
-      expect(codesOf(checkJoin(root, ["b"], { ledger: ledgerFor(root) }))).toContain("input_ref_sha_mismatch@b")
+      expect(codesOf(checkJoin(root, ["b"], { ledger: ledgerFor(root) }))).toContain("input_content_stale@b")
       void sA
     }
   })
@@ -401,11 +453,11 @@ describe("AC-07 join 预检 + run 审计（checker core）", () => {
       writeNode(root, { nodeId: "a", runId, ledgerExtra, ...extra })
       return checkJoin(root, ["a"], { ledger: ledgerFor(root) })
     }
-    expect(codesOf(mk({ dispatch_id: "other" }, { dispatchId: "d-a" }))).toContain("dispatch_id_unresolved@a")
-    expect(codesOf(mk({}, { settled: false }))).toContain("dispatch_id_unresolved@a")
-    expect(codesOf(mk({ last_assistant_text: "HANDOFF: blocked\n..." }))).toContain("handoff@a")
-    expect(codesOf(mk({ blocked_reason: "缺凭据" }))).toContain("blocked_reason@a")
-    expect(codesOf(mk({ out_of_scope_files: ["x.ts"] }))).toContain("out_of_scope_files@a")
+    expect(codesOf(mk({ dispatch_id: "other" }, { dispatchId: "d-a" }))).toContain("ledger_association_missing@a")
+    expect(codesOf(mk({}, { settled: false }))).toContain("upstream_not_consumable@a")
+    expect(codesOf(mk({ last_assistant_text: "HANDOFF: blocked\n..." }))).toContain("upstream_not_consumable@a")
+    expect(codesOf(mk({ blocked_reason: "缺凭据" }))).toContain("upstream_not_consumable@a")
+    expect(codesOf(mk({ out_of_scope_files: ["x.ts"] }))).toContain("upstream_not_consumable@a")
   })
 
   test("ledger 不可读 / 缺失 ⇒ unobserved + gate 恒 blocking（fail-closed）", () => {
@@ -458,7 +510,7 @@ describe("AC-08 supersedes 代际（仅 checker 侧）", () => {
     const ledger = ledgerFor(root)
     const a = auditRun(root, { ledger })
     expect(a.gate).toBe("clear")
-    expect(a.findings.some((f) => f.code === "acceptance_failed" && f.node === "a1" && f.severity === "audit")).toBe(true)
+    expect(a.findings.some((f) => f.code === "result_acceptance_invalid" && f.node === "a1" && f.severity === "audit")).toBe(true)
     expect(checkJoin(root, ["a2"], { ledger }).gate).toBe("clear")
     // supersedes 不进依赖图：a2 的 input_refs 为空 ⇒ 不产生边
     const p = projectRun(root, { ledger })
@@ -615,8 +667,8 @@ describe("AC-06 D3.3 映射表逐格 + 白名单（含注入负向）", () => {
       "supersedes_cycle",
       "run_id_missing_or_mismatch",
       "pipeline_check",
-      "node_id_mismatch",
-      "dispatch_id_unresolved",
+      "manifest_result_path_escape",
+      "ledger_association_missing",
     ]
     for (const code of injectedCodes) {
       expect(userTextForFinding(code)).not.toMatch(INTERNAL_LEAK)
@@ -736,5 +788,554 @@ describe("AC-13 授权态红灯仍判 blocking；不设第二套重试预算", (
     const lib = readFileSync(path.join(ROOT, "lib", "pipeline-orchestration-check.ts"), "utf8")
     expect(lib).not.toContain("retry_budget")
     expect(lib).not.toContain("AUTORETRY")
+  })
+})
+
+// ── C 修订 D3.6：判据全集枚举 / 分档 / 新 code / join 求值方向（表驱动一份）────────
+
+describe("C 修订 D3.6 checker 判据全集（表驱动 + 枚举覆盖）", () => {
+  const CHECKTRIAL_CODES = [
+    "brief_missing",
+    "carry_unknown_decision",
+    "decision_not_carried",
+    "dep_cycle",
+    "evidence_self_reported",
+    "goal_digest_malformed",
+    "goal_digest_mismatch",
+    "handoff_brief_too_large",
+    "handoff_content_copied",
+    "handoff_pointer_missing",
+    "handoff_shape_self_reported",
+    "input_content_stale",
+    "input_ref_malformed",
+    "input_ref_path_mismatch",
+    "input_ref_pointer_mismatch",
+    "input_ref_version_mismatch",
+    "ledger_association_ambiguous",
+    "ledger_association_missing",
+    "ledger_order_violation",
+    "manifest_decision_ids_mismatch",
+    "manifest_missing",
+    "manifest_node_id_mismatch",
+    "manifest_result_path_escape",
+    "manifest_result_path_missing",
+    "manifest_result_sha_mismatch",
+    "order_violation",
+    "result_acceptance_invalid",
+    "result_missing",
+    "result_node_id_mismatch",
+    "result_sections_missing",
+    "run_id_missing_or_mismatch",
+    "timestamp_invalid",
+    "trial_empty",
+    "upstream_missing",
+    "upstream_not_consumable",
+  ]
+  const CORE_ONLY = [
+    "run_root_invalid",
+    "node_id_invalid",
+    "run_root_non_node_dir",
+    "artifact_unreadable",
+    "ledger_unobserved",
+    "supersedes_mirror_mismatch",
+    "supersedes_dangling",
+    "supersedes_self",
+    "supersedes_cycle",
+    "supersedes_fork",
+    "stale",
+  ]
+  const OLD_CODES = [
+    "node_id_mismatch",
+    "result_path_escape",
+    "acceptance_failed",
+    "dispatch_id_unresolved",
+    "input_ref_sha_mismatch",
+    "handoff",
+    "blocked_reason",
+    "out_of_scope_files",
+  ]
+
+  test("INTERNAL_CODES 覆盖 checkTrial 35 code + core-only；旧码已从枚举删除", () => {
+    const all = new Set<string>(INTERNAL_CODES as readonly string[])
+    for (const c of [...CHECKTRIAL_CODES, ...CORE_ONLY]) expect(all.has(c), `缺 ${c}`).toBe(true)
+    for (const c of OLD_CODES) expect(all.has(c), `旧码残留 ${c}`).toBe(false)
+  })
+
+  test("表驱动：各判据 code 的触发与分档", () => {
+    // [名称, 构造 fixture 的闭包 → 返回 {root, ledger}，断言期望 code（含 node）]
+    type Case = { name: string; run: () => { root: string; ledger: LedgerRead; use?: "analyze" }; expect: string; severity?: string }
+    const cases: Case[] = [
+      {
+        name: "brief_missing",
+        run: () => {
+          const { runId, root } = mkRun()
+          const sA = writeNode(root, { nodeId: "a", runId })
+          writeNode(root, { nodeId: "b", runId, inputs: [{ nodeId: "a", sha: sA }], omitBrief: true })
+          return { root, ledger: ledgerFor(root) }
+        },
+        expect: "brief_missing@b",
+      },
+      {
+        name: "decision_not_carried",
+        run: () => {
+          const { runId, root } = mkRun()
+          const sA = writeNode(root, { nodeId: "a", runId })
+          writeNode(root, { nodeId: "b", runId, inputs: [{ nodeId: "a", sha: sA }], omitCarried: true })
+          return { root, ledger: ledgerFor(root) }
+        },
+        expect: "decision_not_carried@b",
+      },
+      {
+        name: "carry_unknown_decision",
+        run: () => {
+          const { runId, root } = mkRun()
+          const sA = writeNode(root, { nodeId: "a", runId })
+          writeNode(root, { nodeId: "b", runId, inputs: [{ nodeId: "a", sha: sA }], extraCarried: ["- a/D9 :: ghost"] })
+          return { root, ledger: ledgerFor(root) }
+        },
+        expect: "carry_unknown_decision@b",
+      },
+      {
+        name: "manifest_decision_ids_mismatch",
+        run: () => {
+          const { runId, root } = mkRun()
+          writeNode(root, { nodeId: "a", runId, manifestDecisionIds: "D2" })
+          return { root, ledger: ledgerFor(root) }
+        },
+        expect: "manifest_decision_ids_mismatch@a",
+      },
+      {
+        name: "result_node_id_mismatch",
+        run: () => {
+          const { runId, root } = mkRun()
+          writeNode(root, { nodeId: "a", runId, nodeIdInResult: "zz" })
+          return { root, ledger: ledgerFor(root) }
+        },
+        expect: "result_node_id_mismatch@a",
+      },
+      {
+        name: "manifest_node_id_mismatch",
+        run: () => {
+          const { runId, root } = mkRun()
+          writeNode(root, { nodeId: "a", runId, manifestNodeId: "zz" })
+          return { root, ledger: ledgerFor(root) }
+        },
+        expect: "manifest_node_id_mismatch@a",
+      },
+      {
+        name: "manifest_result_path_missing",
+        run: () => {
+          const { runId, root } = mkRun()
+          writeNode(root, { nodeId: "a", runId, manifestResultPath: "" })
+          return { root, ledger: ledgerFor(root) }
+        },
+        expect: "manifest_result_path_missing@a",
+      },
+      {
+        name: "input_ref_pointer_mismatch",
+        run: () => {
+          const { runId, root } = mkRun()
+          const sA = writeNode(root, { nodeId: "a", runId })
+          writeNode(root, {
+            nodeId: "b",
+            runId,
+            inputs: [{ nodeId: "a", sha: sA }],
+            ledgerGoalOverride: `goal result_sha256=${sA}`,
+          })
+          return { root, ledger: ledgerFor(root) }
+        },
+        expect: "input_ref_pointer_mismatch@b",
+      },
+      {
+        name: "goal_digest_malformed",
+        run: () => {
+          const { runId, root } = mkRun()
+          const sA = writeNode(root, { nodeId: "a", runId })
+          writeNode(root, {
+            nodeId: "b",
+            runId,
+            inputs: [{ nodeId: "a", sha: sA }],
+            ledgerGoalOverride: "goal a/manifest.md",
+          })
+          return { root, ledger: ledgerFor(root) }
+        },
+        expect: "goal_digest_malformed@b",
+      },
+      {
+        name: "goal_digest_mismatch",
+        run: () => {
+          const { runId, root } = mkRun()
+          const sA = writeNode(root, { nodeId: "a", runId })
+          writeNode(root, {
+            nodeId: "b",
+            runId,
+            inputs: [{ nodeId: "a", sha: sA }],
+            ledgerGoalOverride: `goal a/manifest.md result_sha256=${"f".repeat(64)}`,
+          })
+          return { root, ledger: ledgerFor(root) }
+        },
+        expect: "goal_digest_mismatch@b",
+      },
+      {
+        name: "timestamp_invalid",
+        run: () => {
+          const { runId, root } = mkRun()
+          const sA = writeNode(root, { nodeId: "a", runId, ledgerExtra: { completed_at: "bad" } })
+          writeNode(root, { nodeId: "b", runId, inputs: [{ nodeId: "a", sha: sA }] })
+          return { root, ledger: ledgerFor(root) }
+        },
+        expect: "timestamp_invalid@a",
+      },
+      {
+        name: "ledger_order_violation",
+        run: () => {
+          const { runId, root } = mkRun()
+          const sA = writeNode(root, { nodeId: "a", runId })
+          writeNode(root, {
+            nodeId: "b",
+            runId,
+            inputs: [{ nodeId: "a", sha: sA }],
+            ledgerExtra: { dispatched_at: "2020-01-01T00:00:00Z" },
+          })
+          return { root, ledger: ledgerFor(root) }
+        },
+        expect: "ledger_order_violation@b",
+      },
+      {
+        name: "order_violation（无 ledger，自述时间戳）",
+        run: () => {
+          const { runId, root } = mkRun()
+          const sA = writeNode(root, { nodeId: "a", runId, resultCompletedAt: "2026-12-30T01:00:00Z" })
+          writeNode(root, {
+            nodeId: "b",
+            runId,
+            inputs: [{ nodeId: "a", sha: sA }],
+            resultStartedAt: "2026-12-30T00:30:00Z",
+          })
+          return { root, ledger: { status: "unobserved", reason: "无 ledger", path: "" }, use: "analyze" }
+        },
+        expect: "order_violation@b",
+      },
+      {
+        name: "ledger_association_ambiguous",
+        run: () => {
+          const { runId, root } = mkRun()
+          writeNode(root, { nodeId: "a", runId })
+          LEDGERS.get(root)!.push({ ...LEDGERS.get(root)![0] })
+          return { root, ledger: ledgerFor(root) }
+        },
+        expect: "ledger_association_ambiguous@a",
+      },
+    ]
+    for (const c of cases) {
+      const { root, ledger, use } = c.run()
+      const report = use === "analyze" ? { findings: analyzeRun(root, { ledger }).findings } : checkJoin(root, ["a", "b"], { ledger })
+      expect(codesOf(report), c.name).toContain(c.expect)
+    }
+  })
+
+  test("空 run / 非节点目录 / 读取异常 / info 分档", () => {
+    // trial_empty：零节点 run 根 ⇒ auditRun unobserved（gate blocking）；join 首节点（upstream=[]）不阻断
+    {
+      const { root } = mkRun()
+      LEDGERS.get(root)!.push({ event: "dispatched", dispatch_id: "d-x" })
+      const ledger = ledgerFor(root)
+      const a = auditRun(root, { ledger })
+      expect(a.gate).toBe("blocking")
+      expect(a.findings.some((f) => f.code === "trial_empty" && f.severity === "unobserved")).toBe(true)
+      expect(checkJoin(root, [], { ledger }).gate).toBe("clear")
+    }
+    // run_root_non_node_dir：非目录条目 / 计划未声明的目录
+    {
+      const { runId, root } = mkRun()
+      writeNode(root, { nodeId: "n1", runId })
+      writeFileSync(path.join(root, "notes.txt"), "x\n")
+      const r = auditRun(root, { ledger: ledgerFor(root), planNodeIds: ["n1"] })
+      expect(codesOf(r)).toContain("run_root_non_node_dir")
+      expect(r.gate).toBe("blocking")
+    }
+    {
+      const { runId, root } = mkRun()
+      writeNode(root, { nodeId: "n1", runId })
+      mkdirSync(path.join(root, "shared"), { recursive: true })
+      const r = auditRun(root, { ledger: ledgerFor(root), planNodeIds: ["n1"] })
+      expect(codesOf(r)).toContain("run_root_non_node_dir")
+      // 不给 planNodeIds ⇒ shared 被当节点（既有行为：result_missing/manifest_missing）
+      const r2 = auditRun(root, { ledger: ledgerFor(root) })
+      expect(codesOf(r2)).not.toContain("run_root_non_node_dir")
+    }
+    // 读取异常 ⇒ unobserved（不落 blocking / 不静默）
+    {
+      const { runId, root } = mkRun()
+      writeNode(root, { nodeId: "a", runId })
+      chmodSync(path.join(root, "a", "RESULT.md"), 0o000)
+      try {
+        const r = auditRun(root, { ledger: ledgerFor(root) })
+        expect(r.findings.some((f) => f.code === "artifact_unreadable" && f.severity === "unobserved")).toBe(true)
+        expect(r.gate).toBe("blocking")
+        expect(codesOf({ findings: r.findings })).not.toContain("result_missing@a")
+      } finally {
+        chmodSync(path.join(root, "a", "RESULT.md"), 0o644)
+      }
+    }
+    // info 档：evidence_self_reported 不进 blocking（单节点全绿 ⇒ gate clear）
+    {
+      const { runId, root } = mkRun()
+      writeNode(root, { nodeId: "a", runId, resultStartedAt: "2026-12-30T00:00:00Z", resultCompletedAt: "2026-12-30T00:01:00Z" })
+      const a = auditRun(root, { ledger: ledgerFor(root) })
+      expect(a.findings.some((f) => f.code === "evidence_self_reported" && f.severity === "info")).toBe(true)
+      expect(a.gate).toBe("clear")
+    }
+    // info 档（无 ledger）：handoff_shape_self_reported 为 info，不落 blocking
+    {
+      const { runId, root } = mkRun()
+      const sA = writeNode(root, { nodeId: "a", runId })
+      writeNode(root, { nodeId: "b", runId, inputs: [{ nodeId: "a", sha: sA }] })
+      const r = auditRun(root, { ledger: { status: "unobserved", reason: "no ledger", path: "" } })
+      expect(r.findings.some((f) => f.code === "handoff_shape_self_reported" && f.severity === "info")).toBe(true)
+    }
+  })
+
+  test("join 求值方向：上游 U 自身可消费终结 + U 作为消费方对其前序一致性；候选下游未生成不判其判据", () => {
+    // 下游 n2 目录不存在时，checkJoin(["n1"]) 不因 n2 判据产 finding
+    {
+      const { runId, root } = mkRun()
+      writeNode(root, { nodeId: "n1", runId })
+      const r = checkJoin(root, ["n1"], { ledger: ledgerFor(root) })
+      expect(r.gate).toBe("clear")
+      expect(codesOf(r).every((c) => !c.includes("@n2"))).toBe(true)
+    }
+    // U 作为消费方对其声明前序的交接不一致（b 的 decision_not_carried）在 join(["b"]) 仍被评估（不被 node 过滤丢掉）
+    {
+      const { runId, root } = mkRun()
+      const sA = writeNode(root, { nodeId: "a", runId })
+      writeNode(root, { nodeId: "b", runId, inputs: [{ nodeId: "a", sha: sA }], omitCarried: true })
+      expect(codesOf(checkJoin(root, ["b"], { ledger: ledgerFor(root) }))).toContain("decision_not_carried@b")
+    }
+  })
+})
+
+
+// ── C 修订 oracle 复审补齐：AC-4 / AC-3 / AC-7 / AC-1 缺口 ───────────────────
+
+describe("C 修订复审补齐（AC-4 丢边反例 / AC-7 Brief / AC-3 等价域 / AC-1 缺口）", () => {
+  test("AC-4 按 selected.has(f.node) 会丢的边判据：a 缺 ledger 行 / a.completed_at 非法 ⇒ join([b]) 仍 blocking", () => {
+    // a 无 ledger 行（ledger_association_missing@a 挂在 a 上）—— b 自身全合规
+    {
+      const { runId, root } = mkRun()
+      const sA = writeNode(root, { nodeId: "a", runId })
+      writeNode(root, { nodeId: "b", runId, inputs: [{ nodeId: "a", sha: sA }] })
+      // 只删 a 的 ledger 行（保留 b 行）
+      const rows = (LEDGERS.get(root) ?? []).filter((r) => r.dispatch_id !== "d-a")
+      LEDGERS.set(root, rows)
+      const r = checkJoin(root, ["b"], { ledger: ledgerFor(root) })
+      expect(codesOf(r)).toContain("ledger_association_missing@a")
+      expect(r.gate).toBe("blocking")
+    }
+    // a 的 ledger completed_at 非法（timestamp_invalid@a）
+    {
+      const { runId, root } = mkRun()
+      const sA = writeNode(root, { nodeId: "a", runId, ledgerExtra: { completed_at: "bad" } })
+      writeNode(root, { nodeId: "b", runId, inputs: [{ nodeId: "a", sha: sA }] })
+      const r = checkJoin(root, ["b"], { ledger: ledgerFor(root) })
+      expect(codesOf(r)).toContain("timestamp_invalid@a")
+      expect(r.gate).toBe("blocking")
+    }
+  })
+
+  test("AC-4 无关分支的 run 级 finding（dep_cycle / 旧代际）不阻断合法上游 join", () => {
+    const { runId, root } = mkRun("run-cycle")
+    // 合法上游 n1 + 无关分支 x<->y 成环
+    writeNode(root, { nodeId: "n1", runId })
+    const sx = writeNode(root, { nodeId: "x", runId })
+    // y 引用 x，再改 x 引用 y 制造环
+    writeNode(root, { nodeId: "y", runId, inputs: [{ nodeId: "x", sha: sx }] })
+    const sy = sha(resultText({ nodeId: "y", runId, inputs: [{ nodeId: "x", sha: sx }] }))
+    writeNode(root, { nodeId: "x", runId, inputs: [{ nodeId: "y", sha: sy }] })
+    const ledger = ledgerFor(root)
+    const audit = auditRun(root, { ledger })
+    expect(codesOf(audit)).toContain("dep_cycle")
+    expect(audit.gate).toBe("blocking")
+    expect(checkJoin(root, ["n1"], { ledger }).gate).toBe("clear")
+  })
+
+  test("AC-7 Brief 兼容：合法 B-2 产物（双份协议 + 块内指针）0 假红；块外裸 manifest.md 真红；预算相容", () => {
+    // 基础 goal 自然提及 manifest.md（不得误入指针扫描域）
+    const brief = composeNodeBrief(
+      {
+        task: "实现节点 B 的功能说明，含足够长度以模拟真实任务文本",
+        goal: "维护 manifest.md 生成逻辑并完成目标 B",
+        acceptance: "所有验收判据通过",
+      },
+      "n2",
+      "/tmp/run-x",
+      [{ nodeId: "n1", resultSha256: "a".repeat(64) }],
+    )
+    // 完整简报副本 = task + goal + acceptance（含两份协议）
+    const fullCopy = `${brief.task}\n\n${brief.goal}\n\n${brief.acceptance}\n`
+    expect(fullCopy).toContain("[handoff-pointers:begin]")
+
+    // 正例：把 fullCopy 作为 brief-received.md，n1 合法产物 + n2 合法产物
+    {
+      const { runId, root } = mkRun("run-brief-ok")
+      const n1Spec: NodeSpec = { nodeId: "n1", runId, decisionText: "决策甲" }
+      const sA = writeNode(root, n1Spec)
+      const n2: NodeSpec = { nodeId: "n2", runId, inputs: [{ nodeId: "n1", sha: sA }] }
+      writeNode(root, n2)
+      // 用真实协议产物覆盖 n2 的简报副本
+      writeFileSync(path.join(root, "n2", "brief-received.md"), fullCopy)
+      // n1 的 sha 需与 brief 中 token 一致：用同 sha 重写
+      const b2 = composeNodeBrief(
+        { task: "实现节点 B", goal: "维护 manifest.md 并完成 B", acceptance: "通过" },
+        "n2",
+        root,
+        [{ nodeId: "n1", resultSha256: sA }],
+      )
+      writeFileSync(
+        path.join(root, "n2", "brief-received.md"),
+        `${b2.task}\n\n${b2.goal}\n\n${b2.acceptance}\n`,
+      )
+      const r = auditRun(root, { ledger: ledgerFor(root) })
+      expect(codesOf(r)).not.toContain("input_ref_pointer_mismatch@n2")
+      expect(codesOf(r)).not.toContain("handoff_brief_too_large@n2")
+      expect(r.gate).toBe("clear")
+    }
+    // 负例：指针块内注入多余裸 manifest.md 指针 ⇒ 真红；缺块标记（无固定块）⇒ 真红
+    {
+      const { runId, root } = mkRun("run-brief-bad")
+      const sA = writeNode(root, { nodeId: "n1", runId, decisionText: "决策甲" })
+      writeNode(root, { nodeId: "n2", runId, inputs: [{ nodeId: "n1", sha: sA }] })
+      const brief2 = composeNodeBrief(
+        { task: "实现节点 B", goal: "完成 B", acceptance: "通过" },
+        "n2",
+        root,
+        [{ nodeId: "n1", resultSha256: sA }],
+      )
+      const injected = `${brief2.task}\n\n${brief2.goal.replace(
+        "[handoff-pointers:end]",
+        "- extra/manifest.md :: result_sha256=" + "b".repeat(64) + "\n[handoff-pointers:end]",
+      )}\n\n${brief2.acceptance}\n`
+      writeFileSync(path.join(root, "n2", "brief-received.md"), injected)
+      const r = auditRun(root, { ledger: ledgerFor(root) })
+      expect(codesOf(r)).toContain("input_ref_pointer_mismatch@n2")
+      expect(r.gate).toBe("blocking")
+      // 缺块标记（裸 manifest.md 文本但无固定块）⇒ 指针集合为空 ⇒ 真红
+      writeFileSync(
+        path.join(root, "n2", "brief-received.md"),
+        `${brief2.task}\n\n裸指针：- n1/manifest.md\n\n${brief2.acceptance}\n`,
+      )
+      const r2 = auditRun(root, { ledger: ledgerFor(root) })
+      expect(codesOf(r2)).toContain("input_ref_pointer_mismatch@n2")
+      expect(r2.gate).toBe("blocking")
+    }
+    // 预算相容：8 上游指针块 + 双份协议 + 合理字段 ≤ DEFAULT_PIPELINE_MAX_BRIEF_BYTES
+    {
+      const ups = Array.from({ length: 8 }, (_, i) => ({ nodeId: `n${i + 1}`, resultSha256: (i % 9).toString().repeat(64) }))
+      const b8 = composeNodeBrief(
+        { task: "T".repeat(2000), goal: "G".repeat(2000), acceptance: "A".repeat(2000) },
+        "n9",
+        "/tmp/run-x",
+        ups,
+      )
+      const bytes = Buffer.byteLength(`${b8.task}\n\n${b8.goal}\n\n${b8.acceptance}\n`, "utf8")
+      expect(bytes).toBeLessThanOrEqual(DEFAULT_PIPELINE_MAX_BRIEF_BYTES)
+      // 上界公式：2*protocol + 8*ptrLine + task+goal+acceptance
+      const proto2 = 2 * Buffer.byteLength(PIPELINE_NODE_PROTOCOL, "utf8")
+      expect(DEFAULT_PIPELINE_MAX_BRIEF_BYTES).toBeGreaterThanOrEqual(
+        proto2 + 8 * 90 + 2000 + 2000 + 2000,
+      )
+      // checkTrial 默认门未被放宽
+      expect(DEFAULT_MAX_BRIEF_BYTES).toBe(4000)
+    }
+  })
+
+  test("AC-3 等价域：auditRun vs checkTrial 阻断码集合一致（info 单列 + 豁免表）", () => {
+    const spec: NodeSpec = { nodeId: "n1", runId: "run-eq" }
+    const mkEq = (decisionsCarried: boolean) => {
+      const { runId, root } = mkRun("run-eq")
+      const sA = writeNode(root, { nodeId: "n1", runId })
+      const sB = writeNode(root, {
+        nodeId: "n2",
+        runId,
+        inputs: [{ nodeId: "n1", sha: sA }],
+        ...(decisionsCarried ? {} : { omitCarried: true }),
+      })
+      const ledger = ledgerFor(root)
+      const ledgerText = (LEDGERS.get(root) ?? []).map((r) => JSON.stringify(r)).join("\n") + "\n"
+      const core = auditRun(root, { ledger, maxBriefBytes: DEFAULT_PIPELINE_MAX_BRIEF_BYTES })
+      const ct = checkTrial(root, { ledgerText, maxBriefBytes: DEFAULT_PIPELINE_MAX_BRIEF_BYTES })
+      const coreBlocking = new Set(
+        core.findings.filter((f) => f.severity === "current blocking" && f.code !== "run_root_non_node_dir").map((f) => f.code),
+      )
+      const ctBlocking = new Set(ct.violations.filter((v) => v.severity === "blocking").map((v) => v.code))
+      const coreInfo = new Set(core.findings.filter((f) => f.severity === "info").map((f) => f.code))
+      const ctInfo = new Set(ct.violations.filter((v) => v.severity === "info").map((v) => v.code))
+      return { coreBlocking, ctBlocking, coreInfo, ctInfo, sB }
+    }
+    {
+      const e = mkEq(true)
+      expect([...e.coreBlocking].sort()).toEqual([...e.ctBlocking].sort())
+      expect(e.coreBlocking.size).toBe(0)
+      expect([...e.coreInfo].sort()).toEqual([...e.ctInfo].sort())
+    }
+    {
+      const e = mkEq(false)
+      expect(e.coreBlocking.has("decision_not_carried")).toBe(true)
+      expect([...e.coreBlocking].sort()).toEqual([...e.ctBlocking].sort())
+    }
+  })
+
+  test("AC-1 缺口：node_id 缺失判不一致 / n1x 不误判 n1 / 链尾 manifest_missing（core 严于 checkTrial）", () => {
+    // node_id 缺失（RESULT §1 不写 node_id 行）
+    {
+      const { runId, root } = mkRun("run-noid")
+      const dir = path.join(root, "n1")
+      mkdirSync(dir, { recursive: true })
+      const noId = resultText({ nodeId: "n1", runId }).replace("- node_id: n1\n", "- node_id: \n")
+      writeFileSync(path.join(dir, "RESULT.md"), noId)
+      writeFileSync(path.join(dir, "manifest.md"), `- node_id: n1\n- run_id: ${runId}\n- result_path: RESULT.md\n- version: v1\n- dispatch_id: d-n1\n- result_sha256: ${sha(noId)}\n- decision_ids: D1\n`)
+      const r = auditRun(root, { ledger: { status: "unobserved", reason: "x", path: "" } })
+      expect(codesOf(r)).toContain("result_node_id_mismatch@n1")
+    }
+    // n1x 不误判 n1（plan 声明 n1，n1x 为未声明目录 ⇒ run_root_non_node_dir，不是 n1 的产物）
+    {
+      const { runId, root } = mkRun("run-n1x")
+      writeNode(root, { nodeId: "n1", runId })
+      writeNode(root, { nodeId: "n1x", runId })
+      const r = auditRun(root, { ledger: ledgerFor(root), planNodeIds: ["n1"] })
+      expect(codesOf(r)).toContain("run_root_non_node_dir")
+      // n1x 内容不得被当作 n1 的判据
+      expect(codesOf(r).some((c) => c.endsWith("@n1x"))).toBe(false)
+    }
+    // 链尾节点缺 manifest：core 报 manifest_missing（checkTrial 不报）
+    {
+      const { runId, root } = mkRun("run-tail")
+      writeNode(root, { nodeId: "n1", runId, omitManifest: true })
+      const r = auditRun(root, { ledger: ledgerFor(root) })
+      expect(codesOf(r)).toContain("manifest_missing@n1")
+      const ct = checkTrial(root, { ledgerText: (LEDGERS.get(root) ?? []).map((x) => JSON.stringify(x)).join("\n") + "\n" })
+      expect(ct.violations.some((v) => v.code === "manifest_missing")).toBe(false)
+    }
+  })
+
+  test("projectRun：RESULT 不可读（artifact_unreadable）⇒ consumable=null（不得报 true）", () => {
+    const { runId, root } = mkRun("run-unreadable")
+    writeNode(root, { nodeId: "n1", runId })
+    chmodSync(path.join(root, "n1", "RESULT.md"), 0o000)
+    try {
+      const p = projectRun(root, { ledger: ledgerFor(root) })
+      expect(p.nodes.find((n) => n.id === "n1")!.consumable).toBeNull()
+    } finally {
+      chmodSync(path.join(root, "n1", "RESULT.md"), 0o644)
+    }
+  })
+
+  test("共享谓词：ledgerConsumabilityProblems / evaluateTrialPredicates 直接可测（防漂移）", () => {
+    expect(ledgerConsumabilityProblems({ settled: true, outcome: "succeeded" })).toEqual([])
+    expect(ledgerConsumabilityProblems({ settled: false, outcome: "succeeded" }).length).toBe(1)
+    expect(ledgerConsumabilityProblems({ settled: true, outcome: "succeeded", out_of_scope_files: ["x"] })).toEqual(["out_of_scope_files 非空"])
+    expect(ledgerConsumabilityProblems({ settled: true, outcome: "succeeded", out_of_scope_files: "x" })).toEqual(["out_of_scope_files 非空"])
+    const r = evaluateTrialPredicates([], { trialDir: TMP })
+    expect(r.violations).toEqual([])
   })
 })

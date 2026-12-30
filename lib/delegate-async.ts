@@ -4382,7 +4382,10 @@ function mapPipelineFinalResult(
   lastGateReport: any,
 ): PipelineFinalResult {
   if (res.status === "completed") {
-    const audit = pipelineAuditRun(rt.runRoot, { ledger: readLedgerForStateRoot(rt.stateRoot) })
+    const audit = pipelineAuditRun(rt.runRoot, {
+      ledger: readLedgerForStateRoot(rt.stateRoot),
+      planNodeIds: rt.plan.map((n) => n.nodeId),
+    })
     if (audit.gate === "clear") {
       // 全计划成功：透传已由 ledger 核验为 succeeded 的末节点 legacy outcome（不升 verified）
       return {
@@ -4396,7 +4399,7 @@ function mapPipelineFinalResult(
     return {
       status: "blocked",
       outcome: (mapVerdictToUser(verdict, "sync_outcome").value as LegacyOutcome) ?? "failed",
-      summary: userTextForFinding(pickBlockingCode(audit) ?? "blocked_reason"),
+      summary: userTextForFinding(pickBlockingCode(audit) ?? "upstream_not_consumable"),
       executed: res.executed,
     }
   }
@@ -4471,6 +4474,7 @@ async function runPipelineBackground(ctx: any, rt: PipelineRuntime): Promise<voi
         checkJoin: (upstreamIds) => {
           const report = pipelineCheckJoin(rt.runRoot, upstreamIds, {
             ledger: readLedgerForStateRoot(rt.stateRoot),
+            planNodeIds: rt.plan.map((n) => n.nodeId),
           })
           lastGateReport = report
           return { gate: report.gate, blocking: report.blocking, unobserved: report.unobserved }
@@ -4529,7 +4533,18 @@ async function controlPipelineTask(
       })
       return { action, result: "succeeded", message: "task_already_terminal" }
     }
-    // 计划丢失 / 活性不可判 ⇒ unknown（不得只停 idle 的 S0 即宣称已停）
+    // 计划丢失 / 活性不可判 ⇒ unknown（不得只停 idle 的 S0 即宣称已停）；
+    // 但若持久 handle 仍在且无活动子执行体，则按「节点间隙/无活动子体」收口 persistent terminal，
+    // 让同 frontSessionId 的新 submit 不被孤儿 handle 永久拒（重启对账收口）。
+    try {
+      const rec = readTaskHandleRecord(info.stateRoot, handle)
+      if (rec && !rec.terminal && rec.sessionId.startsWith("ses_pipe_")) {
+        markPersistedHandleTerminal(info.stateRoot, handle)
+        return { action, result: "succeeded", message: "task_already_terminal" }
+      }
+    } catch {
+      /* 读/写失败 ⇒ 维持 unknown */
+    }
     return { action, result: "unknown", message: "task_handle_unknown" }
   }
   try {
@@ -4553,11 +4568,62 @@ async function controlPipelineTask(
       )
       const p = JSON.parse(String(r?.content ?? "{}"))
       out = mapCancelPayload(handle, p)
+      // 重启后孤儿 handle（内存 runtime 丢失）：子会话已被实际 interrupt（或 tombstone）
+      // ⇒ 显式收口持久 terminal，否则 hasInFlightPipeline 永远判在飞 ⇒ 同 frontSessionId 永久拒新 submit。
+      if (!rt && (out.result === "succeeded" || p?.interrupted === true || p?.state === "tombstone")) {
+        markPersistedHandleTerminal(info.stateRoot, handle)
+        if (out.result !== "succeeded") out = { action, result: "succeeded" }
+      }
     }
     if (out.result === "succeeded" && rt) rt.stopRequested = true
     return out
   } catch (e: any) {
     return { action, result: "unknown", message: userFacingReason(e?.message ?? e) }
+  }
+}
+
+function markPersistedHandleTerminal(stateRoot: string, handle: string): void {
+  try {
+    updatePersistedTask(stateRoot, handle, (cur) => ({
+      ...cur,
+      terminal: true,
+      terminalAt: cur.terminalAt ?? new Date().toISOString(),
+      phase: "finished",
+      updatedAt: new Date().toISOString(),
+    }))
+  } catch {
+    /* 持久化失败不阻断控制返回 */
+  }
+}
+
+/**
+ * 在飞旧 pipeline 判定（D1.6 重派前置）：
+ *   - 内存 `pipelineRuntimes`：同 frontSessionId 且 `!terminal` ⇒ 在飞；
+ *   - 进程重启/内存丢失后的保守口径：持久化 task-handle 中同 frontSessionId、非 terminal、
+ *     且 coordinator sessionId 以 `ses_pipe_` 标记 ⇒ 在飞。
+ */
+function hasInFlightPipeline(frontSessionId: string, stateRoot: string): boolean {
+  for (const rt of pipelineRuntimes.values()) {
+    if (rt.frontSessionId === frontSessionId && !rt.terminal) return true
+  }
+  let dir: string
+  try {
+    dir = taskHandlesDir(stateRoot)
+    if (!existsSync(dir)) return false
+    const files = readdirSync(dir)
+    for (const f of files) {
+      if (!f.endsWith(".json")) continue
+      const rec = readTaskHandleRecord(stateRoot, f.slice(0, -5))
+      if (!rec) continue
+      if (rec.frontSessionId !== frontSessionId) continue
+      if (rec.terminal) continue
+      if (!rec.sessionId.startsWith("ses_pipe_")) continue
+      return true
+    }
+    return false
+  } catch {
+    // fail-closed（保守）：持久态读不出 ⇒ 按在飞处理（拒绝新 submit，不得静默放行）
+    return true
   }
 }
 
@@ -4623,6 +4689,11 @@ async function submitPipelineBuildTaskCore(
       if (prev.fingerprint === fingerprint) return prev.result
       return { result: "rejected", reason: "idempotency_key_conflict" }
     }
+  }
+
+  // ⚠ D1.6 重派（C 修订）：同 frontSessionId 存在未终态 pipeline ⇒ 拒新 submit（不并行跑两个 runtime 争单槽）
+  if (hasInFlightPipeline(frontSessionId, stateRoot)) {
+    return { result: "rejected", reason: "pipeline_in_flight" }
   }
 
   // —— 副作用开始：创建 run 根 + 持久化 handle + 登记协调实体 S0（idle，不占槽）——

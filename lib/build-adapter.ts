@@ -13,7 +13,13 @@ import { createHash, randomBytes } from "node:crypto"
 import path from "node:path"
 
 import { normalizeScopePath } from "./delegate-core.ts"
-import { buildNodeScope, isValidNodeId } from "./pipeline-orchestration-check.ts"
+import {
+  HANDOFF_POINTERS_BEGIN,
+  HANDOFF_POINTERS_END,
+  buildNodeScope,
+  composeHandoffPointerBlock,
+  isValidNodeId,
+} from "./pipeline-orchestration-check.ts"
 import {
   SCHEMA_VERSION,
   isOpaqueTaskHandle,
@@ -634,6 +640,14 @@ function scopeItemProblem(
       return `scope 项与其它节点目录重叠（${other}）: ${raw}`
     }
   }
+  // ⚠ C 修订 D1.6：位于 <run-root>/ 内时，必须等于/位于本节点目录 <run-root>/<nodeId> 内
+  //   （<run-root>/shared/ 等非本节点目录一律拒 —— 防 listNodeDirs 污染 + 共享暂存侧信道）
+  const ownNodeDir = (ctx.resolveReal ?? ((p: string) => p))(path.resolve(ctx.runRoot, nodeId))
+  if (isWithinPath(real, realRun) || real === realRun) {
+    if (!(real === ownNodeDir || isWithinPath(real, ownNodeDir))) {
+      return `scope 项位于 run 根内但非本节点目录: ${raw}`
+    }
+  }
   if (ctx.outerScope && ctx.outerScope.length > 0) {
     const okOuter = ctx.outerScope.some((o) => {
       const on = normalizeScopePath(ctx.workRoot, o)
@@ -692,11 +706,15 @@ export interface PipelineUpstreamRef {
   resultSha256: string
 }
 
-/** `node.goal` 是基础目标；最终 Brief.goal 追加确定性交接块（上游 manifest 指针 + 唯一摘要 token）。 */
+/**
+ * `node.goal` 是基础目标；最终 Brief.goal 追加确定性交接块（上游 manifest 指针 + 唯一摘要 token）。
+ * 交接块用**固定起止标记**包裹（AC-7：checker 的 `input_ref_pointer_mismatch` 只扫描块内指针，
+ * 基础 goal 里自然提及的 `manifest.md` 不进扫描域）。
+ */
 export function buildNodeGoal(baseGoal: string, upstream: PipelineUpstreamRef[]): string {
   if (upstream.length === 0) return baseGoal
-  const lines = upstream.map((u) => `- ${u.nodeId}/manifest.md :: result_sha256=${u.resultSha256}`)
-  return `${baseGoal}\n\n上游产物指针（只带指针与摘要，不搬运正文）：\n${lines.join("\n")}`
+  const block = composeHandoffPointerBlock(upstream)
+  return `${baseGoal}\n\n${block}`
 }
 
 export const PIPELINE_NODE_PROTOCOL = [
@@ -704,6 +722,7 @@ export const PIPELINE_NODE_PROTOCOL = [
   "[管线产物协议]",
   "在本节点目录写 RESULT.md（九节：1 标识 / 2 输入 / 3 输出 / 4 验收 / 5 决策 / 6 假设 / 7 开放问题 / 8 失败与未覆盖 / 9 下游契约）与 manifest.md（node_id / run_id / result_path: RESULT.md / version / dispatch_id / result_sha256 / decision_ids）。",
   "§1 写 node_id、run_id、dispatch_id；§2 写 input_refs 四段行 `- <上游 node_id> :: <上游 node_id>/manifest.md :: v1 :: <64hex>`（首节点写 `- (none)`）；§4 写 `- <判据> :: PASS|FAIL :: <证据>`；§5 写 `- D1 :: ...`；§9 回指上游决策；非首节点写 brief-received.md。",
+  `brief-received.md 是完整简报副本，必须原样包含 goal 中的固定交接指针块（以 \`${HANDOFF_POINTERS_BEGIN}\` 与 \`${HANDOFF_POINTERS_END}\` 两行包裹，块内每行 \`- <上游 node_id>/manifest.md :: result_sha256=<64hex>\`）；块外不得写裸 manifest 指针。`,
   "不得把上游正文搬进简报；只带指针与摘要 token。",
 ].join("\n")
 

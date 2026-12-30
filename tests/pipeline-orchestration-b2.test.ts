@@ -160,6 +160,16 @@ describe("D1.6 PipelinePlan 校验（fail-closed）", () => {
     expect(b.acceptance).toContain("PASS|FAIL")
     expect(b.goal).toBe("g")
   })
+
+  test("C 修订 D1.6 scope 禁令：<run-root> 内非本节点目录一律拒；等于/位于本节点目录允许", () => {
+    expect(validatePipelinePlan({ nodes: [node({ scope: [".rddf/pipeline-runs/r1/shared"] })] }, ctx).ok).toBe(false)
+    expect(validatePipelinePlan({ nodes: [node({ scope: [".rddf/pipeline-runs/r1/shared/x.md"] })] }, ctx).ok).toBe(false)
+    expect(validatePipelinePlan({ nodes: [node({ scope: [".rddf/pipeline-runs/r1/n1/../shared"] })] }, ctx).ok).toBe(false)
+    expect(validatePipelinePlan({ nodes: [node({ scope: [".rddf/pipeline-runs/r1/n1"] })] }, ctx).ok).toBe(true)
+    expect(validatePipelinePlan({ nodes: [node({ scope: [".rddf/pipeline-runs/r1/n1/RESULT.md"] })] }, ctx).ok).toBe(true)
+    const esc = { ...ctx, resolveReal: (p: string) => (p.endsWith("/escape") ? path.join(runRoot, "shared") : p) }
+    expect(validatePipelinePlan({ nodes: [node({ scope: ["escape"] })] }, esc).ok).toBe(false)
+  })
 })
 
 describe("D1.6 runner 主循环（纯核，依赖注入）", () => {
@@ -291,7 +301,14 @@ const twoNodePlan = () => ({
   ],
 })
 
-type NodeBehavior = { outcome?: string; acceptanceFail?: boolean; hang?: boolean }
+type NodeBehavior = {
+  outcome?: string
+  acceptanceFail?: boolean
+  hang?: boolean
+  omitCarried?: boolean
+  omitBrief?: boolean
+  manifestDecisionIds?: string
+}
 
 interface ParsedBrief {
   nodeId?: string
@@ -316,6 +333,7 @@ function buildResultMarkdown(args: {
   dispatchId: string
   upstream: Array<{ nodeId: string; sha: string }>
   acceptanceFail?: boolean
+  omitCarried?: boolean
 }): string {
   const { nodeId, runId, dispatchId, upstream } = args
   const acc = args.acceptanceFail ? "FAIL" : "PASS"
@@ -323,7 +341,11 @@ function buildResultMarkdown(args: {
     upstream.length === 0
       ? "- (none)"
       : upstream.map((u) => `- ${u.nodeId} :: ${u.nodeId}/manifest.md :: v1 :: ${u.sha}`).join("\n")
-  const carried = upstream.length === 0 ? "- (none)" : upstream.map((u) => `- ${u.nodeId}/D1 :: 继承`).join("\n")
+  const carried = args.omitCarried
+    ? "- (none)"
+    : upstream.length === 0
+      ? "- (none)"
+      : upstream.map((u) => `- ${u.nodeId}/D1 :: 继承`).join("\n")
   return [
     "## 1. 标识",
     `- node_id: ${nodeId}`,
@@ -434,6 +456,7 @@ function createPipelineFakeCtx(opts: { behavior?: Record<string, NodeBehavior> }
               dispatchId: p.dispatchId ?? "",
               upstream,
               acceptanceFail: b.acceptanceFail,
+              omitCarried: b.omitCarried,
             }),
           )
           const sha = createHash("sha256").update(readFileSync(resultPath)).digest("hex")
@@ -447,10 +470,14 @@ function createPipelineFakeCtx(opts: { behavior?: Record<string, NodeBehavior> }
               `- version: v1`,
               `- dispatch_id: ${p.dispatchId ?? ""}`,
               `- result_sha256: ${sha}`,
-              `- decision_ids: D1`,
+              `- decision_ids: ${b.manifestDecisionIds ?? "D1"}`,
               "",
             ].join("\n"),
           )
+          if (upstream.length > 0 && !b.omitBrief) {
+            // 完整简报副本（含任务/协议/goal 指针块）：用实际 prompt 文本，验证真实 B-2 产物 0 假红
+            writeFileSync(path.join(dir, "brief-received.md"), input.text)
+          }
           processed.push(p.nodeId)
         }
         s.messages.push({
@@ -720,5 +747,92 @@ describe("B-2 adapter 接线（AC-09 / AC-14 端到端）", () => {
     expect(rt?.coordinatorSessionId).not.toBe(childSessions[0])
     const done = await waitPipelineCompletion(r.task_handle, { timeoutMs: 10000 })
     expect(["stopped", "blocked"]).toContain(done?.status)
+  }, { timeout: 30_000 })
+
+  test("AC-06 在飞旧 pipeline 拒新 submit；取消收口后放行；跨 frontSessionId 不互拒；文案白名单", async () => {
+    __resetBuildAdapterMemoryForTest()
+    const dir = pipelineRepo()
+    const behavior: Record<string, NodeBehavior> = { n1: { hang: true } }
+    const { ctx } = createPipelineFakeCtx({ behavior })
+    const tc = { sessionID: "ses_front_b2_10" }
+    const r1 = await submitBuildTask(ctx, baseInput(dir, { idempotency_key: "k1" }), { toolContext: tc, pipelinePlan: twoNodePlan() })
+    if (r1.result !== "accepted") throw new Error("submit1 failed")
+    const r2 = await submitBuildTask(ctx, baseInput(dir, { idempotency_key: "k2" }), { toolContext: tc, pipelinePlan: twoNodePlan() })
+    expect(r2.result).toBe("rejected")
+    if (r2.result === "rejected") {
+      expect(r2.reason).toBe("pipeline_in_flight")
+      expect(r2.reason).not.toMatch(/run_id|node_id|supersedes|pipeline_check/i)
+    }
+    await new Promise((res) => setTimeout(res, 60))
+    await controlBuildTask(ctx, { action: "cancel", task_handle: r1.task_handle }, { toolContext: tc })
+    await waitPipelineCompletion(r1.task_handle, { timeoutMs: 10000 })
+    delete behavior.n1
+    const r3 = await submitBuildTask(ctx, baseInput(dir, { idempotency_key: "k3" }), { toolContext: tc, pipelinePlan: twoNodePlan() })
+    expect(r3.result).toBe("accepted")
+    if (r3.result === "accepted") await waitPipelineCompletion(r3.task_handle, { timeoutMs: 10000 })
+    const other = { sessionID: "ses_other_b2_10" }
+    const r4 = await submitBuildTask(ctx, baseInput(dir, { idempotency_key: "k4" }), { toolContext: other, pipelinePlan: twoNodePlan() })
+    expect(r4.result).toBe("accepted")
+    if (r4.result === "accepted") await waitPipelineCompletion(r4.task_handle, { timeoutMs: 10000 })
+  }, { timeout: 30_000 })
+
+  test("AC-06 并发两次 submit 原子性：恰好一个 accepted + 一个 pipeline_in_flight", async () => {
+    __resetBuildAdapterMemoryForTest()
+    const dir = pipelineRepo()
+    const { ctx } = createPipelineFakeCtx()
+    const tc = { sessionID: "ses_front_b2_11" }
+    const [a, b] = await Promise.all([
+      submitBuildTask(ctx, baseInput(dir, { idempotency_key: "ka" }), { toolContext: tc, pipelinePlan: twoNodePlan() }),
+      submitBuildTask(ctx, baseInput(dir, { idempotency_key: "kb" }), { toolContext: tc, pipelinePlan: twoNodePlan() }),
+    ])
+    const accepted = [a, b].filter((r) => r.result === "accepted")
+    const rejected = [a, b].filter((r) => r.result === "rejected")
+    expect(accepted.length).toBe(1)
+    expect(rejected.length).toBe(1)
+    if (rejected[0].result === "rejected") expect(rejected[0].reason).toBe("pipeline_in_flight")
+    const h = accepted[0].result === "accepted" ? accepted[0].task_handle : ""
+    await waitPipelineCompletion(h, { timeoutMs: 10000 })
+  }, { timeout: 30_000 })
+
+  test("AC-08 ② runner 负向：缺 §9 回指 / 缺 brief-received.md / decision_ids 镜像不符 ⇒ blocking 且不产 succeeded", async () => {
+    for (const bad of [
+      { key: "omitCarried", behavior: { n2: { omitCarried: true } as NodeBehavior } },
+      { key: "omitBrief", behavior: { n2: { omitBrief: true } as NodeBehavior } },
+      { key: "decision_ids", behavior: { n1: { manifestDecisionIds: "D2" } as NodeBehavior } },
+    ]) {
+      __resetBuildAdapterMemoryForTest()
+      const dir = pipelineRepo()
+      const { ctx } = createPipelineFakeCtx({ behavior: bad.behavior })
+      const tc = { sessionID: `ses_front_b2_neg_${bad.key}` }
+      const r = await submitBuildTask(ctx, baseInput(dir), { toolContext: tc, pipelinePlan: twoNodePlan() })
+      if (r.result !== "accepted") throw new Error("submit failed")
+      const done = await waitPipelineCompletion(r.task_handle, { timeoutMs: 10000 })
+      expect(done?.status, bad.key).toBe("blocked")
+      expect(done?.outcome, bad.key).not.toBe("succeeded")
+    }
+  }, { timeout: 30_000 })
+
+  test("AC-06 重启后孤儿 handle：cancel 收口写持久 terminal ⇒ 同 frontSessionId 新 submit accepted", async () => {
+    __resetBuildAdapterMemoryForTest()
+    const dir = pipelineRepo()
+    const behavior: Record<string, NodeBehavior> = { n1: { hang: true } }
+    const { ctx } = createPipelineFakeCtx({ behavior })
+    const tc = { sessionID: "ses_front_b2_restart" }
+    const r1 = await submitBuildTask(ctx, baseInput(dir, { idempotency_key: "r1" }), {
+      toolContext: tc,
+      pipelinePlan: twoNodePlan(),
+    })
+    if (r1.result !== "accepted") throw new Error("submit failed")
+    await new Promise((res) => setTimeout(res, 80))
+    // 模拟进程重启：内存 runtime 丢失，持久 handle 仍非 terminal
+    __pipelineRuntimeForTest.drop(r1.task_handle)
+    const c = await controlBuildTask(ctx, { action: "cancel", task_handle: r1.task_handle }, { toolContext: tc })
+    expect(c.result).toBe("succeeded")
+    const r2 = await submitBuildTask(ctx, baseInput(dir, { idempotency_key: "r2" }), {
+      toolContext: tc,
+      pipelinePlan: twoNodePlan(),
+    })
+    expect(r2.result).toBe("accepted")
+    if (r2.result === "accepted") await waitPipelineCompletion(r2.task_handle, { timeoutMs: 10000 })
   }, { timeout: 30_000 })
 })

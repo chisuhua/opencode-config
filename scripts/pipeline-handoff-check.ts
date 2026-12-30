@@ -114,6 +114,8 @@ export interface TrialNode {
   briefReceived?: string
   /** 当前 RESULT.md 字节级 sha256（D8 用，不读自述） */
   resultSha256?: string
+  /** 读取异常标记（core 传）：该节点产物不可读 ⇒ 由调用方按 `unobserved` 处理，谓词不重复判缺失 */
+  readUnavailable?: boolean
 }
 
 export interface CheckOptions {
@@ -138,7 +140,11 @@ export const REQUIRED_SECTIONS: { no: number; title: string }[] = [
   { no: 9, title: "下游契约" },
 ]
 
-/** 默认简报体积上限（字节）—— 交接应是「指针 + 少量裁决」，不是转写正文 */
+/**
+ * 默认简报字节上限（`checkTrial` 契约默认，4000B）—— 交接应是「指针 + 少量裁决」，不是转写正文。
+ * ⚠ 管线 core 的预算常量（12000B）在 `lib/pipeline-orchestration-check.ts`
+ *   （`DEFAULT_PIPELINE_MAX_BRIEF_BYTES`，显式传入）—— 本常量只作 checkTrial / CLI 默认值，不随管线放宽。
+ */
 export const DEFAULT_MAX_BRIEF_BYTES = 4000
 
 const SECTION_HEADING = /^##\s+(\d+)\.\s*(.+?)\s*$/
@@ -414,10 +420,28 @@ export function hasHandoffFirstLine(text: unknown): boolean {
 }
 
 /** D6：`out_of_scope_files` 是否有内容（数组长度 > 0；字符串保守按非空） */
-function hasOutOfScopeFiles(value: unknown): boolean {
+export function hasOutOfScopeFiles(value: unknown): boolean {
   if (Array.isArray(value)) return value.length > 0
   if (typeof value === "string") return value.trim().length > 0
   return false
+}
+
+/**
+ * D6 可消费终结排除项（单节点共享谓词；checkTrial 与 core 两判定面共调，禁止手抄比较逻辑）：
+ * 返回空数组 = 可消费；非空 = 排除原因列表。
+ */
+export function ledgerConsumabilityProblems(row: LedgerRow): string[] {
+  const out: string[] = []
+  if (!(row.settled === true && row.outcome === "succeeded")) {
+    out.push(`settled=${String(row.settled)}, outcome=${String(row.outcome)}（须 settled=true ∧ outcome="succeeded"）`)
+  }
+  // D6(1)：last_assistant_text 首行 HANDOFF:（单向排除证据；不判 kind/凭据/路由）
+  if (hasHandoffFirstLine(row.last_assistant_text)) out.push("last_assistant_text 首行为 HANDOFF:（单向排除证据）")
+  // D6(2)：blocked_reason 非空
+  if (typeof row.blocked_reason === "string" && row.blocked_reason.trim().length > 0) out.push("blocked_reason 非空")
+  // D6(3)：out_of_scope_files 非空
+  if (hasOutOfScopeFiles(row.out_of_scope_files)) out.push("out_of_scope_files 非空")
+  return out
 }
 
 /** 列出 trial 目录下的节点目录（按名排序） */
@@ -513,43 +537,38 @@ export function parseLedger(text: string): LedgerIndex {
  * 核心检查：返回违例清单 + 解析出的节点与边。
  * 边从**产物内容**派生（下游 RESULT 的 input_refs ⇒ 上游 node_id），不读旁路元数据。
  */
-export function checkTrial(trialDir: string, opts: CheckOptions = {}): {
-  violations: Violation[]
-  nodes: TrialNode[]
-  edges: { from: string; to: string }[]
-} {
+export interface TrialPredicateOptions {
+  trialDir: string
+  maxBriefBytes?: number
+  /** 增量共享：已解析 ledger 索引（core 传 strict 读得的 index；null = 无 ledger）。未给时按 ledgerText 解析。 */
+  ledger?: LedgerIndex | null
+  ledgerText?: string
+  /** 严格模式（core）：node_id 缺失也判不一致（checkTrial 默认 false ⇒ 非空才比） */
+  strictNodeId?: boolean
+  /** 严格模式（core）：每节点必有 manifest（含链尾），严于 checkTrial 的「被下游引用才需」 */
+  requireManifestForAllNodes?: boolean
+  /**
+   * 指针扫描域（AC-7 Brief 兼容）：默认恒等（checkTrial 行为不变）；
+   * core 传「只取交接指针块」的提取函数，使协议说明段不进入 `input_ref_pointer_mismatch` 扫描域。
+   */
+  pointerScan?: (text: string, source: "self-report" | "ledger") => string
+}
+
+/**
+ * **共享判据谓词**（checkTrial 与 build 内部 checker core 两判定面共同调用同一份逻辑；
+ * 禁止 core 手抄比较逻辑 —— ADR-front-pipeline-orchestration D3.6 防漂移）。
+ * 纯函数：不读写文件、不触 ledger 解析（已解析索引由调用方传入）。
+ */
+export function evaluateTrialPredicates(
+  nodes: TrialNode[],
+  opts: TrialPredicateOptions,
+): { violations: Violation[]; edges: { from: string; to: string }[] } {
+  const trialDir = opts.trialDir
   const maxBriefBytes = opts.maxBriefBytes ?? DEFAULT_MAX_BRIEF_BYTES
+  const strictNodeId = opts.strictNodeId === true
+  const requireManifestForAllNodes = opts.requireManifestForAllNodes === true
   const violations: Violation[] = []
-  const nodes: TrialNode[] = []
   const edges: { from: string; to: string }[] = []
-
-  const nodeIds = listNodeDirs(trialDir)
-  if (nodeIds.length === 0) {
-    violations.push({
-      code: "trial_empty",
-      detail: "trial 目录下没有节点目录（至少要有一个节点目录）",
-      severity: "blocking",
-    })
-    return { violations, nodes, edges }
-  }
-
-  // ── 逐节点解析 ──
-  for (const id of nodeIds) {
-    const dir = path.join(trialDir, id)
-    const node: TrialNode = { id, dir }
-    const resultPath = path.join(dir, "RESULT.md")
-    const manifestPath = path.join(dir, "manifest.md")
-    const briefPath = path.join(dir, "brief-received.md")
-    if (existsSync(resultPath)) {
-      const raw = readFileSync(resultPath)
-      node.resultSha256 = createHash("sha256").update(raw).digest("hex")
-      node.result = parseResult(raw.toString("utf8"))
-    }
-    if (existsSync(manifestPath)) node.manifest = parseManifest(readFileSync(manifestPath, "utf8"))
-    if (existsSync(briefPath)) node.briefReceived = readFileSync(briefPath, "utf8")
-    nodes.push(node)
-  }
-
   const byId = new Map(nodes.map((n) => [n.id, n]))
 
   // ── run_id 一致性（RESULT §1 与 manifest 双向）──
@@ -602,7 +621,7 @@ export function checkTrial(trialDir: string, opts: CheckOptions = {}): {
   }
 
   // ── ledger 索引（可选）：节点 ↔ ledger 行按 **dispatch_id** 精确唯一关联 ──
-  const ledger = opts.ledgerText ? parseLedger(opts.ledgerText) : null
+  const ledger = opts.ledger !== undefined ? opts.ledger : opts.ledgerText ? parseLedger(opts.ledgerText) : null
   const nodeLedger = new Map<string, LedgerRow>()
   if (ledger) {
     for (const node of nodes) {
@@ -642,6 +661,7 @@ export function checkTrial(trialDir: string, opts: CheckOptions = {}): {
 
   // ── C1/C2：固定小节 + manifest ──
   for (const node of nodes) {
+    if (node.readUnavailable) continue
     if (!node.result) {
       violations.push({
         code: "result_missing",
@@ -661,7 +681,7 @@ export function checkTrial(trialDir: string, opts: CheckOptions = {}): {
         severity: "blocking",
       })
     }
-    if (node.result.nodeId && node.result.nodeId !== node.id) {
+    if (strictNodeId ? node.result.nodeId !== node.id : node.result.nodeId && node.result.nodeId !== node.id) {
       violations.push({
         code: "result_node_id_mismatch",
         node: node.id,
@@ -701,7 +721,7 @@ export function checkTrial(trialDir: string, opts: CheckOptions = {}): {
       // ⚠ manifest 是「上游给 front 的小索引」⇒ 只有**被下游引用**的上游节点才需要它；
       //   终端节点没有下游 ⇒ 不要求（否则会误伤链尾节点）。
       const referenced = nodes.some((n) => n.result?.inputs.some((i) => i.nodeId === node.id))
-      if (referenced) {
+      if (referenced || requireManifestForAllNodes) {
         violations.push({
           code: "manifest_missing",
           node: node.id,
@@ -710,7 +730,7 @@ export function checkTrial(trialDir: string, opts: CheckOptions = {}): {
         })
       }
     } else {
-      if (node.manifest.nodeId && node.manifest.nodeId !== node.id) {
+      if (strictNodeId ? node.manifest.nodeId !== node.id : node.manifest.nodeId && node.manifest.nodeId !== node.id) {
         violations.push({
           code: "manifest_node_id_mismatch",
           node: node.id,
@@ -792,6 +812,7 @@ export function checkTrial(trialDir: string, opts: CheckOptions = {}): {
 
   // ── 边（从下游 RESULT 的 input_refs 派生）──
   for (const node of nodes) {
+    if (node.readUnavailable) continue
     if (!node.result) continue
     const hasInputs = node.result.inputs.length > 0
     // 有上游的节点必需 brief-received.md（有 ledger 也不豁免）
@@ -822,7 +843,8 @@ export function checkTrial(trialDir: string, opts: CheckOptions = {}): {
     // 指针集合一致：goal/brief 中出现的 manifest 指针集合 == input_refs.manifestPath 集合
     const expectedPointers = new Set(node.result.inputs.map((i) => i.manifestPath))
     for (const { source, text } of shapeSources) {
-      const found = new Set(text.match(/[A-Za-z0-9._\/-]*manifest\.md/g) ?? [])
+      const scanText = opts.pointerScan ? opts.pointerScan(text, source) : text
+      const found = new Set(scanText.match(/[A-Za-z0-9._\/-]*manifest\.md/g) ?? [])
       const same = found.size === expectedPointers.size && [...found].every((p) => expectedPointers.has(p))
       if (!same) {
         violations.push({
@@ -861,6 +883,7 @@ export function checkTrial(trialDir: string, opts: CheckOptions = {}): {
         })
         continue
       }
+      if (upstream.readUnavailable) continue
       if (!upstream.result) {
         violations.push({
           code: "upstream_missing",
@@ -935,6 +958,7 @@ export function checkTrial(trialDir: string, opts: CheckOptions = {}): {
       }
 
       // ── C3/C4：交接形态（指针 vs 转写）── 两个证据面分别核验
+      const PLACEHOLDER = /^[-*]?\s*\(?\s*(none|无)\s*\)?$/i
       const upstreamContent: string[] = [
         ...upstream.result.decisions.map((d) => d.text),
         ...upstream.result.assumptions,
@@ -942,7 +966,8 @@ export function checkTrial(trialDir: string, opts: CheckOptions = {}): {
         ...upstream.result.failures,
       ]
         .map((t) => t.trim())
-        .filter((t) => t.length >= 8)
+        // 占位行（`- (none)` / `- 无`）不计「搬运正文」：协议模板自身含 `- (none)` 字样
+        .filter((t) => t.length >= 8 && !PLACEHOLDER.test(t))
       for (const { source, text } of shapeSources) {
         if (!text.includes(input.manifestPath)) {
           violations.push({
@@ -977,24 +1002,7 @@ export function checkTrial(trialDir: string, opts: CheckOptions = {}): {
         const upRow = nodeLedger.get(input.nodeId)
         const downRow = nodeLedger.get(node.id)
         if (upRow) {
-          const notConsumable: string[] = []
-          if (!(upRow.settled === true && upRow.outcome === "succeeded")) {
-            notConsumable.push(
-              `settled=${String(upRow.settled)}, outcome=${String(upRow.outcome)}（须 settled=true ∧ outcome="succeeded"）`,
-            )
-          }
-          // D6(1)：last_assistant_text 首行 HANDOFF:（单向排除证据；不判 kind/凭据/路由）
-          if (hasHandoffFirstLine(upRow.last_assistant_text)) {
-            notConsumable.push("last_assistant_text 首行为 HANDOFF:（单向排除证据）")
-          }
-          // D6(2)：blocked_reason 非空
-          if (typeof upRow.blocked_reason === "string" && upRow.blocked_reason.trim().length > 0) {
-            notConsumable.push("blocked_reason 非空")
-          }
-          // D6(3)：out_of_scope_files 非空
-          if (hasOutOfScopeFiles(upRow.out_of_scope_files)) {
-            notConsumable.push("out_of_scope_files 非空")
-          }
+          const notConsumable = ledgerConsumabilityProblems(upRow)
           if (notConsumable.length > 0) {
             violations.push({
               code: "upstream_not_consumable",
@@ -1156,6 +1164,53 @@ export function checkTrial(trialDir: string, opts: CheckOptions = {}): {
   }
 
   return { violations, nodes, edges }
+}
+
+export function checkTrial(trialDir: string, opts: CheckOptions = {}): {
+  violations: Violation[]
+  nodes: TrialNode[]
+  edges: { from: string; to: string }[]
+} {
+  const nodes: TrialNode[] = []
+
+  const nodeIds = listNodeDirs(trialDir)
+  if (nodeIds.length === 0) {
+    return {
+      violations: [
+        {
+          code: "trial_empty",
+          detail: "trial 目录下没有节点目录（至少要有一个节点目录）",
+          severity: "blocking",
+        },
+      ],
+      nodes,
+      edges: [],
+    }
+  }
+
+  // ── 逐节点解析 ──
+  for (const id of nodeIds) {
+    const dir = path.join(trialDir, id)
+    const node: TrialNode = { id, dir }
+    const resultPath = path.join(dir, "RESULT.md")
+    const manifestPath = path.join(dir, "manifest.md")
+    const briefPath = path.join(dir, "brief-received.md")
+    if (existsSync(resultPath)) {
+      const raw = readFileSync(resultPath)
+      node.resultSha256 = createHash("sha256").update(raw).digest("hex")
+      node.result = parseResult(raw.toString("utf8"))
+    }
+    if (existsSync(manifestPath)) node.manifest = parseManifest(readFileSync(manifestPath, "utf8"))
+    if (existsSync(briefPath)) node.briefReceived = readFileSync(briefPath, "utf8")
+    nodes.push(node)
+  }
+
+  const r = evaluateTrialPredicates(nodes, {
+    trialDir,
+    ...(opts.maxBriefBytes !== undefined ? { maxBriefBytes: opts.maxBriefBytes } : {}),
+    ...(opts.ledgerText !== undefined ? { ledgerText: opts.ledgerText } : {}),
+  })
+  return { violations: r.violations, nodes, edges: r.edges }
 }
 
 // ── CLI ─────────────────────────────────────────────────────────────────────
