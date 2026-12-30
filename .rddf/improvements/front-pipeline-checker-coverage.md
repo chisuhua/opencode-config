@@ -63,6 +63,16 @@ revision_count: 0
 
 **Out of scope**：同 run `supersedes` 运行时生产者（D1.6 重派口径定「不在 B-2 实现范围、留后续 change」；过渡期由新建 run 承载 — 同内容重派 = 旧 run terminal 后新 submit 成功，由 AC-6 正例覆盖；`supersedes` 代际 checker 侧现有码保持现状；D4 目标态分工缺口登记在 ADR D4 行）；不改 V01–V10 文本；不改 front 5 工具 / 权限 / `prompts/front.md` / 其他 ADR；不改 `prompts/build.md` 等治理面正文（C 修订 NITS 消歧为独立小批）。
 
+## 关键场景
+
+- 合法 A→B 管线（完整产物：manifest / §9 回指 / `brief-received.md` / `input_refs` 四段行 / `decision_ids` 镜像）跑完 → `auditRun().gate === "clear"` → 成功路径产 `succeeded`（不再靠子集 gate 假绿）。
+- 上游缺判据（缺 §9 回指 / 缺 `brief-received.md` / `decision_ids` 镜像不符 / `RESULT.md` 不可读）→ join/审计判 `blocking` 或 `unobserved`，不产 `succeeded`。
+- 计划某节点 scope 填 `<run-root>/shared/`（或归一后落入该处）→ 启动前 `rejected`，无 handle / 无 run 根残留；等于或位于 `<run-root>/<nodeId>` 仍允许。
+- run 根下运行期出现非 `<node_id>` 目录（`shared/`、`notes.txt`）→ run 审计判 `run_root_non_node_dir` blocking；`<run-root>/n1x` 不误判为 `<run-root>/n1`。
+- 同 `frontSessionId` 旧 pipeline 在飞时再次 submit → `rejected`（或先 cancel 旧 handle 收口后提交成功）；旧 run 已 terminal 后重派成功；跨 `frontSessionId` 不互拒。
+- B-2 合法产物（双份 `PIPELINE_NODE_PROTOCOL` + 指针块 + 字段）在全集判据下不因 `input_ref_pointer_mismatch` / `handoff_brief_too_large` 假红；注入裸 `manifest.md` 仍真红。
+- 改 `scripts/pipeline-handoff-check.ts`（治理面路径）与两份 active 回滚清单覆盖的文件 → 需 oracle→critic + 逐份锚点重切 + drill PASS。
+
 ## Acceptance
 
 - [ ] AC-1 **D3.6 checker 判据全集（表驱动一份）**：checker core（join 预检 + run 审计）覆盖「D3.6 分桶枚举全量 ∪ core-only 既有码（`supersedes_*`/`stale`/`node_id_invalid`/`run_root_invalid`/`ledger_unobserved`）∪ 新增 `run_root_non_node_dir`」；含 `checkTrial` 全 35 code（含两个 `info`：`handoff_shape_self_reported`/`evidence_self_reported`）且 core 新增 `info` 档（不进 blocking）；分档正确（`info` 不进 blocking；读取异常 ⇒ `unobserved`）；`readNode` 对 RESULT/manifest/brief 任一不可读 ⇒ `unobserved`（不落 blocking/不静默）；`parseLedger` 须先经 `parseLedgerStrict` 预检；`manifest_missing` 按「每节点必有（含链尾）」；`node_id` 缺失判不一致；空 run `trial_empty`（`auditRun` `unobserved`、join 首节点 `upstream=[]` 不阻断）；无 ledger 时边交接判据不可算 ⇒ 不报；`<run-root>/n1x` 不误判为 `<run-root>/n1`。
