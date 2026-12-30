@@ -23,5 +23,5 @@
   - [x] 零 diff 面：`prompts/front.md` / `opencode.jsonc` / `plugins/delegate.ts` / `tests/fixtures/front-boundary-allowlist.json` 零 diff；`front-contract-check` 0 violations；`check-upstream-anchors.sh` OK；全量 `bun test tests/` 绿
   - [x] 两份清单重切：FPO（`lib/build-adapter.ts` / `lib/delegate-async.ts`）+ FEH（脚本 / 测试 + 2 条漏项）+ BSO（D12 前置1/前置2 两态锚点）
   - [x] 逐份 drill：FPO 单份隔离副本 drill PASS ⇒ 回填 `last_drill` 转 `active`；FPO→FEH 有序联合演练 PASS（FEH 单份 drill **按有序依赖不可单独进行** ⇒ registry 记 `upstream_consumer` 债，退役顺序 FPO→FEH）；证据留档 `.rddf/reviews/front-pipeline-checker-coverage-rollback.md`
-  - [ ] 治理面：`scripts/pipeline-handoff-check.ts` 走 oracle→critic（治理面审查）并留档 —— oracle 复审判 **BLOCK**（① `hasInFlightPipeline` 持久读 fail-open；② BSO 退役顺序门未机械登记）⇒ ①已修（严格读 + 判别力用例红→绿）；②BSO 顺序门待 architect 补评审名单行（builder 不得动 architect 写面）⇒ 另案；闭合复审判 **PASS-WITH-NOTES**；critic 轮待送审
+  - [x] 治理面：`scripts/pipeline-handoff-check.ts` 走 oracle→critic（治理面审查）并留档 —— oracle 首轮 **BLOCK**（① `hasInFlightPipeline` 持久读 fail-open；② BSO 退役顺序门未机械登记）⇒ ①已修（严格读 + 判别力用例红→绿）；②口径纠正 + 缺口显式登记 + builder 测试层机械门，V16⑦ 机械门待 architect 补评审名单行 ⇒ 闭合复审 **PASS-WITH-NOTES**；critic 轮 **APPROVE**（0 BLOCKER / mergeable yes）⇒ 留档 `.rddf/reviews/front-pipeline-checker-coverage-governance-review.md`
   - [ ] AC-10 的 ADR `AC 映射` 行 + `maxBriefBytes` 口径回填 —— **归 architect**（builder 不直改 ADR）

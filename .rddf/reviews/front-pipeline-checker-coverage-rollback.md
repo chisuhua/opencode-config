@@ -42,7 +42,7 @@ FPO 的 checker core（`lib/pipeline-orchestration-check.ts`）依赖 FEH 脚本
 - **BSO 清单**：D12 前置1/前置2 的删除锚点原本跨 FPO 侧新增行（`pipelineRuntimes.clear()` /
   `pipelineBeforeNodeHook`）⇒ 拆为前缀 / 后缀两条 edit；同批把另外两处跨 FPO 侧行的锚点
   （`pipelinePlan` 字段行 + B-2 分支；`summarizePipelineGeneration` 两行）也切在 FPO 侧行之外
-  ⇒ **BSO 清单在「FPO 在位」与「FPO 已退役」两态都可执行**（仅指 `planDrill` 的锚点命中；见上面的口径纠正）。
+  ⇒ **BSO 清单的锚点在「FPO 在位」与「FPO 已退役」两态都可命中（`planDrill` 层面）；apply 后的产物在两态均不自洽**（见下面的口径纠正与 ④ 段的 FPO→BSO 实测红）。
 
 ## 实现面修复（oracle 治理面 BLOCK · 上一轮第 6 项未闭合）
 
@@ -101,6 +101,8 @@ FPO 的 checker core（`lib/pipeline-orchestration-check.ts`）依赖 FEH 脚本
 - **FPO → FEH 有序联合演练（修复批）**：`2214 pass / 59 skip / 1 fail` —— 唯一失败为
   `tests/commit-gate-doctor.test.ts` 的「活体：运行中宿主的 commit-gate 插件」组（**查询运行中宿主的插件列表** ⇒ 环境相关；
   该文件单跑 `13 pass / 1 skip / 0 fail`；其源码注释已登记该抖动「doctor 与套件并行跑时曾假红，串行即 PASS」）⇒ **非回滚缺陷**。
+  ⚠ **本演练不作为任何 registry 转态的证据门**（FPO 的 `last_drill` 用的是 exit 0 的**单份** drill）；
+  未来 FEH 转 `active` 的 drill **必须**以 `verify.commands` exit 0 为准，不得沿用「含环境红仍记 PASS」的措辞口径（critic NIT）。
 - **FPO → BSO 有序联合演练（修复批）**：**红** —— `lib/delegate-async.ts` 报 `SyntaxError: Unexpected }`（2658 行）+ 6 fail + 4 errors。
   ⇒ **BSO 清单在「FPO 已退役」态 apply 后仍不自洽**（BSO 的删除块在 `lib/delegate-async.ts` 上不完整覆盖，apply 后留下多余收尾花括号与悬空引用；
   「FPO 在位」态同理留下顶层残留语句）⇒ **BSO 的「apply 后自洽」需另案 recut**（按 FEH 同法：以 BSO 清单在最后一次 drill PASS 的基线树上的回退态为目标，重生成 edit）。
