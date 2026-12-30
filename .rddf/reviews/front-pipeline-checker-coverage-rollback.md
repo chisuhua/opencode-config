@@ -1,6 +1,6 @@
 # front-pipeline-checker-coverage — 回滚面评审记录（FPO / FEH / BSO）
 
-- 日期：2026-12-30
+- 日期：2026-12-30（2026-12-31 补 oracle 治理面 BLOCK 修复批）
 - 变更：`openspec/changes/front-pipeline-checker-coverage`（C 修订实现批）
 - 机制：`front-pipeline-orchestration`（FPO）、`front-engineering-pipeline-handoff`（FEH）、
   `build-side-orchestration`（BSO，前置依赖）
@@ -15,10 +15,15 @@ FPO 的 checker core（`lib/pipeline-orchestration-check.ts`）依赖 FEH 脚本
 
 ⇒ **退役顺序 = FPO → FEH，且 BSO 只能排在 FPO 之后**：
 
-| 机制 | 依赖方向 | 机械约束 |
+| 机制 | 依赖方向 | 机械约束现状 |
 |---|---|---|
-| FEH | 依赖 FPO（复用 FPO 的 checker core 所依赖的脚本导出） | registry 挂 `proving_debt{kind:"upstream_consumer", retirement_requires:["front-pipeline-orchestration"]}` ⇒ FPO 未 retired 时 FEH retire 报 `retire_order_blocked`（V16⑦） |
-| BSO | 依赖 FPO 存活（其管线代码引用 BSO 侧符号） | BSO 单独 drill **不可能全绿**（回滚后 FPO 侧引用已删符号）⇒ 退役门（drill 必绿）天然把 BSO 挡在 FPO 之后；本轮未把它改写成 `upstream_consumer` 债（会牵动 M10 评审名单 / `proving_review_epoch` 投影，属另案） |
+| FEH | 依赖 FPO（复用 FPO 的 checker core 所依赖的脚本导出） | registry 挂 `proving_debt{kind:"upstream_consumer", retirement_requires:["front-pipeline-orchestration"]}` ⇒ FPO 未 retired 时 FEH retire 报 `retire_order_blocked`（V16⑦）—— **已机械生效** |
+| BSO | 依赖 FPO 存活（其管线代码引用 BSO 侧符号） | **未机械登记**：BSO 的 `proving_debt.kind=bootstrap` 按 M10 形状约束不得带 `retirement_requires`（顺序门 V16⑦ 只对长期债生效）⇒ 目前只有**人工顺序约束** + drill CLI 的隔离副本兜底（`applyDrill` 本身不跑 verify、不查 `last_drill`，故**不能**指望 drill 门挡住直接 apply）。待 architect 在评审真源 `.rddf/reviews/rollback-proving-review.md` 补 `- build-side-orchestration upstream_consumer` 一行后，builder 才能把 BSO 的债改写为 `upstream_consumer`（`retirement_requires:["front-pipeline-orchestration"]`）⇒ 顺序门机械生效。**另案**（评审真源是 architect 写面，builder 流程上不得动） |
+
+> ⚠ 口径纠正（oracle 治理面复审指出）：本文件早前版本写「退役门（drill 必绿）天然把 BSO 挡在 FPO 之后」——**不成立**
+> （`applyDrill` 不执行验证命令、不查 `last_drill`；drill CLI 只在隔离副本里验证）。早前版本写「「FPO 在位」态残留仍是合法语法」
+> ——**同样不成立**（BSO 清单的前缀/后缀切分只保证 `planDrill` 的 `find` 命中，不保证 apply 后的产物自洽；
+> 「FPO 在位」态 apply BSO 会留下顶层残留语句与悬空引用 ⇒ 该态**不可**退役）。
 
 ## 锚点重切与清单不自洽修复
 
@@ -32,10 +37,28 @@ FPO 的 checker core（`lib/pipeline-orchestration-check.ts`）依赖 FEH 脚本
   按「当前内容 → 该目标」的差异**重生成 18 条 edit**（find 锚当前内容、replace 目标不变），
   并补 2 条漏项：撤掉 C 批追加在测试尾部的共享谓词单测块（脚本回滚后不再导出这些谓词）、
   撤掉 `.rddf/reviews/rollback-proving-review.md` 里 FEH 的长期债名单行（FEH 退役 ⇒ registry 无债 ⇒ 名单须同步，V16/M10）。
+  ⚠ 该目标态经核对 = FEH **自身落地前**的 checker 基线（`0cfbdda^`），即「退役整个 FEH 机制 ⇒ 连 D6–D8 增量一起撤回」，
+  **不是**把 FEH 内部的旧码引回仍在运行的 FEH。
 - **BSO 清单**：D12 前置1/前置2 的删除锚点原本跨 FPO 侧新增行（`pipelineRuntimes.clear()` /
-  `pipelineBeforeNodeHook`）⇒ FPO 退役后锚点失配 ⇒ 拆为前缀 / 后缀两条 edit（后缀**不含**收尾 `}`，
-  使「FPO 在位」态下残留仍是合法语法）。同批把跨 FPO 侧行的另外两处锚点（`pipelinePlan` 字段行 + B-2 分支；
-  `summarizePipelineGeneration` 两行）也切在 FPO 侧行之外 ⇒ **BSO 清单在「FPO 在位」与「FPO 已退役」两态都可执行**。
+  `pipelineBeforeNodeHook`）⇒ 拆为前缀 / 后缀两条 edit；同批把另外两处跨 FPO 侧行的锚点
+  （`pipelinePlan` 字段行 + B-2 分支；`summarizePipelineGeneration` 两行）也切在 FPO 侧行之外
+  ⇒ **BSO 清单在「FPO 在位」与「FPO 已退役」两态都可执行**（仅指 `planDrill` 的锚点命中；见上面的口径纠正）。
+
+## 实现面修复（oracle 治理面 BLOCK · 上一轮第 6 项未闭合）
+
+`hasInFlightPipeline`（`lib/delegate-async.ts`）的「持久读异常 fail-closed」此前**只对目录列举异常成立**：
+`readTaskHandleRecord` 把 `readFileSync` / `JSON.parse` / schema 校验失败全部吞成 `undefined`
+⇒ `hasInFlightPipeline` 的 `if (!rec) continue` 会把**损坏的持久 handle 当作「不是 handle」跳过** ⇒ fail-open
+（单条损坏记录即可放行同 `frontSessionId` 的重派）。
+
+**修法**（严格读内联在 `hasInFlightPipeline` 内，不改 `readTaskHandleRecord` —— 后者落在 BSO 清单的 `find` 内，
+改动会连带打漂 BSO）：损坏 / 校验不过的持久 handle ⇒ **按在飞处理**（`return true` ⇒ 拒新 submit）。
+
+- 判别力用例（`tests/pipeline-orchestration-b2.test.ts`，AC-06）：起挂起 pipeline → `__pipelineRuntimeForTest.drop`
+  模拟重启丢内存 → 把 `<stateRoot>/.rddf/state/task-handles/<handle>.json` 覆写为坏 JSON ⇒ 新 submit 必须
+  `rejected` 且 `reason === "pipeline_in_flight"`。
+- 证据：**修复前红**（`Expected: "rejected" / Received: "accepted"`）⇒ **修复后绿**（27 pass / 0 fail）。
+- 运维出路：损坏文件会**全局**挡住新 submit（无法确认归属 ⇒ 保守按在飞）⇒ 需人工核查并清理该 handle 文件。
 
 ## Drill 证据
 
@@ -52,6 +75,9 @@ FPO 的 checker core（`lib/pipeline-orchestration-check.ts`）依赖 FEH 脚本
 > 均 **0 fail**。⇒ 判为**非确定性失败**，最可能来源是 `tests/model-fallback-plugin.test.ts`
 > 对**全局**日志文件 `~/.local/share/opencode/model-fallback.log` 的断言（该文件同时被活会话追加写）。
 
+> ⚠ 2026-12-31：实现面修复（`hasInFlightPipeline` 严格读）⇒ FPO 清单锚点重切 ⇒ 清单内容实质改动 ⇒ 按 D5
+> **撤 `last_drill` 退 `proving`**（bootstrap 债）⇒ 上述 ① 的证据对应**修复前**的清单版本；新版本的 drill 见 ④。
+
 ### ② FPO → FEH 有序联合演练（隔离副本，先 FPO 后 FEH）
 
 - 步骤：clone HEAD=`390c4f0` → 拷入本批清单 → `applyDrill(FPO)` → `applyDrill(FEH)`（FEH 的
@@ -62,3 +88,7 @@ FPO 的 checker core（`lib/pipeline-orchestration-check.ts`）依赖 FEH 脚本
 
 - FPO 回滚后整树 `bun test tests/`：**2338 pass / 1 skip / 0 fail**（含 `tests/rollback-manifests.test.ts`
   的「清单在当前工作树上可执行」守卫 —— 即 FPO 退役后 BSO / FEH 等清单的锚点仍然可执行）。
+
+### ④ 修复后的复跑证据（2026-12-31）
+
+（按 ADR L157 的「清单先提交再 drill、回填后 amend」纪律执行；本节在修复批提交后回填。）

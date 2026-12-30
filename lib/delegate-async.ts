@@ -4613,8 +4613,22 @@ function hasInFlightPipeline(frontSessionId: string, stateRoot: string): boolean
     const files = readdirSync(dir)
     for (const f of files) {
       if (!f.endsWith(".json")) continue
-      const rec = readTaskHandleRecord(stateRoot, f.slice(0, -5))
-      if (!rec) continue
+      const handle = f.slice(0, -5)
+      if (!isOpaqueTaskHandle(handle)) continue
+      // ⚠ **严格读（不吞错）**：持久 handle 读不出 / 校验不过 ⇒ 无法确认终态与归属
+      //   ⇒ 按在飞处理（fail-closed：拒新 submit，不得静默放行）。
+      //   ⚠ 不可用 `readTaskHandleRecord`：它把读/解析/校验失败吞成 `undefined`
+      //   ⇒ 会被当成「不是 handle」跳过 ⇒ 单条损坏记录即 fail-open（放行重派）。
+      //   ⚠ 运维出路：损坏文件会**全局**挡住新 submit ⇒ 需人工核查并清理该
+      //   `<stateRoot>/.rddf/state/task-handles/<handle>.json`（见回滚面评审留档）。
+      let raw: unknown
+      try {
+        raw = JSON.parse(readFileSync(taskHandleFilePath(stateRoot, handle), "utf8"))
+      } catch {
+        return true
+      }
+      if (!isValidPersistedRecord(raw) || raw.handle !== handle) return true
+      const rec = raw
       if (rec.frontSessionId !== frontSessionId) continue
       if (rec.terminal) continue
       if (!rec.sessionId.startsWith("ses_pipe_")) continue

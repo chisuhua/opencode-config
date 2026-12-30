@@ -1,9 +1,27 @@
 ## Tasks
 
-- [ ] ### Task 1: 共享纯谓词抽取（最小增量）+ 两份 active 回滚清单盘点
-- [ ] ### Task 2: checker 判据全集补齐 + 四档分档 + 新旧 code 归并（lib/pipeline-orchestration-check.ts）
-- [ ] ### Task 3: join 预检求值方向 + 等价域（含差异豁免表）
-- [ ] ### Task 4: Brief 兼容（交接指针块扫描域 + maxBriefBytes）+ runner 成功门禁切换
-- [ ] ### Task 5: D1.6 `<run-root>` 内非本节点目录 scope 拒绝（Batch 2）
-- [ ] ### Task 6: `run_root_non_node_dir` 审计 + 在飞旧 run 收口（Batch 2）
-- [ ] ### Task 7: 回归 / 零 diff 面 / 两份回滚清单重切 + 逐份 drill + AC 映射回填
+- [x] ### Task 1: 共享纯谓词抽取（最小增量）+ 两份 active 回滚清单盘点
+  - [x] `scripts/pipeline-handoff-check.ts` 导出薄纯谓词（`evaluateTrialPredicates` / `ledgerConsumabilityProblems` / `hasOutOfScopeFiles` / `DEFAULT_MAX_BRIEF_BYTES`）；core 改调同一份逻辑（去手抄）
+  - [x] 两份清单盘点：FPO 清单锚 `lib/build-adapter.ts` + `lib/delegate-async.ts`；FEH 清单锚 `scripts/pipeline-handoff-check.ts` + `tests/pipeline-handoff-check.test.ts`
+- [x] ### Task 2: checker 判据全集补齐 + 四档分档 + 新旧 code 归并（lib/pipeline-orchestration-check.ts）
+  - [x] D3.6 分桶枚举全量 ∪ core-only 既有码 ∪ `run_root_non_node_dir`；`info` 不进 blocking；读取异常 ⇒ `unobserved`；`parseLedger` 先经 `parseLedgerStrict`
+  - [x] 旧码删除（`INTERNAL_CODES` / `USER_TEXT`）+ 新码登记；既有旧码断言逐行处置
+- [x] ### Task 3: join 预检求值方向 + 等价域（含差异豁免表）
+  - [x] `checkJoin` 改**上游闭包**求值（修 AC-4 假绿：`selected.has(f.node)` 丢边）+ unobserved 限闭包 + run 级 involved 过滤
+  - [x] core `auditRun` vs `checkTrial` 等价域 + 固定差异豁免表
+- [x] ### Task 4: Brief 兼容（交接指针块扫描域 + maxBriefBytes）+ runner 成功门禁切换
+  - [x] 固定交接指针块 `[handoff-pointers:begin]/[end]`（`composeHandoffPointerBlock` / `extractHandoffPointerBlock`）；`pointerScan` 两侧只取块内
+  - [x] core 专用 `DEFAULT_PIPELINE_MAX_BRIEF_BYTES=12000`；`checkTrial`/CLI 默认仍 4000
+  - [x] checker 全集与 runner 成功门禁（`audit.gate==="clear"`）同批切换
+- [x] ### Task 5: D1.6 `<run-root>` 内非本节点目录 scope 拒绝（Batch 2）
+  - [x] `validatePipelinePlan` 拒 `<run-root>/shared/` 及归一/symlink 后落入的非本节点目录；允许等于/位于 `<run-root>/<nodeId>`
+- [x] ### Task 6: `run_root_non_node_dir` 审计 + 在飞旧 run 收口（Batch 2）
+  - [x] run 审计判 `run_root_non_node_dir`（`path.relative` 边界判，`<run-root>/n1x` 不误判）
+  - [x] 在飞旧 run 收口：`hasInFlightPipeline` 持久读异常 fail-closed；重启孤儿 handle cancel ⇒ `markPersistedHandleTerminal`；在飞旧 run 时 submit 拒 `pipeline_in_flight`
+  - [x] 并发两次 submit 原子性（检查 + 占位同一同步段）；`rejected` 的 `reason` 不含 `run_id`/`node_id`/`pipeline_check`/`supersedes`
+- [x] ### Task 7: 回归 / 零 diff 面 / 两份回滚清单重切 + 逐份 drill + AC 映射回填
+  - [x] 零 diff 面：`prompts/front.md` / `opencode.jsonc` / `plugins/delegate.ts` / `tests/fixtures/front-boundary-allowlist.json` 零 diff；`front-contract-check` 0 violations；`check-upstream-anchors.sh` OK；全量 `bun test tests/` 绿
+  - [x] 两份清单重切：FPO（`lib/build-adapter.ts` / `lib/delegate-async.ts`）+ FEH（脚本 / 测试 + 2 条漏项）+ BSO（D12 前置1/前置2 两态锚点）
+  - [x] 逐份 drill：FPO 单份隔离副本 drill PASS ⇒ 回填 `last_drill` 转 `active`；FPO→FEH 有序联合演练 PASS（FEH 单份 drill **按有序依赖不可单独进行** ⇒ registry 记 `upstream_consumer` 债，退役顺序 FPO→FEH）；证据留档 `.rddf/reviews/front-pipeline-checker-coverage-rollback.md`
+  - [ ] 治理面：`scripts/pipeline-handoff-check.ts` 走 oracle→critic（治理面审查）并留档 —— oracle 复审判 **BLOCK**（① BSO 退役顺序门未机械登记；② `hasInFlightPipeline` 持久读 fail-open）⇒ ①已修代码 + 补判别力用例，②BSO 顺序门待 architect 补评审名单行；critic 轮待 oracle 闭合后送
+  - [ ] AC-10 的 ADR `AC 映射` 行 + `maxBriefBytes` 口径回填 —— **归 architect**（builder 不直改 ADR）

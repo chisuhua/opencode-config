@@ -835,4 +835,36 @@ describe("B-2 adapter 接线（AC-09 / AC-14 端到端）", () => {
     expect(r2.result).toBe("accepted")
     if (r2.result === "accepted") await waitPipelineCompletion(r2.task_handle, { timeoutMs: 10000 })
   }, { timeout: 30_000 })
+
+  test("AC-06 判别力：持久 handle 文件损坏（坏 JSON）⇒ 在飞判定 fail-closed ⇒ 同 frontSessionId 新 submit 拒（pipeline_in_flight）", async () => {
+    __resetBuildAdapterMemoryForTest()
+    const dir = pipelineRepo()
+    const behavior: Record<string, NodeBehavior> = { n1: { hang: true } }
+    const { ctx } = createPipelineFakeCtx({ behavior })
+    const tc = { sessionID: "ses_front_b2_corrupt" }
+    const r1 = await submitBuildTask(ctx, baseInput(dir, { idempotency_key: "c1" }), {
+      toolContext: tc,
+      pipelinePlan: twoNodePlan(),
+    })
+    if (r1.result !== "accepted") throw new Error("submit failed")
+    await new Promise((res) => setTimeout(res, 60))
+    // 模拟进程重启：内存 runtime 丢失（持久 handle 仍非 terminal）
+    __pipelineRuntimeForTest.drop(r1.task_handle)
+    // 破坏持久 handle 文件（坏 JSON）⇒ 无法确认终态 / 归属 ⇒ 不得静默放行
+    const file = path.join(dir, ".rddf", "state", "task-handles", `${r1.task_handle}.json`)
+    expect(existsSync(file), "持久 handle 文件应已落盘").toBe(true)
+    writeFileSync(file, "{not-json")
+    const r2 = await submitBuildTask(ctx, baseInput(dir, { idempotency_key: "c2" }), {
+      toolContext: tc,
+      pipelinePlan: twoNodePlan(),
+    })
+    expect(r2.result).toBe("rejected")
+    if (r2.result === "rejected") {
+      expect(r2.reason).toBe("pipeline_in_flight")
+      expect(r2.reason).not.toMatch(/run_id|node_id|supersedes|pipeline_check/i)
+    }
+    // 收尾：移除损坏文件并取消挂起节点（损坏文件的人工核查路径见评审留档）
+    rmSync(file, { force: true })
+    await controlBuildTask(ctx, { action: "cancel", task_handle: r1.task_handle }, { toolContext: tc })
+  }, { timeout: 30_000 })
 })
