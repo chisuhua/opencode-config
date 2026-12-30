@@ -368,16 +368,8 @@
     {
       "mechanism": "front-pipeline-orchestration",
       "adr_primary": "docs/adr/ADR-front-pipeline-orchestration.md",
-      "state": "proving",
-      "proving_debt": {
-        "kind": "bootstrap",
-        "review_epoch": 1,
-        "close_conditions": [
-          "drill_pass"
-        ],
-        "since": "2026-12-30"
-      },
-      "notes": "front 管线运行时编排契约（ADR-front-pipeline-orchestration v3，2026-12-29 用户裁决 B′）。exempt(not-implemented) → **2026-12-30（B-1 落地）**：build 内部 checker core + CLI + 测试 + EXPECTED.lib 登记行 ⇒ 离开 exempt 转 proving（bootstrap 债），清单 `.rddf/rollback/front-pipeline-orchestration.json`；隔离副本 drill PASS 后回填 last_drill 转 active。",
+      "state": "active",
+      "notes": "front 管线运行时编排契约（ADR-front-pipeline-orchestration v3，2026-12-29 用户裁决 B′）。exempt(not-implemented) → **2026-12-30（B-1 落地）**：build 内部 checker core + CLI + 测试 + EXPECTED.lib 登记行 ⇒ 离开 exempt 转 proving（bootstrap 债），清单 `.rddf/rollback/front-pipeline-orchestration.json`；隔离副本 drill PASS 后回填 last_drill 转 active。 **2026-12-30（drill）**：隔离副本演练（基线 f0f4ded）PASS（回滚后 `bun test tests/` 全绿）⇒ 回填 `last_drill` 转 `active`。",
       "manifest_ref": "front-pipeline-orchestration",
       "watch": [
         "lib/pipeline-orchestration-check.ts",
