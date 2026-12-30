@@ -573,8 +573,22 @@ export function decideWrite(input: WriteCheckInput): WriteCheckResult {
   const display = inRepo ? rel : abs
   // 治理面命中（双命中：调用路径 ∪ realpath）。提到 `ok`/`deny` 之前算 ⇒ `denyAll` 分支也带得上
   // （写门留痕按「是否治理面」过滤，no-role 的治理面拒绝同样要留痕）。
-  const govHitInvoked = inGovInvoked && !isMechanismPath(govRelInvoked) && matchesAny(govRelInvoked, govPaths)
-  const govHitReal = inGov && !isMechanismPath(govRel) && matchesAny(govRel, govPaths)
+  // ⚠ 嵌套 worktree（当前 repoRoot 自身就是 `<gov>/.rddf/wt/<name>`）：worktree 内文件逻辑上
+  //   仍属主仓同路径 ⇒ 取相对 repoRoot 的逻辑路径参与治理面匹配，否则 `prompts/**` 等前缀不匹配
+  //   ⇒ architect 在 worktree 里写治理面被误判为非治理面（机械误拒）。
+  //   仅在「repoRoot 自身是这个嵌套 worktree」时启用 ⇒ 主仓会话 / 别的 worktree 会话跨 workRoot
+  //   写另一 worktree 时保持原结果（不新扩 architect 跨租约根的写面，ADR D6）。
+  const repoGovRel = path.relative(govRoot, path.resolve(input.repoRoot))
+  const nestedWorktree = isNestedWorktreeRel(repoGovRel)
+  const invokedRelToRepo = path.relative(path.resolve(input.repoRoot), invokedAbs)
+  const invokedInRepo =
+    invokedRelToRepo !== "" && !invokedRelToRepo.startsWith("..") && !path.isAbsolute(invokedRelToRepo)
+  const govRelLogical = nestedWorktree && inRepo ? rel : govRel
+  const govRelInvokedLogical = nestedWorktree && invokedInRepo ? invokedRelToRepo : govRelInvoked
+  const govHitInvoked =
+    inGovInvoked && !isMechanismPath(govRelInvokedLogical) && matchesAny(govRelInvokedLogical, govPaths)
+  const govHitReal = inGov && !isMechanismPath(govRelLogical) && matchesAny(govRelLogical, govPaths)
+  // relPath 仍报**物理**相对治理根的路径（接口契约：相对治理根）⇒ 留痕能区分主仓与各 worktree
   const gov = { hit: govHitInvoked || govHitReal, relPath: govHitInvoked ? govRelInvoked : govHitReal ? govRel : "" }
   const govWarn = govResolution.warning ? { governanceWarning: govResolution.warning } : {}
   const ok = (): WriteCheckResult => ({ allowed: true, absPath: abs, relPath: inRepo ? rel : "", governance: gov, ...govWarn })
@@ -620,6 +634,14 @@ export function decideWrite(input: WriteCheckInput): WriteCheckResult {
 
 function matchesAny(rel: string, patterns: string[]): boolean {
   return patterns.some((p) => matchesPattern(rel, p))
+}
+
+/**
+ * 相对治理根的路径是否**恰好**是嵌套 worktree 根（`.rddf/wt/<name>`，单段 `<name>`）。
+ * 仅当 `repoRoot` 自身命于此形态才启用嵌套 worktree 逻辑路径映射（见 decideWrite）。
+ */
+function isNestedWorktreeRel(govRel: string): boolean {
+  return /^\.rddf\/wt\/[^/]+$/.test(govRel)
 }
 
 /** 会话类型判定（AC17）：**只门控 build agent 的主会话**。 */

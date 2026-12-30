@@ -509,6 +509,123 @@ describe("治理面命中信息：decideWrite 把「是否治理面」暴露给�
       rmSync(link, { force: true })
     }
   })
+
+  test("嵌套 worktree：repoRoot 自身是 <gov>/.rddf/wt/<name> 时，本树治理面文件判为治理面（architect 放行 / planner 拒）；relPath 仍为物理路径", () => {
+    const fx = makeFixture()
+    const wt = path.join(fx.gov, ".rddf", "wt", "demo-change")
+    mkdirSync(path.join(wt, "prompts"), { recursive: true })
+    writeFileSync(path.join(wt, "prompts", "build.md"), "# build\n")
+    const arch = decideWrite({
+      role: "architect",
+      action: "edit",
+      filePath: "prompts/build.md",
+      cwd: wt,
+      repoRoot: wt,
+      governanceRoot: fx.gov,
+    })
+    expect(arch.allowed).toBe(true)
+    expect(arch.governance).toEqual({ hit: true, relPath: ".rddf/wt/demo-change/prompts/build.md" })
+
+    const planner = decideWrite({
+      role: "planner",
+      action: "edit",
+      filePath: "prompts/build.md",
+      cwd: wt,
+      repoRoot: wt,
+      governanceRoot: fx.gov,
+    })
+    expect(planner.allowed).toBe(false)
+    expect(planner.governance).toEqual({ hit: true, relPath: ".rddf/wt/demo-change/prompts/build.md" })
+  })
+
+  test("嵌套 worktree + 注入宽清单（governancePaths:['**']）：lib/** 与 plugins/** 仍非治理面（机制面禁区有判别力）", () => {
+    const fx = makeFixture()
+    const wt = path.join(fx.gov, ".rddf", "wt", "mech-change")
+    for (const [dir, file] of [
+      ["lib", "x.ts"],
+      ["plugins", "y.ts"],
+    ] as const) {
+      mkdirSync(path.join(wt, dir), { recursive: true })
+      writeFileSync(path.join(wt, dir, file), "export const x = 1\n")
+      const r = decideWrite({
+        role: "architect",
+        action: "edit",
+        filePath: `${dir}/${file}`,
+        cwd: wt,
+        repoRoot: wt,
+        governanceRoot: fx.gov,
+        governancePaths: ["**"],
+      })
+      expect(r.allowed).toBe(false)
+      expect(r.governance).toEqual({ hit: false, relPath: "" })
+    }
+  })
+
+  test("嵌套 worktree 边界：非 .rddf/wt/<name> 前缀不映射；内层多层前缀只剥当前 repoRoot 一层", () => {
+    const fx = makeFixture()
+    // wtfoo / other 不是 worktree 前缀 ⇒ 不映射
+    for (const prefix of [path.join(".rddf", "wtfoo", "n1"), path.join(".rddf", "other", "n1")]) {
+      const root = path.join(fx.gov, prefix)
+      mkdirSync(path.join(root, "prompts"), { recursive: true })
+      writeFileSync(path.join(root, "prompts", "x.md"), "# x\n")
+      const r = decideWrite({
+        role: "architect",
+        action: "edit",
+        filePath: "prompts/x.md",
+        cwd: root,
+        repoRoot: root,
+        governanceRoot: fx.gov,
+      })
+      expect(r.governance.hit).toBe(false)
+      expect(r.allowed).toBe(false)
+    }
+    // .rddf/wt/A/.rddf/wt/B/prompts/x：只剥当前 repoRoot（A）一层 ⇒ 内层不当主仓 prompts
+    const a = path.join(fx.gov, ".rddf", "wt", "A")
+    mkdirSync(path.join(a, ".rddf", "wt", "B", "prompts"), { recursive: true })
+    writeFileSync(path.join(a, ".rddf", "wt", "B", "prompts", "x.md"), "# x\n")
+    const inner = decideWrite({
+      role: "architect",
+      action: "edit",
+      filePath: path.join(".rddf", "wt", "B", "prompts", "x.md"),
+      cwd: a,
+      repoRoot: a,
+      governanceRoot: fx.gov,
+    })
+    expect(inner.governance.hit).toBe(false)
+    expect(inner.allowed).toBe(false)
+  })
+
+  test("repoRoot 关系成对：主仓会话 / 别的 worktree 会话写另一 worktree 的治理面，不因本次修复新增放行", () => {
+    const fx = makeFixture()
+    const b = path.join(fx.gov, ".rddf", "wt", "B")
+    mkdirSync(path.join(b, "prompts"), { recursive: true })
+    writeFileSync(path.join(b, "prompts", "build.md"), "# build\n")
+    const bFile = path.join(b, "prompts", "build.md")
+    // 主仓会话（repoRoot=<gov>）跨 workRoot 写 B ⇒ 非治理面 + architect 被拒（改动前结果）
+    const main = decideWrite({
+      role: "architect",
+      action: "edit",
+      filePath: path.join(".rddf", "wt", "B", "prompts", "build.md"),
+      cwd: fx.gov,
+      repoRoot: fx.gov,
+      governanceRoot: fx.gov,
+    })
+    expect(main.governance.hit).toBe(false)
+    expect(main.allowed).toBe(false)
+    // 另一 worktree A 会话写 B ⇒ 不判治理面（改动前结果：④ 仓库外不限制 ⇒ allowed true）
+    const a = path.join(fx.gov, ".rddf", "wt", "A")
+    mkdirSync(a, { recursive: true })
+    const fromA = decideWrite({
+      role: "architect",
+      action: "edit",
+      filePath: bFile,
+      cwd: a,
+      repoRoot: a,
+      governanceRoot: fx.gov,
+    })
+    expect(fromA.governance.hit).toBe(false)
+    expect(fromA.allowed).toBe(true)
+  })
 })
 
 /**
