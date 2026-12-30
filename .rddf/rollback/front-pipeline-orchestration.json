@@ -2,7 +2,7 @@
   "version": 1,
   "mechanism": "front-pipeline-orchestration",
   "adr": "docs/adr/ADR-front-pipeline-orchestration.md",
-  "notes": "front 管线运行时编排契约（ADR-front-pipeline-orchestration v3，2026-12-29 用户裁决 B′，B-1 批）：build 内部共享 checker core（join 预检 + run 审计 / supersedes 代际 / run 投影 / 内部→用户级映射白名单）+ build 侧 CLI + 单测 + tests/config-guards.test.ts EXPECTED.lib 登记行。回滚 = 删新增文件（lib/scripts/tests）+ 撤 config-guards 登记行（3 行）+ 自删清单；registry 条目由 retire[] 结构化转 retired（ADR 保留）。",
+  "notes": "front 管线运行时编排契约（ADR-front-pipeline-orchestration v3，2026-12-29 用户裁决 B′，B-1 批）：build 内部共享 checker core（join 预检 + run 审计 / supersedes 代际 / run 投影 / 内部→用户级映射白名单）+ build 侧 CLI + 单测 + tests/config-guards.test.ts EXPECTED.lib 登记行。回滚 = 删新增文件（lib/scripts/tests）+ 撤 config-guards 登记行（3 行）+ 自删清单；registry 条目由 retire[] 结构化转 retired（ADR 保留）。 **2026-12-30（front-pipeline-checker-coverage C 修订实现批）**：checker 全集/C 修订落地 ⇒ 清单锚点按当前内容重切（`lib/build-adapter.ts`/`lib/delegate-async.ts`）；清单内容实质改动 ⇒ 撤 `last_drill` 退 proving（bootstrap 债；待 drill PASS 后回填转 active）。 **2026-12-30（C 修订实现批 drill）**：隔离副本 drill（基线 `390c4f0`）PASS（回滚后 `bun test tests/` exit 0）⇒ 回填 `last_drill` 转 `active`；FPO→FEH 有序联合演练 PASS（先 FPO 后 FEH；证据见 `.rddf/reviews/front-pipeline-checker-coverage-rollback.md`）。⚠ 有序依赖：FPO 的 checker core 复用 FEH 脚本导出的共享谓词 ⇒ FEH 不可单独退役（registry 挂 `upstream_consumer` 债，退役顺序 FPO→FEH）；BSO 的清单锚点已按「FPO 退役前后两态」切分（BSO 单独退役须在 FPO 之后，否则 FPO 侧残留 BSO 侧符号）。",
   "retire": [
     "front-pipeline-orchestration"
   ],
@@ -46,7 +46,7 @@
     },
     {
       "path": "lib/build-adapter.ts",
-      "find": "  \"§1 写 node_id、run_id、dispatch_id；§2 写 input_refs 四段行 `- <上游 node_id> :: <上游 node_id>/manifest.md :: v1 :: <64hex>`（首节点写 `- (none)`）；§4 写 `- <判据> :: PASS|FAIL :: <证据>`；§5 写 `- D1 :: ...`；§9 回指上游决策；非首节点写 brief-received.md。\",\n",
+      "find": "  \"§1 写 node_id、run_id、dispatch_id；§2 写 input_refs 四段行 `- <上游 node_id> :: <上游 node_id>/manifest.md :: v1 :: <64hex>`（首节点写 `- (none)`）；§4 写 `- <判据> :: PASS|FAIL :: <证据>`；§5 写 `- D1 :: ...`；§9 回指上游决策；非首节点写 brief-received.md。\",\n  `brief-received.md 是完整简报副本，必须原样包含 goal 中的固定交接指针块（以 \\`${HANDOFF_POINTERS_BEGIN}\\` 与 \\`${HANDOFF_POINTERS_END}\\` 两行包裹，块内每行 \\`- <上游 node_id>/manifest.md :: result_sha256=<64hex>\\`）；块外不得写裸 manifest 指针。`,\n",
       "replace": ""
     },
     {
@@ -156,5 +156,11 @@
         "content": "{\n  \"current_role\": \"general\",\n  \"updated_at\": \"2026-12-30T00:00:00Z\"\n}\n"
       }
     ]
+  },
+  "last_drill": {
+    "sha": "390c4f0cb0e64d0d2c0c8d9c596421bdfc52638a",
+    "at": "2026-12-30",
+    "result": "pass",
+    "content_hash": "68e211de73252352f4e8945f61ca726977ad688011de8cabcbaed4bec23aa560"
   }
 }

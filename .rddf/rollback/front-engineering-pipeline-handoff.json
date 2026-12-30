@@ -659,6 +659,106 @@
       "path": "tests/config-guards.test.ts",
       "find": "      [\"修订记录被挪到普通段落\", () => [BUILD, ADR.replace(revSeg, \"\") + `\\n${revSeg}\\n`], \"修订行缺管线局部修订记载\"],\n      [\"修订行缺失\", () => [BUILD, ADR.split(\"\\n\").filter((l) => !l.startsWith(\"| 修订 |\")).join(\"\\n\")], \"| 修订 | 行应恰好 1 条\"],\n      [\"Status 行回退承载修订史\", () => [BUILD, ADR.replace(statusLine, \"| Status | Accepted（2026-11-13 用户签批）；同日 D3 修订 |\")], \"Status 行不得承载修订史\"],\n      [\"Status 行当前态被改\", () => [BUILD, ADR.replace(statusLine, \"| Status | Draft |\")], \"Status 行缺当前态\"],\n      [\"D5 镜像注被删\", () => [BUILD, ADR.replace(`${d5Line}\\n`, \"\")], \"镜像注应恰好 1 条\"],\n      [\"D5 镜像注重复\", () => [BUILD, ADR.replace(d5Line, `${d5Line}\\n${d5Line}`)], \"镜像注应恰好 1 条\"],\n      [\"D5 指向丢失\", () => [BUILD, mutD5((s) => s.replace(\"`ADR-front-engineering-pipeline-handoff`\", \"`ADR-x`\"))], \"D5 镜像注未指向\"],\n      [\"D5 首行形态被改\", () => [BUILD, mutD5((s) => s.replace(\"**首行 `HANDOFF:`**\", \"**任意行 `HANDOFF:`**\"))], \"D5 镜像注缺首行\"],\n      [\"D5 单向排除被删\", () => [BUILD, mutD5((s) => s.replace(\"作**单向排除证据**\", \"\"))], \"D5 镜像注缺「单向排除证据」\"],\n      [\"D5 违规码被删\", () => [BUILD, mutD5((s) => s.replace(\"`upstream_not_consumable` blocking\", \"blocking\"))], \"D5 镜像注缺违规码\"],\n      [\"D5 不可人工豁免被删\", () => [BUILD, mutD5((s) => s.replace(\"；**不可人工豁免**\", \"\"))], \"D5 镜像注缺「不可人工豁免」\"],\n      [\"D5 仅用于判不可消费被改\", () => [BUILD, mutD5((s) => s.replace(\"**仅用于判不可消费**\", \"**可同时作门禁**\"))], \"仅用于判不可消费\"],\n      [\"D5 凭据禁令被反转\", () => [BUILD, mutD5((s) => s.replace(\"不得据它判 kind、确认交回凭据或路由\", \"可据它判 kind、确认交回凭据或路由\"))], \"D5 镜像注缺「不得据它判 kind\"],\n      [\"D5 outcome 被反转\", () => [BUILD, mutD5((s) => s.replace(\"`outcome` 仍保持 `succeeded`\", \"`outcome` 不再保持 `succeeded`\"))], \"outcome 仍保持 succeeded\"],\n      [\"D5 非管线被反转\", () => [BUILD, mutD5((s) => s.replace(\"仍按「triage 提示，不作门禁」\", \"亦按「可作门禁」\"))], \"D5 镜像注缺非管线路径\"],\n      [\"缺 HANDOFF 契约段标题\", () => [BUILD.replace(\"#### HANDOFF：交回主会话的凭据化契约\\n\", \"\"), ADR], \"缺 HANDOFF 契约段\"],\n      [\"| Status | 行缺失\", () => [BUILD, ADR.split(\"\\n\").filter((l) => !l.startsWith(\"| Status |\")).join(\"\\n\")], \"| Status | 行应恰好 1 条\"],\n      [\"D5 段标题缺失\", () => [BUILD, ADR.replace(/^### D5 handoff.*$/m, \"### 其他标题\")], \"缺 D5 段\"],\n    ]\n    for (const [label, mutate, expected] of cases) {\n      const [b, a] = mutate()\n      const vs = violations(b, a)\n      expect(vs.some((e) => e.includes(expected)), `突变「${label}」未被预期断言抓住；实际: ${JSON.stringify(vs)}`).toBe(true)\n    }\n  })\n\n  test(\"判别力：无突变基准全绿（防上表被「恒报同一条错」洗绿）\", () => {\n    expect(violations(BUILD, ADR)).toEqual([])\n    expect(violations(BUILD, ADR).some((e) => e.includes(\"修订行缺\"))).toBe(false)\n  })\n})\n\n",
       "replace": ""
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "\n// ── 共享谓词直接单测（C 修订复审补齐；仅追加，不改既有断言）──────────────────\nimport {\n  evaluateTrialPredicates as __evaluateTrialPredicates,\n  ledgerConsumabilityProblems as __ledgerConsumabilityProblems,\n  DEFAULT_MAX_BRIEF_BYTES as __DEFAULT_MAX_BRIEF_BYTES,\n} from \"../scripts/pipeline-handoff-check.ts\"\n\ndescribe(\"共享纯谓词（evaluateTrialPredicates / ledgerConsumabilityProblems）\", () => {\n  test(\"ledgerConsumabilityProblems：D6 排除项\", () => {\n    expect(__ledgerConsumabilityProblems({ settled: true, outcome: \"succeeded\" })).toEqual([])\n    expect(__ledgerConsumabilityProblems({ settled: false, outcome: \"succeeded\" }).length).toBe(1)\n    expect(__ledgerConsumabilityProblems({ settled: true, outcome: \"blocked\" }).length).toBe(1)\n    expect(__ledgerConsumabilityProblems({ settled: true, outcome: \"succeeded\", last_assistant_text: \"HANDOFF: x\" })[0]).toContain(\"HANDOFF:\")\n    expect(__ledgerConsumabilityProblems({ settled: true, outcome: \"succeeded\", blocked_reason: \"x\" })).toEqual([\"blocked_reason 非空\"])\n    expect(__ledgerConsumabilityProblems({ settled: true, outcome: \"succeeded\", out_of_scope_files: [\"a\"] })).toEqual([\"out_of_scope_files 非空\"])\n  })\n\n  test(\"evaluateTrialPredicates：空节点集 ⇒ 无违例；checkTrial 默认简报上限未被放宽（4000）\", () => {\n    const r = __evaluateTrialPredicates([], { trialDir: \"/nonexistent-trial\" })\n    expect(r.violations).toEqual([])\n    expect(r.edges).toEqual([])\n    expect(__DEFAULT_MAX_BRIEF_BYTES).toBe(4000)\n  })\n})\n",
+      "replace": ""
+    },
+    {
+      "path": ".rddf/reviews/rollback-proving-review.md",
+      "find": "- front-engineering-pipeline-handoff upstream_consumer\n",
+      "replace": ""
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "  /** 读取异常标记（core 传）：该节点产物不可读 ⇒ 由调用方按 `unobserved` 处理，谓词不重复判缺失 */\n  readUnavailable?: boolean\n",
+      "replace": ""
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "/**\n * 默认简报字节上限（`checkTrial` 契约默认，4000B）—— 交接应是「指针 + 少量裁决」，不是转写正文。\n * ⚠ 管线 core 的预算常量（12000B）在 `lib/pipeline-orchestration-check.ts`\n *   （`DEFAULT_PIPELINE_MAX_BRIEF_BYTES`，显式传入）—— 本常量只作 checkTrial / CLI 默认值，不随管线放宽。\n */\n",
+      "replace": "/** 默认简报体积上限（字节）—— 交接应是「指针 + 少量裁决」，不是转写正文 */\n"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "\n\n/** 列出 trial 目录下的节点目录（按名排序） */\n",
+      "replace": "\n/** 列出 trial 目录下的节点目录（按名排序） */\n"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "export interface TrialPredicateOptions {\n  trialDir: string\n  maxBriefBytes?: number\n  /** 增量共享：已解析 ledger 索引（core 传 strict 读得的 index；null = 无 ledger）。未给时按 ledgerText 解析。 */\n  ledger?: LedgerIndex | null\n  ledgerText?: string\n  /** 严格模式（core）：node_id 缺失也判不一致（checkTrial 默认 false ⇒ 非空才比） */\n  strictNodeId?: boolean\n  /** 严格模式（core）：每节点必有 manifest（含链尾），严于 checkTrial 的「被下游引用才需」 */\n  requireManifestForAllNodes?: boolean\n  /**\n   * 指针扫描域（AC-7 Brief 兼容）：默认恒等（checkTrial 行为不变）；\n   * core 传「只取交接指针块」的提取函数，使协议说明段不进入 `input_ref_pointer_mismatch` 扫描域。\n   */\n  pointerScan?: (text: string, source: \"self-report\" | \"ledger\") => string\n}\n",
+      "replace": "export function checkTrial(trialDir: string, opts: CheckOptions = {}): {\n  violations: Violation[]\n  nodes: TrialNode[]\n  edges: { from: string; to: string }[]\n} {\n  const maxBriefBytes = opts.maxBriefBytes ?? DEFAULT_MAX_BRIEF_BYTES\n  const violations: Violation[] = []\n  const nodes: TrialNode[] = []\n  const edges: { from: string; to: string }[] = []\n"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "/**\n * **共享判据谓词**（checkTrial 与 build 内部 checker core 两判定面共同调用同一份逻辑；\n * 禁止 core 手抄比较逻辑 —— ADR-front-pipeline-orchestration D3.6 防漂移）。\n * 纯函数：不读写文件、不触 ledger 解析（已解析索引由调用方传入）。\n */\nexport function evaluateTrialPredicates(\n  nodes: TrialNode[],\n  opts: TrialPredicateOptions,\n): { violations: Violation[]; edges: { from: string; to: string }[] } {\n  const trialDir = opts.trialDir\n  const maxBriefBytes = opts.maxBriefBytes ?? DEFAULT_MAX_BRIEF_BYTES\n  const strictNodeId = opts.strictNodeId === true\n  const requireManifestForAllNodes = opts.requireManifestForAllNodes === true\n  const violations: Violation[] = []\n  const edges: { from: string; to: string }[] = []\n",
+      "replace": "  const nodeIds = listNodeDirs(trialDir)\n  if (nodeIds.length === 0) {\n    violations.push({\n      code: \"trial_empty\",\n      detail: \"trial 目录下没有节点目录（至少要有一个节点目录）\",\n      severity: \"blocking\",\n    })\n    return { violations, nodes, edges }\n  }\n\n  // ── 逐节点解析 ──\n  for (const id of nodeIds) {\n    const dir = path.join(trialDir, id)\n    const node: TrialNode = { id, dir }\n    const resultPath = path.join(dir, \"RESULT.md\")\n    const manifestPath = path.join(dir, \"manifest.md\")\n    const briefPath = path.join(dir, \"brief-received.md\")\n    if (existsSync(resultPath)) node.result = parseResult(readFileSync(resultPath, \"utf8\"))\n    if (existsSync(manifestPath)) node.manifest = parseManifest(readFileSync(manifestPath, \"utf8\"))\n    if (existsSync(briefPath)) node.briefReceived = readFileSync(briefPath, \"utf8\")\n    nodes.push(node)\n  }\n\n"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "  for (const node of nodes) {\n    if (node.readUnavailable) continue\n    if (!node.result) {\n",
+      "replace": "  for (const node of nodes) {\n    if (!node.result) {\n"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "    if (strictNodeId ? node.result.nodeId !== node.id : node.result.nodeId && node.result.nodeId !== node.id) {\n",
+      "replace": "    if (node.result.nodeId && node.result.nodeId !== node.id) {\n"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "      if (referenced || requireManifestForAllNodes) {\n",
+      "replace": "      if (referenced) {\n"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "      if (strictNodeId ? node.manifest.nodeId !== node.id : node.manifest.nodeId && node.manifest.nodeId !== node.id) {\n",
+      "replace": "      if (node.manifest.nodeId && node.manifest.nodeId !== node.id) {\n"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "    if (node.readUnavailable) continue\n",
+      "replace": ""
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "    if (!node.result) continue\n\n    for (const input of node.result.inputs) {\n",
+      "replace": "    if (!node.result) continue\n    for (const input of node.result.inputs) {\n"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "      if (upstream.readUnavailable) continue\n",
+      "replace": ""
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "          if (td < tu) {\n",
+      "replace": "          if (Number.isFinite(tu) && Number.isFinite(td) && td < tu) {\n"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "          }\n        }\n",
+      "replace": "          }\n        } else if (uDone && !dStart) {\n          violations.push({\n            code: \"downstream_started_at_missing\",\n            node: node.id,\n            detail: \"下游 RESULT 的标识小节缺 started_at（无法核验交接顺序）\",\n            severity: \"blocking\",\n          })\n        }\n        if (ledger) {\n          violations.push({\n            code: \"ledger_order_unavailable\",\n            node: node.id,\n            detail:\n              \"该边的顺序无法用 ledger 独立取证（缺派发行或缺终态行）⇒ 退回后端自述时间戳判定\",\n            severity: \"info\",\n          })\n        }\n"
+    },
+    {
+      "path": "scripts/pipeline-handoff-check.ts",
+      "find": "}\n\nexport function checkTrial(trialDir: string, opts: CheckOptions = {}): {\n  violations: Violation[]\n  nodes: TrialNode[]\n  edges: { from: string; to: string }[]\n} {\n  const nodes: TrialNode[] = []\n\n  const nodeIds = listNodeDirs(trialDir)\n  if (nodeIds.length === 0) {\n    return {\n      violations: [\n        {\n          code: \"trial_empty\",\n          detail: \"trial 目录下没有节点目录（至少要有一个节点目录）\",\n          severity: \"blocking\",\n        },\n      ],\n      nodes,\n      edges: [],\n    }\n  }\n\n  // ── 逐节点解析 ──\n  for (const id of nodeIds) {\n    const dir = path.join(trialDir, id)\n    const node: TrialNode = { id, dir }\n    const resultPath = path.join(dir, \"RESULT.md\")\n    const manifestPath = path.join(dir, \"manifest.md\")\n    const briefPath = path.join(dir, \"brief-received.md\")\n    if (existsSync(resultPath)) node.result = parseResult(readFileSync(resultPath, \"utf8\"))\n    if (existsSync(manifestPath)) node.manifest = parseManifest(readFileSync(manifestPath, \"utf8\"))\n    if (existsSync(briefPath)) node.briefReceived = readFileSync(briefPath, \"utf8\")\n    nodes.push(node)\n  }\n\n  const r = evaluateTrialPredicates(nodes, {\n    trialDir,\n    ...(opts.maxBriefBytes !== undefined ? { maxBriefBytes: opts.maxBriefBytes } : {}),\n    ...(opts.ledgerText !== undefined ? { ledgerText: opts.ledgerText } : {}),\n  })\n  return { violations: r.violations, nodes, edges: r.edges }\n",
+      "replace": ""
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "    const shaA = shaOf(dir, \"A\")\n",
+      "replace": ""
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "          startedAt: \"2026-12-21T10:40:00Z\",\n          inputs: [{ nodeId: \"A\", manifestPath: \"A/manifest.md\" }],\n          carried: [{ nodeId: \"A\", decisionId: \"D1\" }],\n",
+      "replace": "          startedAt: \"2026-12-21T10:40:00Z\",\n          inputs: [{ nodeId: \"A\", manifestPath: \"../A/manifest.md\" }],\n          carried: [{ nodeId: \"A\", decisionId: \"D1\" }],\n"
+    },
+    {
+      "path": "tests/pipeline-handoff-check.test.ts",
+      "find": "          inputs: [{ nodeId: \"A\", manifestPath: \"A/manifest.md\" }],\n",
+      "replace": "          inputs: [{ nodeId: \"A\", manifestPath: \"../A/manifest.md\" }],\n"
     }
   ],
   "verify": {
