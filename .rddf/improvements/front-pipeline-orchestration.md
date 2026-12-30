@@ -1,5 +1,5 @@
 ---
-状态: "已立项（旧 P0 approved 已作废；待按 ADR v3 重走 P0）"
+状态: "✅ **已完成并归档**（2026-12-30 归档） · 原记录：已立项（旧 P0 approved 已作废；待按 ADR v3 重走 P0）"
 优先级: P1
 revision_count: 0
 ---
@@ -12,7 +12,7 @@ revision_count: 0
 
 ## metis 结论（2026-12-30，planner 侧固定审稿人；重写版 proposal 1 轮）
 
-审稿对象：按 ADR v3 重写的 `openspec/changes/front-pipeline-orchestration/proposal.md`（会话 `ses_d3d75508dffefqqwtoA09MHQTJ`）。
+审稿对象：按 ADR v3 重写的 `openspec/changes/front-pipeline-orchestration/proposal.md`（已归档 2026-12-30；`openspec/changes/archive/2026-12-30-front-pipeline-orchestration/`）（会话 `ses_d3d75508dffefqqwtoA09MHQTJ`）。
 
 - **采纳（已并入 proposal）**：AC-13/AC-14 拆 B-1（checker/映射侧）与 B-2（adapter 接线）；AC-13 去掉 `open_questions[]`（Phase A 合法载体 = 同步 `delegate` 旧 `outcome` + 可见文本；D2 结构化载体属 Phase B、本 change 不实施负向）；AC-01/02/07 注明 B-1 验证方式（纯函数单测，端到端归 B-2 的 AC-09）；新增 AC-06（D3.3 映射表逐格单测 + code 闭集/兜底 + D13.2 前 `verification≠verified`）；新增 AC-05（CLI 契约：子命令/入参/输出/exit code）；AC-03 补 ledger 不可读语义（EACCES/空文件/损坏/半行）与非 git `stateRoot` fail-closed；AC-03 补「只读/零 prompt/零写」可机判手段；AC-12/AC-15 去重（AC-15 只留棘轮与无第 6 工具）；AC-08 补 `supersedes` 不进 `input_refs` 依赖图 + 悬空引用判定；AC-01 `.gitignore` 核验 worktree 语义与「声明在案」落点（ADR D1 一致性）；AC-04 allowed roots 由 checker 与 runner 各执一次（B-1 验 checker 侧）；In Scope D1 的 B-2 细节标注归 AC-09；元事项补「复用 `scripts/pipeline-handoff-check.ts` 解析函数零改/末尾纯追加」与「回滚清单/registry 为 B-1 必交项」；AC-12 补 front 既有测试套件全绿（不触发 strangler）；AC-11 落守卫测试（schema 快照 + 无 `goal_key` 复用）。
 - **未采纳 / 后置**：B-2 的 `suspend`/节点间隙/首节点红灯断言已写入 AC-09 括注，但仍归 B-2 另批复验；性能/体积（节点数 × ledger 行数增长）仅作低优先记录，不设 AC。
