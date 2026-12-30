@@ -21,7 +21,7 @@
     },
     {
       "path": ".gitignore",
-      "find": "# ADR-front-pipeline-orchestration D1.2：内部 runner 的 run 根（运行态产物；ADR 要求 .gitignore 覆盖方可启动）\n.rddf/pipeline-runs/\n",
+      "find": "# ADR-front-pipeline-orchestration D1.2：内部 runner 的 run 根（运行态产物；ADR 要求 .gitignore 覆盖方可启动）\n.rddf/pipeline-runs/\n\n",
       "replace": ""
     },
     {
