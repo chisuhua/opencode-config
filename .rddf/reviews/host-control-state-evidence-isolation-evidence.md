@@ -106,3 +106,93 @@ git ls-files -- .rddf/state/pair.json .rddf/state/ledger.jsonl .rddf/state/role-
 
 非空 ⇒ 「③ 已跟踪暴露已激活」（`.gitignore` 对已跟踪文件无效）⇒ 提示人工处置。
 ⚠ 这是**监测**，不是闭合证明；⚠ 版本化 `.gitignore` 仍是缓解，**不**加消费侧路径黑名单（会吞掉后端对同路径的真实修改）。
+
+## 6) 运行时验证观测（真实委托 · 2026-12-31 · 一次真实模型调用 + scratch 仓）
+
+> **性质**：按本仓既有纪律（`docs/front-delegate-testing.md` §7/§8）——宿主行为（真实 session / 真实进程）**不在单测里假装能测**
+> ⇒ 真实环境跑一次并记录。**用户批准**：一次真实模型调用 + 一个 scratch 仓（2026-12-31）。
+
+### 6.1 观测设置
+
+```bash
+# scratch 仓（干净基线）
+mkdir -p /tmp/opencode/verify-scratch && git init -q && git commit -qm "init scratch"
+# 真实委托（front → dispatch → suspend），后台 session 隔离
+opencode run --session ses_verify_stamp_001 --agent front \
+  "用 dispatch 派一个工程任务到 /tmp/opencode/verify-scratch（任务：先 sleep 45 秒，再新建 smoke.txt），
+   派发成功后立刻用 suspend 挂起它；把 dispatch 与 suspend 的原始返回 JSON 原样贴出来"
+```
+
+### 6.2 实测结果（**真实进程**，非模拟）
+
+| 观测项 | 实测值 | 判读 |
+|---|---|---|
+| `dispatch` 返回 | `{"result":"accepted","task_handle":"v1_QvOHgQ3EZF9HBZ6L4VvC3FBu"}` | 异步派发面真实可用 |
+| `suspend` 返回 | `{"action":"suspend","result":"succeeded"}` | 挂起成功（真在跑时被打断） |
+| `sessions` 状态 | `suspended`（观测于 2026-12-31T14:15:54Z） | 槽位态正确 |
+| **实例戳**（宿主在 `suspend` 时写） | `<scratch>/.rddf/state/.instance-my-eci-group-poc-2846700-1798726549417.json`；内容 `{"pid":2846700,"host":"my-eci-group-poc","started_at":"2026-12-31T14:15:49.417Z"}` | ✅ **落点/文件名(host+pid)/内容三字段与实现一致**；**写在 legacy 路径 ⇒ phase=extension（默认）** ✓ |
+| 新位置落点 | `<scratch>/.git/info/rddf-instance-stamps/` **不存在** | 默认 phase=extension ⇒ 不写新位置 ✓（cutover 未启用） |
+| **Git 可见性** | `git status --porcelain` ⇒ `?? .rddf/` | ✅ **扩展期残余在真实运行下如实存在**（旧位置写是 Git 可见的）⇒ 与用户接受的残余 #4 一致 |
+| 判活 / 去重 / 槽位 | `pair.json`：`state=suspended`、`claim_gen=3`；`suspend` 成功 | ✅ `(host,pid)` 判活与去重在**真实进程**下工作正常 |
+
+### 6.3 **结构性不可达**的部分（如实登记，非本次配置问题）
+
+**观测不到** `A` / `U` / `out_of_scope_files` / `artifacts` / `no_work_evidence` 的真实取值，原因在**现行架构**：
+
+| 面 | 交付证据是否暴露 | 实例戳是否写入 |
+|---|---|---|
+| **异步控制面**（`dispatch` / `sessions` / `suspend` / `cancel`） | ❌ 返回是紧凑控制结果（`controlShapeOrUnknown(r, "suspend")`）⇒ **不含交付证据** | ✅ **写入**（`ensureInstanceStamp` 唯一调用点 = suspend / cancel） |
+| **同步 `delegate`** | ✅ 返回值含 `changed_files` / `changed_files_unattributed` / `out_of_scope_files` / `artifacts` / `no_work_evidence`（`DELEGATE_RESULT_FIELDS`） | ❌ 不写（同步面不调 `ensureInstanceStamp`） |
+| D13.2 的 `delivery_evidence` 信封面 | ❌ **未接工具面**（`submitAndWaitBuildTask` 无调用者；`front-switch-readiness.md:41` 记「未接工具面」⇒ 属 Phase B / G-1） | — |
+
+⇒ **戳写入面与证据暴露面在现行架构里不相交** ⇒ ADR 的 V1/V2「**穿过真实 delegate** 断言 A / U / `out_of_scope_files`」
+**在现行架构下无法在运行时闭合**（不是本次实现缺陷，而是**判据可达性**的事实）⇒
+**闭合路径 = Phase B 把 D13.2 的 `delivery_evidence` 接上工具面**（G-1）⇒ 届时异步 submit+wait 面同时暴露证据与（若同窗）戳不污染。
+⇒ 故本 change 的 V1/V2 证据维持「**组件级镜像（与真实 delegate 同函数、同过滤口径）+ 本次真实观测（戳面）**」，
+**不宣称**已完成真实链的 A/U 断言。
+
+### 6.4 与 ADR D5 矩阵的对应
+
+- 本次真实观测落在 **③ 类残余的「扩展期旧位置 Git 可见写」**格 ⇒ **残余如实存在**（可观测）✓。
+- 同步主链的「② 时序证明不进入窗口」格 ⇒ 需**同步 `delegate` 路径**的一次真实委托才能观测（本次未做，属另一次模型调用）。
+
+### 6.5 同步 `delegate` 路径的真实委托（2026-12-31 · 第二次真实调用，用户批准）
+
+> **目标**：观测 ADR D5 矩阵的 **② 时序证明不进入窗口** 格，与 V2「零交付委托仍须 `artifacts = 0` / `no_work_evidence = true`」
+> 在**真实 delegate** 下的取值（6.3 已证：异步控制面不暴露交付证据 ⇒ 只能在同步 `delegate` 返回值观测）。
+> **设置**：新 scratch 仓 `/tmp/opencode/verify-sync`（干净基线 `3d7b5b17…`），
+> `opencode run --session ses_verify_sync_001 --agent front` ⇒ 只用**同步 `delegate`** 派零交付任务
+> （任务：「只回复一句话说明不做任何文件改动，不调用任何写工具，不创建/修改任何文件」，`scope=["."]`）。
+
+**同步 `delegate` 原始返回（front 原样贴出）**：
+
+| 字段 | 实测值 | 判读 |
+|---|---|---|
+| `changed_files`（A） | `[]` | ✅ 宿主登记写入未进交付证据面 |
+| `changed_files_unattributed`（U） | `[]` | ✅ 无不可归因宿主噪声 |
+| `out_of_scope_files` | `[]` | ✅ 无误判越界 |
+| `artifacts` | `0` | ✅ V2 零交付条件① |
+| `no_work_evidence` | `true` | ✅ V2 零交付条件②（停住信号 = `model_switched: 1`，见下） |
+| `outcome` / `host_outcome` | `unverified` / `succeeded` | 与零交付判据一致 |
+| `evidence_base` / `evidence_head` | `3d7b5b17…` / `3d7b5b17…` | 窗口内无提交 |
+| `tool_calls` / `write_tool_calls` | `0` / `0` | 后端未写盘 |
+| `final_is_role_opening` / `model_switched` | `false` / `1` | 停住信号来自 token-plan 重试/降级 ⇒ 命中 `summarizeDelivery` 的 `stoppedEarly` |
+
+**独立旁证**：`<scratch>/.rddf/state/ledger.jsonl` 的 `settled` 行独立记录
+`changed_files: []` / `out_of_scope_files: []` / `no_work_evidence: true` / `model_switched: 1` ⇒ 与返回值一致。
+
+**② 时序证明（真实运行下成立）**：`git status --porcelain` 在 scratch 仓 ⇒ `?? .rddf/`
+⇒ 宿主在窗口内写的 `pair.json` / `role.json` / `ledger.jsonl` **Git 可见**（W2/W3 残余如实存在），
+**但三者均未进入 `changed_files` / `changed_files_unattributed` / `out_of_scope_files` / `artifacts`**
+⇒ **「同步主链的登记在 `statusBefore` 之前、收尾在 `statusAfter` 之后 ⇒ 本轮不进 A」在真实委托下成立** ✓。
+
+**再次印证 §6.3 的结构性结论**：`<scratch>/.rddf/state/.instance-*` **不存在** ⇒ 同步面**不写实例戳**
+⇒ 「戳写入面（异步控制面）」与「证据暴露面（同步 `delegate`）」确实不相交。
+
+### 6.6 §6 总口径
+
+| ADR V | 真实委托观测 | 组件级镜像 | 结论 |
+|---|---|---|---|
+| V1（扩展期残余如实） | ✅ §6.2 真实 suspend 写戳、legacy 路径、Git 可见 | ✅ V1 六格 | **已观测（残余如实存在）**；切 `cutover` 须按 runbook §5.1 门禁 |
+| V2（零交付 `artifacts=0` / `no_work_evidence=true`） | ✅ §6.5 同步 `delegate` 真实零交付 | ✅ V2 四前置态 + 扩展/切换判别力 | **已观测**；⚠ 真实链下的「**戳不污染 A/U**」仍受 §6.3 结构性不可达约束（两面不相交）⇒ 靠组件级镜像 + ② 时序证明共同覆盖，**不宣称**已在单一真实路径闭合 |
+| V3（判别力与不退化） | ✅ 判活/去重/槽位在真实进程下正常 | ✅ V3①–⑦ | 已覆盖 |

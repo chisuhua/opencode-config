@@ -31,4 +31,5 @@
   - [x] V3①（未提交/已提交两例，含本后端提交观测 ⇒ 进 A ⇒ 进 `out_of_scope_files`）、V3⑥（跨 host 残戳只删自身、他机戳保留、判活保守）、**退出接线子进程集成证据**（子进程退出后本进程戳被删）。
   - [x] AC7 反向证据面：`tests/instance-stamp-isolation.test.ts`——linked worktree 下主仓与该后端 workRoot 的 `git status` 都看不到戳。
   - [x] 运维 runbook：`.rddf/reviews/host-control-state-evidence-isolation-evidence.md` §5（cutover 退场清单 / 降级巡检 / 人工清理三类 / 消费警戒 / 只读监测）。
-  - [ ] 未闭：真实**工具调用级** delegate 全链（当前为组件级镜像：证据采集函数与真实 delegate 一致）；registry 条目转 `active`（阻塞于组清单 drill 互锁，另案裁定）
+  - [x] 真实运行时观测（2026-12-31 · 两次真实调用 + 两个 scratch 仓，证据见 `.rddf/reviews/host-control-state-evidence-isolation-evidence.md` §6）：① **异步 dispatch → suspend**：宿主在 suspend 时确实写戳（legacy 路径、host+pid 文件名、三字段正确）⇒ 扩展期残余 Git 可见如实存在；`(host,pid)` 判活/去重/槽位在真实进程下正常。② **同步 `delegate` 零交付**：`changed_files=[]` / `changed_files_unattributed=[]` / `out_of_scope_files=[]` / `artifacts=0` / `no_work_evidence=true` / `evidence_base==evidence_head`，而 `git status` 显示 `?? .rddf/` ⇒ **② 时序证明在真实委托下成立**（宿主控制面写 Git 可见但未进入交付证据面）✓
+  - [ ] 未闭：registry 条目转 `active`（阻塞于组清单 drill 互锁，另案裁定）；**单一真实路径同时「写戳 + 暴露 A/U」**结构性不可达（异步控制面不暴露证据、同步面不写戳；D13.2 的 `delivery_evidence` 信封未接工具面 ⇒ Phase B / G-1）⇒ 该格由「组件级镜像 + ② 时序真实观测」共同覆盖，**不宣称**已在单一真实路径闭合
