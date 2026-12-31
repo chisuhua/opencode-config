@@ -5,9 +5,10 @@
   "adr_related": [
     "docs/adr/ADR-front-stop-confirmation.md",
     "docs/adr/ADR-front-stop-ownership.md",
-    "docs/adr/ADR-front-cancel-release.md"
+    "docs/adr/ADR-front-cancel-release.md",
+    "docs/adr/ADR-host-control-state-evidence-isolation.md"
   ],
-  "notes": "退役 **G1 `delegate-slot-kernel`**（4 个机制一份清单 —— 内核不可拆）：`front-multi-backend` / `front-stop-confirmation` / `front-stop-ownership` / `front-cancel-release`。\n**退役面**：撤掉**异步派发面**（`dispatch` / `sessions` / `suspend` / `cancel` 四个工具 + 槽位生命周期 + 停机证据判据 + 归属版本 `claim_gen` + 取消释放门控）⇒ front / plan 只剩**同步 `delegate`**（单槽语义保留，由 `lib/delegate-core.ts` 承担）。\n**为什么四者一份清单**（实测内核链）：`cancel`（CR）直接调用 `waitStopped`（SC，`lib/delegate-async.ts:2369`）与 `releaseSlotAuthorized`（SO，`:2451`）；`markCancelPending`（CR，`:2575`）是 MB 的 reconcile 排除条件 ⇒ 拆开退役 ⇒ 另三者编译或判据破裂。\n**保留**：同步 `delegate` 的建/复用/投递/等待/outcome 全链（`lib/delegate-core.ts`）、pair-v2 槽位表、`role_class` / 写集（它们各有自己的机制与清单）。\n**退役的机械通道 = `retire[]`**（ADR 第 7 轮 / V16）：把这 4 条 registry 条目转 `retired`（`retired_at` = 执行日、`retired_evidence` = 各自的 ADR、撤 `watch` / `manifest_ref`），清单**同批自删**（退役后 `find` 必然不匹配 ⇒ 留着会让漂移守卫恒红）。⚠ **为什么不能用 `edits` 表达**：literal `find` 必须逐字锚定条目当前状态文本（`proving` / `active` 随证据流转）⇒ **状态自指**（实测：锚 `proving` 的 find 在回填证据转 `active` 后命中 0 次）⇒ 结构化操作按**身份**转态。\n⚠ **退役后**：front 失去「并发多任务 / 只读名册 / 暂停续接 / 证据门控终止」四种能力 ⇒ 只剩同步单发。这是**语义后果**，如实登记（不是遗漏）。 **2026-12-27（切面批 · D12 注册面切 D3）**：治理面（`prompts/front.md` / `prompts/plan.md` / `tests/config-guards.test.ts`）+ 机制面（`plugins/delegate.ts` 注册面切 D3 工厂 + `lib/delegate-async.ts` 的 D3 description / 注释块同步）+ 消费面（`docs/front-delegate-*.md` / `openspec/changes/build-side-orchestration-adr/design.md` / `.rddf/plans/build-side-orchestration-task5-p1.md`）同批落 ⇒ 清单锚点**逐份重切**（find 锚到当前内容，replace 保持回退目标；分块 ≤ 基线 maxLen，基线未抬）⇒ **清单内容实质改动** ⇒ 按 ADR D5 **撤 `last_drill` 退 `proving`**；下一步：同批隔离副本 drill → 回填 `last_drill{sha,at,result,content_hash}` → 转回 `active`。 ⚠ **已知债务（如实登记 · 未闭合）**：本组清单的**独立** drill 自 `build-side-orchestration` 落地起**结构性不可满足** —— 它删 `lib/delegate-async.ts`，而幸存的 `tests/front-d3-tool-surface.test.ts` 仍 import 该文件 ⇒ 副本必红；修它需把该测试并入本清单 `delete[]` ⇒ 与 `build-side-orchestration` 的 `delete[]` 构成**共享删除** ⇒ 两侧互锁 ⇒ **须另案裁定**（组清单合并 / 把 D3 载体移出被删文件 / 接受「两者同批回滚」）⇒ 本批**不改组清单的 `delete[]`** ⇒ 本组 `last_drill` **如实保持缺失 / `proving`**，债务登记于 `.rddf/reviews/front-switch-readiness.md` §7 与 `.rddf/reviews/front-switch-governance-review.md` §6-1。",
+  "notes": "退役 **G1 `delegate-slot-kernel`**（4 个机制一份清单 —— 内核不可拆）：`front-multi-backend` / `front-stop-confirmation` / `front-stop-ownership` / `front-cancel-release`。\n**退役面**：撤掉**异步派发面**（`dispatch` / `sessions` / `suspend` / `cancel` 四个工具 + 槽位生命周期 + 停机证据判据 + 归属版本 `claim_gen` + 取消释放门控）⇒ front / plan 只剩**同步 `delegate`**（单槽语义保留，由 `lib/delegate-core.ts` 承担）。\n**为什么四者一份清单**（实测内核链）：`cancel`（CR）直接调用 `waitStopped`（SC，`lib/delegate-async.ts:2369`）与 `releaseSlotAuthorized`（SO，`:2451`）；`markCancelPending`（CR，`:2575`）是 MB 的 reconcile 排除条件 ⇒ 拆开退役 ⇒ 另三者编译或判据破裂。\n**保留**：同步 `delegate` 的建/复用/投递/等待/outcome 全链（`lib/delegate-core.ts`）、pair-v2 槽位表、`role_class` / 写集（它们各有自己的机制与清单）。\n**退役的机械通道 = `retire[]`**（ADR 第 7 轮 / V16）：把这 4 条 registry 条目转 `retired`（`retired_at` = 执行日、`retired_evidence` = 各自的 ADR、撤 `watch` / `manifest_ref`），清单**同批自删**（退役后 `find` 必然不匹配 ⇒ 留着会让漂移守卫恒红）。⚠ **为什么不能用 `edits` 表达**：literal `find` 必须逐字锚定条目当前状态文本（`proving` / `active` 随证据流转）⇒ **状态自指**（实测：锚 `proving` 的 find 在回填证据转 `active` 后命中 0 次）⇒ 结构化操作按**身份**转态。\n⚠ **退役后**：front 失去「并发多任务 / 只读名册 / 暂停续接 / 证据门控终止」四种能力 ⇒ 只剩同步单发。这是**语义后果**，如实登记（不是遗漏）。 **2026-12-27（切面批 · D12 注册面切 D3）**：治理面（`prompts/front.md` / `prompts/plan.md` / `tests/config-guards.test.ts`）+ 机制面（`plugins/delegate.ts` 注册面切 D3 工厂 + `lib/delegate-async.ts` 的 D3 description / 注释块同步）+ 消费面（`docs/front-delegate-*.md` / `openspec/changes/build-side-orchestration-adr/design.md` / `.rddf/plans/build-side-orchestration-task5-p1.md`）同批落 ⇒ 清单锚点**逐份重切**（find 锚到当前内容，replace 保持回退目标；分块 ≤ 基线 maxLen，基线未抬）⇒ **清单内容实质改动** ⇒ 按 ADR D5 **撤 `last_drill` 退 `proving`**；下一步：同批隔离副本 drill → 回填 `last_drill{sha,at,result,content_hash}` → 转回 `active`。 ⚠ **已知债务（如实登记 · 未闭合）**：本组清单的**独立** drill 自 `build-side-orchestration` 落地起**结构性不可满足** —— 它删 `lib/delegate-async.ts`，而幸存的 `tests/front-d3-tool-surface.test.ts` 仍 import 该文件 ⇒ 副本必红；修它需把该测试并入本清单 `delete[]` ⇒ 与 `build-side-orchestration` 的 `delete[]` 构成**共享删除** ⇒ 两侧互锁 ⇒ **须另案裁定**（组清单合并 / 把 D3 载体移出被删文件 / 接受「两者同批回滚」）⇒ 本批**不改组清单的 `delete[]`** ⇒ 本组 `last_drill` **如实保持缺失 / `proving`**，债务登记于 `.rddf/reviews/front-switch-readiness.md` §7 与 `.rddf/reviews/front-switch-governance-review.md` §6-1。\n\n**2026-12-31（`host-control-state-evidence-isolation` 并入本组清单 · 用户决策）**：本 ADR 的机制（实例戳落点迁移 / 两阶段滚动协议 / D7 退出清理接线 / `.tmp-*` 缩小）**并入本组清单**（用户 2026-12-31 决策）⇒ ① `adr_related[]` 增该 ADR（⇒ M2 声明集 == 指向者 `adr_primary` 集）；② `delete[]` 增 `tests/instance-stamp-isolation.test.ts`（本机制新增的 V1–V3 夹具）；③ `edits[]` 增 **58 条**（把 `lib/delegate-core.ts` / `tests/delegate-core.test.ts` / `tests/delegate-commit-attribution.test.ts` / `.gitignore` 逐块回退到本机制落地前的形态）。⚠ **本组清单是「退役面」清单**（`retire[]` 退役 G1 四机制 + `delete[]` 删异步派发面）⇒ 本机制的实现面在 `lib/delegate-core.ts`（**与保留的同步 `delegate` 共用同一文件**）⇒ 回滚只能**逐块字面回退**（不可整文件删除）⇒ 上述 edits 即本机制的回滚面。⚠ **耦合代价（如实登记）**：同清单 ⇒ 一次 drill 同时回退「G1 退役」与「本机制」⇒ **单独回退本机制需另案拆分**。⚠ **drill 未跑**：本组 drill 自 `build-side-orchestration` 落地起**结构性不可满足**（`delete[]` 删 `lib/delegate-async.ts` ⇒ 依赖它的用例必红）⇒ 本机制条目只能停在 `proving`（`upstream_consumer` 债，与同组四条同形）⇒ 转 `active` 须先另案裁定该互锁。",
   "retire": [
     "front-multi-backend",
     "front-stop-confirmation",
@@ -19,7 +20,8 @@
     "tests/delegate-async.test.ts",
     "tests/probes/probe-cancel-release.ts",
     "scripts/mutate-cancel-release.sh",
-    ".rddf/rollback/delegate-slot-kernel.json"
+    ".rddf/rollback/delegate-slot-kernel.json",
+    "tests/instance-stamp-isolation.test.ts"
   ],
   "edits": [
     {
@@ -206,6 +208,296 @@
       "path": "tests/delegate-tool.test.ts",
       "find": "    expect(registered.sort()).toEqual([\n      \"cancelD3ToolDefinition\",\n      \"delegateToolDefinition\",\n      \"dispatchD3ToolDefinition\",\n      \"sessionsD3ToolDefinition\",\n      \"suspendD3ToolDefinition\",\n    ])\n",
       "replace": "    expect(registered.sort()).toEqual([\"delegateToolDefinition\"])\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "  } catch (e) {\n    // 默认不清理（保持历史行为）；role.json / role-claims.json / pair.json /\n    // writeRoleSession 等写入方显式传 cleanupOnError: true 缩小 .tmp-* 残留（ADR-host-control-state-evidence-isolation D4/AC5）。\n    // ⚠ 非闭合：崩溃/SIGKILL 窗口或清理失败仍可残留 .tmp-*；AC5 需如实验证。\n",
+      "replace": "  } catch (e) {\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "    if (opts.cleanupOnError) {\n",
+      "replace": "    // ⚠ 默认 **不** 清理（保持既有 pair.json / ledger.jsonl 写入方行为不变）；\n    //    role.json / role-claims.json 的写入方显式传 true（AC5：无 `.tmp-*` 残留）。\n    if (opts.cleanupOnError) {\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "  //   派发动作不得改写它 —— 否则一次派发就把主会话身份抹成 builder（旧 `??` 回填正是这个洞）。\n  writeJsonAtomic(roleFile, role, { cleanupOnError: true })\n",
+      "replace": "  //   派发动作不得改写它 —— 否则一次派发就把主会话身份抹成 builder（旧 `??` 回填正是这个洞）。\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "}\n\n/**\n * 会话角色分区写入（**调用方必须已持有 `.role.lock`**）—— handoff 专用（ADR-model-fallback-handoff-tier D7）。\n",
+      "replace": "  writeJsonAtomic(roleFile, role)\n}\n\n/**\n * 会话角色分区写入（**调用方必须已持有 `.role.lock`**）—— handoff 专用（ADR-model-fallback-handoff-tier D7）。\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "  const pairFile = path.join(root, \".rddf\", \"state\", \"pair.json\")\n  writeJsonAtomic(pairFile, { version: \"pair-v2\", pairs }, { cleanupOnError: true })\n",
+      "replace": "  const pairFile = path.join(root, \".rddf\", \"state\", \"pair.json\")\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "}\n\n/** ledger 行（JSONL）追加；调用方必须已持有 `.role.lock`。 */\n",
+      "replace": "  writeJsonAtomic(pairFile, { version: \"pair-v2\", pairs })\n}\n\n/** ledger 行（JSONL）追加；调用方必须已持有 `.role.lock`。 */\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "    if (extra?.role_class !== undefined) pairs[sessionID].role_class = extra.role_class\n    writeJsonAtomic(pairFile, { version: \"pair-v2\", pairs }, { cleanupOnError: true })\n",
+      "replace": "    if (extra?.role_class !== undefined) pairs[sessionID].role_class = extra.role_class\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "\n    if (kind === \"engineering\") {\n",
+      "replace": "    writeJsonAtomic(pairFile, { version: \"pair-v2\", pairs })\n\n    if (kind === \"engineering\") {\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "\n// ─────────────────── 跨实例 tripwire：实例戳（`ADR-front-stop-ownership` D2 + `ADR-host-control-state-evidence-isolation` D1/D2/D7）───────────────────\n",
+      "replace": "\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "//\n// 目的：把「多实例部署」从**约定**变成**机器可判**。\n",
+      "replace": "// ─────────────────── 跨实例 tripwire：实例戳（`ADR-front-stop-ownership` D2）───────────────────\n//\n// 目的：把「多实例部署」从**约定**变成**机器可判**。\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "//\n// 目的：把「多实例部署」从**约定**变成**机器可判**。\n",
+      "replace": "//\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "//\n// 落点（D1）：目标 = `<common-dir(stateRoot)>/info/rddf-instance-stamps/`（Git 不可见）。\n",
+      "replace": "// 目的：把「多实例部署」从**约定**变成**机器可判**。戳文件：`<stateRoot>/.rddf/state/.instance-<pid>-<uuid>.json`。\n//\n// 落点（D1）：目标 = `<common-dir(stateRoot)>/info/rddf-instance-stamps/`（Git 不可见）。\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "//\n// 落点（D1）：目标 = `<common-dir(stateRoot)>/info/rddf-instance-stamps/`（Git 不可见）。\n// 解析基准 = stateRoot；单一真源 = absoluteGitCommonDir(stateRoot)（禁止重写第二份）。\n// 非标准可见布局（common dir 落在 worktree 可见区域）=> 写旧 `<stateRoot>/.rddf/state/`\n// 并返回 instance_stamp_degraded（返回值 + 诊断日志，不静默、不进 front 文案）。\n// 非 git 目录（无 common dir）=> 回旧路径（无 Git 证据面）。\n",
+      "replace": "//\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "//\n// 两阶段滚动（D2）：默认 extension（写旧、读旧+新）；cutover（写新、读旧+新）；\n",
+      "replace": "// **存活判定 = 同 host 且 pid 存活**（**不以 mtime/TTL 判死** ⇒ 不会把「活着但空闲的实例」\n// 误判成单实例 —— 那正是本篇要防的假停机方向）；跨 host 视为存活（保守 ⇒ 可能长期钉住\n// 严格模式 ⇒ 人工删戳是出口）。mtime 只用于诊断，**不参与判定**。\n//\n// 两阶段滚动（D2）：默认 extension（写旧、读旧+新）；cutover（写新、读旧+新）；\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "//\n// 两阶段滚动（D2）：默认 extension（写旧、读旧+新）；cutover（写新、读旧+新）；\n// 阶段配置 `<stateRoot>/.rddf/state/instance-stamp-phase`（一行 extension/cutover）。\n// 不双写。读合并两位置后按 (host,pid) 去重；判活规则不变。\n//\n// **存活判定 = 同 host 且 pid 存活**（不以 mtime/TTL 判死）；跨 host 视为存活（保守）。\n// mtime 只用于诊断，不参与判定。**按 (host,pid) 去重**（同进程多枚戳只算一个）。\n",
+      "replace": "//\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "\nconst INSTANCE_STAMP_PREFIX = \".instance-\"\n",
+      "replace": "// **按 `(host, pid)` 去重**：同一进程在多个 location 各加载一次插件 ⇒ 会写出多枚戳 ⇒\n// 若按戳计数就会把**单实例**误判成多实例（这是默认加载形态，不是边角）。\n\nconst INSTANCE_STAMP_PREFIX = \".instance-\"\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "const INSTANCE_STAMP_PREFIX = \".instance-\"\nconst INSTANCE_STAMP_DIR_NAME = \"rddf-instance-stamps\"\nconst INSTANCE_STAMP_PHASE_FILE = \"instance-stamp-phase\"\n\nexport type InstanceStampPhase = \"extension\" | \"cutover\"\n",
+      "replace": "const INSTANCE_STAMP_PREFIX = \".instance-\"\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "\nexport type InstanceStampHealth = {\n  instance_stamp_degraded: boolean\n  reason?: string\n  phase: InstanceStampPhase\n  writeDir: string\n}\n\nfunction sanitizeHostForFile(host: string): string {\n  const safe = host.replace(/[^A-Za-z0-9._-]+/g, \"_\").replace(/^_+|_+$/g, \"\")\n  return safe || \"unknown-host\"\n}\n\nfunction legacyInstanceStampDir(stateRoot: string): string {\n",
+      "replace": "\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "  return path.join(stateRoot, \".rddf\", \"state\")\n",
+      "replace": "function instanceStampDir(stateRoot: string): string {\n  return path.join(stateRoot, \".rddf\", \"state\")\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "\nfunction instanceStampPhaseFile(stateRoot: string): string {\n  return path.join(legacyInstanceStampDir(stateRoot), INSTANCE_STAMP_PHASE_FILE)\n}\n\n/** 阶段配置（D2）：显式配置；默认 extension（保守）。 */\nexport function readInstanceStampPhase(stateRoot: string): InstanceStampPhase {\n",
+      "replace": "\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "  try {\n    const raw = readFileSync(instanceStampPhaseFile(stateRoot), \"utf8\").trim().toLowerCase()\n",
+      "replace": "function instanceStampFiles(stateRoot: string): string[] {\n  try {\n    const raw = readFileSync(instanceStampPhaseFile(stateRoot), \"utf8\").trim().toLowerCase()\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "  try {\n    const raw = readFileSync(instanceStampPhaseFile(stateRoot), \"utf8\").trim().toLowerCase()\n    if (raw === \"cutover\") return \"cutover\"\n  } catch {\n    /* 缺失/不可读 => extension */\n  }\n  return \"extension\"\n}\n\nfunction isPathInside(parent: string, child: string): boolean {\n  const rel = path.relative(path.resolve(parent), path.resolve(child))\n  return rel === \"\" || (!rel.startsWith(\"..\" + path.sep) && rel !== \"..\" && !path.isAbsolute(rel))\n}\n\n/**\n * common-dir/info 下的新落点是否对 worktree 可见（非标准可见布局）。\n * 标准布局：commonDir 在 `.git`（或 `.git/modules/...`）内 => 不可见。\n * 非标准（separate-git-dir 指向仓内可见路径等）=> 候选落点可能被 git status 看见。\n */\nfunction isVisibleStampLayout(stateRoot: string, candidateDir: string): boolean {\n  const commonDir = absoluteGitCommonDir(stateRoot)\n  if (!commonDir) return false\n  // commonDir 本身若位于某个 worktree 的可见区域（不在 .git 内），则视为可见布局。\n  // 判定：优先用 stateRoot 的 toplevel；若 candidate 在 toplevel 内但 toplevel 的 .git 不是 commonDir 的祖先/本身，则可能是 separate-git-dir 可见布局。\n  const top = gitTopLevel(stateRoot)\n  if (!top) return false\n  if (!isPathInside(top, candidateDir)) return false\n  // candidate 在 worktree 内：若 commonDir 位于 <top>/.git 下则不可见（标准/linked worktree/submodule）。\n  const dotGit = path.join(top, \".git\")\n  if (isPathInside(dotGit, commonDir)) return false\n  // commonDir 在 worktree 内但不在 .git 下 => 可见布局（separate-git-dir 指仓内等）。\n  return true\n}\n\nexport function resolveInstanceStampTarget(stateRoot: string): {\n  writeDir: string\n  readDirs: string[]\n  degraded: boolean\n  reason?: string\n  phase: InstanceStampPhase\n} {\n  const phase = readInstanceStampPhase(stateRoot)\n  const legacyDir = legacyInstanceStampDir(stateRoot)\n  const commonDir = absoluteGitCommonDir(stateRoot)\n  if (!commonDir) {\n    // 非 git 目录：无 common dir，无 Git 证据面 => 回旧路径（不算 degraded）。\n    return { writeDir: legacyDir, readDirs: [legacyDir], degraded: false, reason: \"non-git\", phase }\n  }\n  const newDir = path.join(commonDir, \"info\", INSTANCE_STAMP_DIR_NAME)\n  if (isVisibleStampLayout(stateRoot, newDir)) {\n    // 非标准可见布局：继续写旧路径 + 暴露 degraded（不得静默）。\n    return { writeDir: legacyDir, readDirs: [legacyDir, newDir], degraded: true, reason: \"visible-layout\", phase }\n  }\n  const writeDir = phase === \"cutover\" ? newDir : legacyDir\n  const readDirs = writeDir === newDir ? [newDir, legacyDir] : [legacyDir, newDir]\n  return { writeDir, readDirs, degraded: false, phase }\n}\n\nfunction listStampFilesInDir(dir: string): string[] {\n  try {\n",
+      "replace": "  try {\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "  try {\n    return readdirSync(dir).filter((f) => f.startsWith(INSTANCE_STAMP_PREFIX) && f.endsWith(\".json\"))\n",
+      "replace": "  try {\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "  } catch {\n    return []\n  }\n}\n\nfunction ownStampPrefix(): string {\n",
+      "replace": "    return readdirSync(instanceStampDir(stateRoot)).filter((f) => f.startsWith(INSTANCE_STAMP_PREFIX) && f.endsWith(\".json\"))\n  } catch {\n    return []\n  }\n}\n\nfunction ownStampPrefix(): string {\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "\nfunction ownStampPrefix(): string {\n  return `${INSTANCE_STAMP_PREFIX}${sanitizeHostForFile(os.hostname())}-${process.pid}-`\n}\n\nfunction legacyOwnStampPrefix(): string {\n  // 兼容旧文件名：.instance-<pid>-<ts>.json（无 host 段）\n  return `${INSTANCE_STAMP_PREFIX}${process.pid}-`\n}\n\nfunction isOwnStampFile(name: string): boolean {\n  return name.startsWith(ownStampPrefix()) || name.startsWith(legacyOwnStampPrefix())\n}\n\n// D7 接线：进程退出时清理本进程写过的实例戳（只删自身 (host,pid)）。\nconst stampedRoots = new Set<string>()\nlet stampExitHookRegistered = false\n\nfunction registerStampExitHook(): void {\n  if (stampExitHookRegistered) return\n  stampExitHookRegistered = true\n  process.once(\"exit\", () => {\n    for (const root of stampedRoots) {\n      try {\n        removeInstanceStamp(root)\n      } catch {\n        /* exit 时清理失败不影响主流程 */\n      }\n    }\n  })\n}\n\n/** 写/刷新**本进程**在 `stateRoot` 的实例戳（一个 (host,pid) 一枚；ENOENT ⇒ 重建）。 */\nexport function ensureInstanceStamp(stateRoot: string): InstanceStampHealth {\n  const target = resolveInstanceStampTarget(stateRoot)\n  const health: InstanceStampHealth = {\n    instance_stamp_degraded: target.degraded,\n    reason: target.reason,\n    phase: target.phase,\n    writeDir: target.writeDir,\n  }\n  if (target.degraded) {\n    console.warn(\n      `[delegate-core] instance_stamp_degraded=1 reason=${target.reason ?? \"unknown\"} stateRoot=${stateRoot} writeDir=${target.writeDir}`,\n    )\n  }\n",
+      "replace": "\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "  try {\n    mkdirSync(target.writeDir, { recursive: true })\n",
+      "replace": "/** 写/刷新**本进程**在 `stateRoot` 的实例戳（一个 pid 一枚；ENOENT ⇒ 重建）。 */\nexport function ensureInstanceStamp(stateRoot: string): void {\n  const dir = instanceStampDir(stateRoot)\n  try {\n    mkdirSync(target.writeDir, { recursive: true })\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "  try {\n    mkdirSync(target.writeDir, { recursive: true })\n    const existing = listStampFilesInDir(target.writeDir).find((f) => isOwnStampFile(f))\n    const file = path.join(target.writeDir, existing ?? `${ownStampPrefix()}${Date.now()}.json`)\n",
+      "replace": "  try {\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "    if (!existing) {\n      writeFileSync(\n",
+      "replace": "    mkdirSync(dir, { recursive: true })\n    const prefix = `${INSTANCE_STAMP_PREFIX}${process.pid}-`\n    const existing = instanceStampFiles(stateRoot).find((f) => f.startsWith(prefix))\n    const file = path.join(dir, existing ?? `${prefix}${Date.now()}.json`)\n    if (!existing) {\n      writeFileSync(\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "    }\n    stampedRoots.add(path.resolve(stateRoot))\n    registerStampExitHook()\n",
+      "replace": "    }\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "  }\n  return health\n",
+      "replace": "  }\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "\n/** 删除**本进程**在 `stateRoot` 的实例戳（只删自身 (host,pid)）。 */\n",
+      "replace": "\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "export function removeInstanceStamp(stateRoot: string): void {\n",
+      "replace": "/** 删除**本进程**在 `stateRoot` 的实例戳（进程退出时调用）。 */\nexport function removeInstanceStamp(stateRoot: string): void {\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "export function removeInstanceStamp(stateRoot: string): void {\n  const target = resolveInstanceStampTarget(stateRoot)\n  // D7：只删本 (host,pid) 的戳；不双删旧位置（旧已跟踪戳删除是可见变更）。\n  // 只在“写入目标目录”清理本进程戳。新位置（git-invisible）上的本进程旧戳\n  // 也安全可删（不产生 git 可见变更）—— 仅当它不是 legacy 可见写入面时。\n  const legacyDir = legacyInstanceStampDir(stateRoot)\n  const dirs = new Set<string>([target.writeDir])\n  for (const d of target.readDirs) {\n    if (d !== legacyDir) dirs.add(d) // 新位置可安全清理本进程戳；legacy 不自动删\n  }\n  for (const dir of dirs) {\n    try {\n      for (const f of listStampFilesInDir(dir)) {\n        if (isOwnStampFile(f)) rmSync(path.join(dir, f), { force: true })\n      }\n    } catch {\n      /* 清理失败不影响主流程（残留戳按 pid 存活判定 ⇒ 进程死了自然不算） */\n",
+      "replace": "export function removeInstanceStamp(stateRoot: string): void {\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "    }\n  }\n}\n\n/**\n * 是否**多实例**部署（≥2 个**存活**的 `(host, pid)`）。\n",
+      "replace": "  try {\n    const prefix = `${INSTANCE_STAMP_PREFIX}${process.pid}-`\n    for (const f of instanceStampFiles(stateRoot)) {\n      if (f.startsWith(prefix)) rmSync(path.join(instanceStampDir(stateRoot), f), { force: true })\n    }\n  }\n}\n\n/**\n * 是否**多实例**部署（≥2 个**存活**的 `(host, pid)`）。\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "  }\n}\n\n/**\n * 是否**多实例**部署（≥2 个**存活**的 `(host, pid)`）。\n",
+      "replace": "  } catch {\n    /* 清理失败不影响主流程（残留戳按 pid 存活判定 ⇒ 进程死了自然不算） */\n  }\n}\n\n/**\n * 是否**多实例**部署（≥2 个**存活**的 `(host, pid)`）。\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": " * ⚠️ 按 `(host, pid)` **去重**（同进程多枚戳只算一个）⇒ 单实例多插件副本不误判。\n * 读取合并旧+新位置（D2）。\n",
+      "replace": " * ⚠️ 按 `(host, pid)` **去重**（同进程多枚戳只算一个）⇒ 单实例多插件副本不误判。\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "export function detectForeignInstances(stateRoot: string): boolean {\n  const target = resolveInstanceStampTarget(stateRoot)\n",
+      "replace": "export function detectForeignInstances(stateRoot: string): boolean {\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "  const alive = new Set<string>()\n  for (const dir of target.readDirs) {\n    for (const f of listStampFilesInDir(dir)) {\n      try {\n        const raw = readFileSync(path.join(dir, f), \"utf8\")\n        const meta = JSON.parse(raw) as { pid?: number; host?: string }\n        const pid = typeof meta.pid === \"number\" ? meta.pid : Number(f.slice(INSTANCE_STAMP_PREFIX.length).split(\"-\")[0])\n        if (!Number.isFinite(pid)) continue\n        const host = typeof meta.host === \"string\" && meta.host ? meta.host : os.hostname()\n        const key = `${host}:${pid}`\n        if (alive.has(key)) continue\n        const isAlive = host === os.hostname() ? pidAlive(pid) : true\n        if (isAlive) alive.add(key)\n      } catch {\n        /* 坏戳忽略（不据此判多实例） */\n      }\n",
+      "replace": "  const alive = new Set<string>()\n"
+    },
+    {
+      "path": "lib/delegate-core.ts",
+      "find": "    }\n  }\n  return alive.size > 1\n",
+      "replace": "  for (const f of instanceStampFiles(stateRoot)) {\n    try {\n      const raw = readFileSync(path.join(instanceStampDir(stateRoot), f), \"utf8\")\n      const meta = JSON.parse(raw) as { pid?: number; host?: string }\n      const pid = typeof meta.pid === \"number\" ? meta.pid : Number(f.slice(INSTANCE_STAMP_PREFIX.length).split(\"-\")[0])\n      if (!Number.isFinite(pid)) continue\n      const host = typeof meta.host === \"string\" && meta.host ? meta.host : os.hostname()\n      const key = `${host}:${pid}`\n      if (alive.has(key)) continue\n      const isAlive = host === os.hostname() ? pidAlive(pid) : true\n      if (isAlive) alive.add(key)\n    } catch {\n      /* 坏戳忽略（不据此判多实例） */\n    }\n  }\n  return alive.size > 1\n"
+    },
+    {
+      "path": "tests/delegate-core.test.ts",
+      "find": "  symlinkSync,\n  chmodSync,\n",
+      "replace": "  symlinkSync,\n"
+    },
+    {
+      "path": "tests/delegate-core.test.ts",
+      "find": "import path from \"node:path\"\nimport os from \"node:os\"\n",
+      "replace": "import path from \"node:path\"\n"
+    },
+    {
+      "path": "tests/delegate-core.test.ts",
+      "find": "\nimport { acquireLease, switchRole } from \"../lib/role-lease.ts\"\n",
+      "replace": "\n"
+    },
+    {
+      "path": "tests/delegate-core.test.ts",
+      "find": "  writeJsonAtomic,\n  writeRoleSession,\n  writePairs,\n  ensureInstanceStamp,\n  removeInstanceStamp,\n  detectForeignInstances,\n  resolveInstanceStampTarget,\n  readInstanceStampPhase,\n",
+      "replace": "  writeJsonAtomic,\n"
+    },
+    {
+      "path": "tests/delegate-core.test.ts",
+      "find": "})\n\ndescribe(\"instance stamp isolation (ADR-host-control-state-evidence-isolation D1/D2)\", () => {\n  test(\"D1: standard layout resolves to common-dir/info/rddf-instance-stamps and is git-invisible target\", () => {\n    const dir = gitRepo(\"stamp-d1-standard\")\n    const target = resolveInstanceStampTarget(dir)\n    expect(target.degraded).toBe(false)\n    expect(target.phase).toBe(\"extension\")\n    expect(target.writeDir).toBe(path.join(dir, \".rddf\", \"state\")) // extension default => write old\n    expect(target.readDirs[0]).toBe(path.join(dir, \".rddf\", \"state\"))\n    expect(target.readDirs[1]).toBe(path.join(dir, \".git\", \"info\", \"rddf-instance-stamps\"))\n  })\n\n  test(\"D1/AC8: cutover phase writes new location; extension is default; rollback by config\", () => {\n    const dir = gitRepo(\"stamp-d1-phase\")\n    const phaseFile = path.join(dir, \".rddf\", \"state\", \"instance-stamp-phase\")\n    mkdirSync(path.dirname(phaseFile), { recursive: true })\n    // default extension\n    expect(readInstanceStampPhase(dir)).toBe(\"extension\")\n    // construct cutover\n    writeFileSync(phaseFile, \"cutover\\n\")\n    expect(readInstanceStampPhase(dir)).toBe(\"cutover\")\n    const cut = resolveInstanceStampTarget(dir)\n    expect(cut.phase).toBe(\"cutover\")\n    expect(cut.writeDir).toBe(path.join(dir, \".git\", \"info\", \"rddf-instance-stamps\"))\n    expect(cut.readDirs[0]).toBe(path.join(dir, \".git\", \"info\", \"rddf-instance-stamps\"))\n    // rollback\n    writeFileSync(phaseFile, \"extension\\n\")\n    const back = resolveInstanceStampTarget(dir)\n    expect(back.phase).toBe(\"extension\")\n    expect(back.writeDir).toBe(path.join(dir, \".rddf\", \"state\"))\n  })\n\n  test(\"D1: non-git dir falls back to old path (no degraded, no git evidence surface)\", () => {\n    const dir = path.join(TMP, \"stamp-nongit\")\n    mkdirSync(dir, { recursive: true })\n    const target = resolveInstanceStampTarget(dir)\n    expect(target.degraded).toBe(false)\n    expect(target.reason).toBe(\"non-git\")\n    expect(target.writeDir).toBe(path.join(dir, \".rddf\", \"state\"))\n    expect(target.readDirs).toEqual([path.join(dir, \".rddf\", \"state\")])\n  })\n\n  test(\"D1: filename encodes host and remove only deletes own (host,pid) stamp\", () => {\n    const dir = gitRepo(\"stamp-hostname\")\n    const health = ensureInstanceStamp(dir)\n    expect(health.instance_stamp_degraded).toBe(false)\n    const legacyDir = path.join(dir, \".rddf\", \"state\")\n",
+      "replace": "})\n"
+    },
+    {
+      "path": "tests/delegate-core.test.ts",
+      "find": "})\n    const files = (require(\"node:fs\").readdirSync(legacyDir) as string[]).filter((f: string) => f.startsWith(\".instance-\") && f.endsWith(\".json\"))\n    expect(files.length).toBe(1)\n    // filename contains host\n    expect(files[0]).toContain(os.hostname().replace(/[^A-Za-z0-9._-]+/g, \"_\"))\n    // plant a fake \"other pid\" stamp in same dir; removeInstanceStamp must not delete it\n    const other = path.join(legacyDir, `.instance-${os.hostname()}-99999999-1.json`)\n    writeFileSync(other, JSON.stringify({ pid: 99999999, host: os.hostname() }) + \"\\n\")\n    removeInstanceStamp(dir)\n    const filesAfter = (require(\"node:fs\").readdirSync(legacyDir) as string[]).filter((f: string) => f.startsWith(\".instance-\") && f.endsWith(\".json\"))\n    expect(filesAfter).toEqual([path.basename(other)])\n  })\n\n  test(\"AC8: degraded health state is observable via return value + diagnostic log (not silent)\", () => {\n    // visible layout: separate-git-dir INSIDE worktree => candidate stamp dir is git-visible\n    const dir = path.join(TMP, \"stamp-visible-layout\")\n    mkdirSync(dir, { recursive: true })\n    const sep = path.join(dir, \"sepgit\") // inside worktree (visible layout)\n    execFileSync(\"git\", [\"init\", \"-q\", \"--separate-git-dir\", sep, \".\"], { cwd: dir })\n    const target = resolveInstanceStampTarget(dir)\n    expect(target.degraded).toBe(true)\n    expect(target.reason).toBe(\"visible-layout\")\n    expect(target.writeDir).toBe(path.join(dir, \".rddf\", \"state\")) // fallback to old\n\n    const warns: string[] = []\n    const orig = console.warn\n    console.warn = (...args: any[]) => { warns.push(args.join(\" \")) }\n    try {\n      const h = ensureInstanceStamp(dir)\n      expect(h.instance_stamp_degraded).toBe(true)\n      expect(h.reason).toBe(\"visible-layout\")\n    } finally {\n      console.warn = orig\n    }\n    expect(warns.some((w) => w.includes(\"instance_stamp_degraded=1\") && w.includes(\"visible-layout\"))).toBe(true)\n    // stamp was written to legacy (fallback) dir\n    const legacy = path.join(dir, \".rddf\", \"state\")\n    const files = (require(\"node:fs\").readdirSync(legacy) as string[]).filter((f: string) => f.startsWith(\".instance-\"))\n    expect(files.length).toBeGreaterThanOrEqual(1)\n  })\n\n  test(\"D2/AC1 (partial): detect merges old+new and dedupes by (host,pid); cutover writes new location\", () => {\n    const dir = gitRepo(\"stamp-merge\")\n    // extension: ensure writes legacy\n    const h1 = ensureInstanceStamp(dir)\n    expect(h1.writeDir).toBe(path.join(dir, \".rddf\", \"state\"))\n",
+      "replace": "})\n"
+    },
+    {
+      "path": "tests/delegate-core.test.ts",
+      "find": "})\n    // plant a cross-host stamp in NEW location to prove read merges both dirs\n    const newDir = path.join(dir, \".git\", \"info\", \"rddf-instance-stamps\")\n    mkdirSync(newDir, { recursive: true })\n    writeFileSync(path.join(newDir, \".instance-otherhost-99999997-1.json\"), JSON.stringify({ pid: 99999997, host: \"other-host-x\", started_at: new Date().toISOString() }) + \"\\n\")\n    expect(detectForeignInstances(dir)).toBe(true) // own (legacy) + other (new) => 2\n\n    // cutover: writes to new location\n    const phaseFile = path.join(dir, \".rddf\", \"state\", \"instance-stamp-phase\")\n    writeFileSync(phaseFile, \"cutover\\n\")\n    const dir2 = gitRepo(\"stamp-cutover\")\n    const phase2 = path.join(dir2, \".rddf\", \"state\", \"instance-stamp-phase\")\n    mkdirSync(path.dirname(phase2), { recursive: true })\n    writeFileSync(phase2, \"cutover\\n\")\n    const h2 = ensureInstanceStamp(dir2)\n    expect(h2.phase).toBe(\"cutover\")\n    expect(h2.writeDir).toBe(path.join(dir2, \".git\", \"info\", \"rddf-instance-stamps\"))\n    const newFiles = (require(\"node:fs\").readdirSync(h2.writeDir) as string[]).filter((f: string) => f.startsWith(\".instance-\"))\n    expect(newFiles.length).toBe(1)\n    // legacy should have no stamp for this process (we wrote only to new)\n    const legacyDir2 = path.join(dir2, \".rddf\", \"state\")\n    const legacyFiles = (require(\"node:fs\").readdirSync(legacyDir2) as string[]).filter((f: string) => f.startsWith(\".instance-\"))\n    expect(legacyFiles.length).toBe(0)\n  })\n\n  test(\"D1: submodule stateRoot (superproject) resolves to superproject common-dir\", () => {\n    // Create superproject + submodule; stateRoot for submodule work is superproject.\n    const superp = gitRepo(\"stamp-super\")\n    execFileSync(\"git\", [\"config\", \"user.email\", \"t@t.com\"], { cwd: superp })\n    execFileSync(\"git\", [\"config\", \"user.name\", \"t\"], { cwd: superp })\n    writeFileSync(path.join(superp, \"f.txt\"), \"x\")\n    execFileSync(\"git\", [\"add\", \".\"], { cwd: superp })\n    execFileSync(\"git\", [\"commit\", \"-m\", \"init\", \"--no-gpg-sign\"], { cwd: superp })\n    // create a local submodule-like setup via git clone --separate not trivial;\n    // instead validate the key property: resolveInstanceStampTarget uses absoluteGitCommonDir(stateRoot)\n    // so passing superproject as stateRoot yields superproject's .git/info/rddf-instance-stamps.\n    const target = resolveInstanceStampTarget(superp)\n    expect(target.readDirs).toContain(path.join(superp, \".git\", \"info\", \"rddf-instance-stamps\"))\n",
+      "replace": "})\n"
+    },
+    {
+      "path": "tests/delegate-core.test.ts",
+      "find": "})\n    expect(target.degraded).toBe(false)\n  })\n})\n\ndescribe(\"instance stamp isolation AC2/AC3 (evidence invariants)\", () => {\n  test(\"AC2 (cutover, standard layout): old dir gets no new stamp; pre-existing old stamp unchanged; new stamp generated\", () => {\n    const dir = gitRepo(\"stamp-ac2-cutover\")\n    const stateDir = path.join(dir, \".rddf\", \"state\")\n    mkdirSync(stateDir, { recursive: true })\n    // pre-existing old stamp (untouched) with fixed mtime\n    const pre = path.join(stateDir, \".instance-oldhost-111-100.json\")\n    writeFileSync(pre, JSON.stringify({ pid: 111, host: \"oldhost\", started_at: \"2020-01-01T00:00:00Z\" }) + \"\\n\")\n    const fixed = new Date(\"2020-01-01T00:00:00Z\")\n    utimesSync(pre, fixed, fixed)\n    const beforeContent = readFileSync(pre, \"utf8\")\n    const beforeMtime = require(\"node:fs\").statSync(pre).mtimeMs\n\n    // switch to cutover\n    writeFileSync(path.join(stateDir, \"instance-stamp-phase\"), \"cutover\\n\")\n\n    const h = ensureInstanceStamp(dir)\n    expect(h.phase).toBe(\"cutover\")\n    expect(h.instance_stamp_degraded).toBe(false)\n    expect(h.writeDir).toBe(path.join(dir, \".git\", \"info\", \"rddf-instance-stamps\"))\n\n    // old dir: no NEW instance stamp files (only the pre-existing one)\n    const oldStamps = (require(\"node:fs\").readdirSync(stateDir) as string[]).filter((f: string) => f.startsWith(\".instance-\") && f.endsWith(\".json\"))\n    expect(oldStamps).toEqual([\".instance-oldhost-111-100.json\"])\n    // pre-existing file unchanged (content + mtime)\n    expect(readFileSync(pre, \"utf8\")).toBe(beforeContent)\n    expect(require(\"node:fs\").statSync(pre).mtimeMs).toBe(beforeMtime)\n\n    // new stamp exists in new location\n    const newDir = path.join(dir, \".git\", \"info\", \"rddf-instance-stamps\")\n    const newStamps = (require(\"node:fs\").readdirSync(newDir) as string[]).filter((f: string) => f.startsWith(\".instance-\") && f.endsWith(\".json\"))\n    expect(newStamps.length).toBe(1)\n    expect(newStamps[0]).toContain(os.hostname().replace(/[^A-Za-z0-9._-]+/g, \"_\"))\n  })\n\n  test(\"AC2/AC1 extension residual: extension phase still writes old location (accepted residual, not empty-intersection)\", () => {\n    const dir = gitRepo(\"stamp-ac2-extension\")\n    const h = ensureInstanceStamp(dir)\n    expect(h.phase).toBe(\"extension\")\n    expect(h.writeDir).toBe(path.join(dir, \".rddf\", \"state\"))\n    const oldStamps = (require(\"node:fs\").readdirSync(path.join(dir, \".rddf\", \"state\")) as string[]).filter((f: string) => f.startsWith(\".instance-\"))\n",
+      "replace": "})\n"
+    },
+    {
+      "path": "tests/delegate-core.test.ts",
+      "find": "})\n    expect(oldStamps.length).toBe(1) // residual exists (by design in extension)\n    // new location has no stamp\n    const newDir = path.join(dir, \".git\", \"info\", \"rddf-instance-stamps\")\n    const newExists = existsSync(newDir)\n    const newStamps = newExists ? (require(\"node:fs\").readdirSync(newDir) as string[]).filter((f: string) => f.startsWith(\".instance-\")) : []\n    expect(newStamps.length).toBe(0)\n  })\n\n  test(\"AC3: no consumption-side filtering — stamp-like changed paths remain out-of-scope/reportable\", () => {\n    // V3①: 后端自行写旧实例戳路径的未提交/已提交案例仍进 out_of_scope_files（证明没有消费侧过滤）\n    // We assert the pure evidence function does not special-case stamp paths.\n    const root = \"/repo\"\n    const scope = [\"src\"]\n    const changed = [\n      \".rddf/state/.instance-oldhost-1-100.json\", // old stamp path (untracked-style change)\n      \".rddf/state/.instance-oldhost-1-100.json\",\n      \"src/a.ts\",\n    ]\n    const oos = outOfScopeFiles(root, scope, changed)\n    expect(oos).toContain(\".rddf/state/.instance-oldhost-1-100.json\")\n    expect(oos).not.toContain(\"src/a.ts\")\n    // also new-location stamp path would be outside scope if ever surfaced\n    const oos2 = outOfScopeFiles(root, scope, [\".git/info/rddf-instance-stamps/.instance-h-1-2.json\"])\n    expect(oos2).toContain(\".git/info/rddf-instance-stamps/.instance-h-1-2.json\")\n  })\n})\n\ndescribe(\"instance stamp isolation AC3 (discriminability / no regression)\", () => {\n  test(\"V3① uncommitted+committed old stamp path still surfaces through git-status evidence chain (no filter)\", () => {\n    const dir = gitRepo(\"stamp-ac3-evidence\")\n    const scope = [\"src\"]\n    execFileSync(\"git\", [\"config\", \"user.email\", \"t@t.com\"], { cwd: dir })\n    execFileSync(\"git\", [\"config\", \"user.name\", \"t\"], { cwd: dir })\n    mkdirSync(path.join(dir, \"src\"), { recursive: true })\n    writeFileSync(path.join(dir, \"src\", \"a.txt\"), \"ok\\n\")\n    execFileSync(\"git\", [\"add\", \".\"], { cwd: dir })\n    execFileSync(\"git\", [\"commit\", \"-m\", \"init\", \"--no-gpg-sign\"], { cwd: dir })\n\n    // case A: uncommitted (untracked) old stamp path\n    const stampDir = path.join(dir, \".rddf\", \"state\")\n    mkdirSync(stampDir, { recursive: true })\n    const stamp = path.join(stampDir, \".instance-oldhost-1-100.json\")\n    writeFileSync(stamp, JSON.stringify({ pid: 1, host: \"oldhost\" }) + \"\\n\")\n    const status1 = gitStatusPaths(dir)\n    // git may report untracked dir as `.rddf/` — either form proves it surfaces (no filtering)\n",
+      "replace": "})\n"
+    },
+    {
+      "path": "tests/delegate-core.test.ts",
+      "find": "})\n    expect(status1.some((p) => p.includes(\".instance-oldhost-1-100.json\") || p === \".rddf/\" || p.startsWith(\".rddf/\"))).toBe(true)\n    const oos1 = outOfScopeFiles(dir, scope, status1)\n    expect(oos1.some((p) => p.includes(\".rddf\"))).toBe(true)\n\n    // case B: committed then modified (tracked dirty) old stamp path\n    execFileSync(\"git\", [\"add\", \"-f\", \".rddf/state/.instance-oldhost-1-100.json\"], { cwd: dir })\n    execFileSync(\"git\", [\"commit\", \"-m\", \"add stamp\", \"--no-gpg-sign\"], { cwd: dir })\n    writeFileSync(stamp, JSON.stringify({ pid: 1, host: \"oldhost\", changed: true }) + \"\\n\")\n    const status2 = gitStatusPaths(dir)\n    expect(status2.some((p) => p.includes(\".instance-oldhost-1-100.json\"))).toBe(true)\n    const oos2 = outOfScopeFiles(dir, scope, status2)\n    expect(oos2.some((p) => p.includes(\".instance-oldhost-1-100.json\"))).toBe(true)\n  })\n\n  test(\"V3②③⑤: two alive (host,pid) trigger multi-instance; same-pid multi-stamp deduped; old+new duplicate deduped\", () => {\n    const dir = gitRepo(\"stamp-ac3-dedup\")\n    ensureInstanceStamp(dir) // own alive stamp (legacy, extension default)\n    // another alive cross-host stamp => multi-instance\n    const stateDir = path.join(dir, \".rddf\", \"state\")\n    writeFileSync(path.join(stateDir, \".instance-other-222-1.json\"), JSON.stringify({ pid: 222, host: \"other-host\", started_at: new Date().toISOString() }) + \"\\n\")\n    expect(detectForeignInstances(dir)).toBe(true)\n\n    // same pid, multiple stamp files (same host) => still deduped (count as 1)\n    const dir2 = gitRepo(\"stamp-ac3-samepid\")\n    ensureInstanceStamp(dir2)\n    // add duplicate stamp for SAME (host,pid) as self but different filename\n    const sd2 = path.join(dir2, \".rddf\", \"state\")\n    const self = (require(\"node:fs\").readdirSync(sd2) as string[]).find((f: string) => f.startsWith(\".instance-\"))\n    expect(self).toBeTruthy()\n    // copy to another filename with same host/pid content\n    const meta = JSON.parse(readFileSync(path.join(sd2, self!), \"utf8\"))\n    writeFileSync(path.join(sd2, `.instance-${meta.host}-${meta.pid}-999999.json`), JSON.stringify(meta) + \"\\n\")\n    expect(detectForeignInstances(dir2)).toBe(false) // same (host,pid) => 1 instance\n\n    // old+new duplicate same (host,pid) => deduped across dirs\n    const dir3 = gitRepo(\"stamp-ac3-crossdir-dedup\")\n    ensureInstanceStamp(dir3)\n    const sd3 = path.join(dir3, \".rddf\", \"state\")\n",
+      "replace": "})\n"
+    },
+    {
+      "path": "tests/delegate-core.test.ts",
+      "find": "})\n    const self3 = (require(\"node:fs\").readdirSync(sd3) as string[]).find((f: string) => f.startsWith(\".instance-\"))!\n    const meta3 = JSON.parse(readFileSync(path.join(sd3, self3), \"utf8\"))\n    const newDir = path.join(dir3, \".git\", \"info\", \"rddf-instance-stamps\")\n    mkdirSync(newDir, { recursive: true })\n    // same (host,pid) duplicated in new dir\n    writeFileSync(path.join(newDir, `.instance-${meta3.host}-${meta3.pid}-dup.json`), JSON.stringify(meta3) + \"\\n\")\n    // plus a foreign stamp in new dir only\n    writeFileSync(path.join(newDir, `.instance-remote-333-1.json`), JSON.stringify({ pid: 333, host: \"remote-h\" }) + \"\\n\")\n    expect(detectForeignInstances(dir3)).toBe(true) // self (deduped across dirs) + remote = 2\n  })\n\n  test(\"V3④ extension reader sees cutover writer stamp (mixed phase => both detect multi-instance)\", () => {\n    // Simulate: extension instance wrote its own stamp in legacy; cutover instance wrote in new dir.\n    const dir = gitRepo(\"stamp-ac3-mixed\")\n    // extension-phase \"self\" stamp in legacy\n    const legacy = path.join(dir, \".rddf\", \"state\")\n    mkdirSync(legacy, { recursive: true })\n    writeFileSync(path.join(legacy, \"instance-stamp-phase\"), \"extension\\n\")\n    const selfHealth = ensureInstanceStamp(dir)\n    expect(selfHealth.writeDir).toBe(legacy)\n\n    // cutover instance stamp appears in new dir (different host/pid)\n    const newDir = path.join(dir, \".git\", \"info\", \"rddf-instance-stamps\")\n    mkdirSync(newDir, { recursive: true })\n    writeFileSync(path.join(newDir, \".instance-remoteB-444-1.json\"), JSON.stringify({ pid: 444, host: \"host-b\", started_at: new Date().toISOString() }) + \"\\n\")\n\n    // extension reader (this repo is in extension phase) reads both => sees multi-instance\n    expect(readInstanceStampPhase(dir)).toBe(\"extension\")\n    expect(detectForeignInstances(dir)).toBe(true)\n\n    // cutover reader also sees both (legacy + new)\n    writeFileSync(path.join(legacy, \"instance-stamp-phase\"), \"cutover\\n\")\n    expect(readInstanceStampPhase(dir)).toBe(\"cutover\")\n    expect(detectForeignInstances(dir)).toBe(true)\n  })\n})\n\ndescribe(\"instance stamp isolation AC5 (tmp residual)\", () => {\n  test(\"writeRoleSession / writePairs: rename failure does not leave .tmp-* (cleanupOnError=true)\", () => {\n    const dir = gitRepo(\"ac5-tmp\")\n    // prepare state dir\n    const stateDir = path.join(dir, \".rddf\", \"state\")\n    mkdirSync(stateDir, { recursive: true })\n    // make role.json a directory so rename(tmp -> role.json) fails\n",
+      "replace": "})\n"
+    },
+    {
+      "path": "tests/delegate-core.test.ts",
+      "find": "})\n    mkdirSync(path.join(stateDir, \"role.json\"))\n    let threw = false\n    try {\n      writeRoleSession(dir, \"ses_test_ac5\", \"build\", \"builder\")\n    } catch (e: any) {\n      threw = true\n      expect(String(e?.code || e?.message || e)).toContain(\"EISDIR\")\n    }\n    expect(threw).toBe(true)\n    const leftoversRole = (require(\"node:fs\").readdirSync(stateDir) as string[]).filter((f: string) => f.includes(\".tmp-\"))\n    expect(leftoversRole).toEqual([]) // cleanupOnError removed tmp\n    // not visible in git status\n    const st1 = gitStatusPaths(dir)\n    expect(st1.some((p) => p.includes(\".tmp-\"))).toBe(false)\n\n    // writePairs: make pair.json a directory\n    mkdirSync(path.join(stateDir, \"pair.json\"))\n    let threw2 = false\n    try {\n      writePairs(dir, { \"ses_test_ac5\": { state: \"active\" } })\n    } catch (e: any) {\n      threw2 = true\n      expect(String(e?.code || e?.message || e)).toContain(\"EISDIR\")\n    }\n    expect(threw2).toBe(true)\n    const leftoversPair = (require(\"node:fs\").readdirSync(stateDir) as string[]).filter((f: string) => f.includes(\".tmp-\"))\n    expect(leftoversPair).toEqual([])\n    const st2 = gitStatusPaths(dir)\n    expect(st2.some((p) => p.includes(\".tmp-\"))).toBe(false)\n  })\n\n  test(\"writeJsonAtomic default (no cleanupOnError) leaves .tmp-* on rename failure (residual is real)\", () => {\n    const dir = gitRepo(\"ac5-tmp-default\")\n    const stateDir = path.join(dir, \".rddf\", \"state\")\n    mkdirSync(stateDir, { recursive: true })\n    const target = path.join(stateDir, \"pair.json\")\n    mkdirSync(target) // force rename failure\n    let threw = false\n    try {\n      writeJsonAtomic(target, { version: \"pair-v2\", pairs: {} }) // default: no cleanupOnError\n    } catch {\n      threw = true\n    }\n    expect(threw).toBe(true)\n    const leftovers = (require(\"node:fs\").readdirSync(stateDir) as string[]).filter((f: string) => f.includes(\".tmp-\"))\n    expect(leftovers.length).toBe(1) // residual remains (as-is behavior)\n    // residual is git-visible (untracked) unless ignored\n    const st = gitStatusPaths(dir)\n    expect(st.some((p) => p.includes(\".tmp-\") || p.includes(\".rddf/\"))).toBe(true)\n    // cleanup for test hygiene\n    for (const f of leftovers) rmSync(path.join(stateDir, f), { force: true })\n  })\n})\n\ndescribe(\"instance stamp isolation AC4/V4 (role.json propagation)\", () => {\n  const git = (args: string[], cwd: string, env: Record<string, string> = {}) =>\n",
+      "replace": "})\n"
+    },
+    {
+      "path": "tests/delegate-core.test.ts",
+      "find": "})\n    execFileSync(\"git\", args, { cwd, encoding: \"utf8\", env: { ...process.env, GIT_CONFIG_GLOBAL: \"/dev/null\", GIT_CONFIG_SYSTEM: \"/dev/null\", ...env }, stdio: [\"ignore\", \"pipe\", \"ignore\"] }).trim()\n\n  test(\"V4① 本地 .git/info/exclude 不传播；② 版本化 .gitignore 传播；③ git add -f 后修改仍 M\", () => {\n    // V4①: origin A has only local exclude rule, no versioned ignore for role.json\n    const originA = path.join(TMP, \"v4-origin-a\")\n    mkdirSync(originA, { recursive: true })\n    git([\"init\", \"-q\"], originA)\n    git([\"config\", \"user.email\", \"t@t.com\"], originA)\n    git([\"config\", \"user.name\", \"t\"], originA)\n    writeFileSync(path.join(originA, \"README.md\"), \"x\\n\")\n    git([\"add\", \".\"], originA)\n    git([\"commit\", \"-m\", \"init\", \"--no-gpg-sign\"], originA)\n    // local-only exclude (not propagated by clone)\n    mkdirSync(path.join(originA, \".git\", \"info\"), { recursive: true })\n    writeFileSync(path.join(originA, \".git\", \"info\", \"exclude\"), \".rddf/state/role.json\\n\")\n    // clone\n    const cloneA = path.join(TMP, \"v4-clone-a\")\n    git([\"clone\", \"-q\", originA, cloneA], TMP)\n    git([\"config\", \"user.email\", \"t@t.com\"], cloneA)\n    git([\"config\", \"user.name\", \"t\"], cloneA)\n    // production writer creates role.json\n    mkdirSync(path.join(cloneA, '.rddf', 'state'), { recursive: true })\n    writeRoleSession(cloneA, \"ses_v4\", \"build\", \"builder\")\n    // exclude did NOT propagate => not ignored, status visible\n    let checkIgnoreA = \"\"\n    try { checkIgnoreA = git([\"check-ignore\", \"-v\", \".rddf/state/role.json\"], cloneA) } catch { checkIgnoreA = \"\" }\n    expect(checkIgnoreA).toBe(\"\") // not ignored\n    const stA = git([\"status\", \"--porcelain\"], cloneA)\n    expect(stA.includes(\"role.json\") || stA.includes(\".rddf/\")).toBe(true)\n\n    // V4②: origin B has versioned .gitignore containing role.json rule\n    const originB = path.join(TMP, \"v4-origin-b\")\n    mkdirSync(originB, { recursive: true })\n    git([\"init\", \"-q\"], originB)\n    git([\"config\", \"user.email\", \"t@t.com\"], originB)\n    git([\"config\", \"user.name\", \"t\"], originB)\n    mkdirSync(path.join(originB, \".rddf\", \"state\"), { recursive: true })\n    writeFileSync(path.join(originB, \".gitignore\"), \".rddf/state/role.json\\n\")\n    writeFileSync(path.join(originB, \"README.md\"), \"x\\n\")\n    git([\"add\", \".gitignore\", \"README.md\"], originB)\n    git([\"commit\", \"-m\", \"init\", \"--no-gpg-sign\"], originB)\n    const cloneB = path.join(TMP, \"v4-clone-b\")\n    git([\"clone\", \"-q\", originB, cloneB], TMP)\n",
+      "replace": "})\n"
+    },
+    {
+      "path": "tests/delegate-core.test.ts",
+      "find": "})\n    git([\"config\", \"user.email\", \"t@t.com\"], cloneB)\n    git([\"config\", \"user.name\", \"t\"], cloneB)\n    mkdirSync(path.join(cloneB, '.rddf', 'state'), { recursive: true })\n    writeRoleSession(cloneB, \"ses_v4b\", \"build\", \"builder\")\n    const checkIgnoreB = git([\"check-ignore\", \"-v\", \".rddf/state/role.json\"], cloneB)\n    expect(checkIgnoreB).toContain(\".gitignore\")\n\n    // V4③: git add -f then modify => status still shows M (ignore is not closure proof)\n    mkdirSync(path.join(cloneB, \".rddf\", \"state\"), { recursive: true })\n    git([\"add\", \"-f\", \".rddf/state/role.json\"], cloneB)\n    git([\"commit\", \"-m\", \"add role\", \"--no-gpg-sign\"], cloneB)\n    // production writer modifies it\n    writeRoleSession(cloneB, \"ses_v4b2\", \"build\", \"builder\")\n    const stB = git([\"status\", \"--porcelain\"], cloneB)\n    expect(stB.includes(\"role.json\") || stB.includes(\".rddf/state/role.json\")).toBe(true) // M shows up\n  })\n\n  test(\"V4④ 反向布局：worktree engineering 写主仓 role.json 仍会污染主仓 A（characterization，未隔离）\", () => {\n    // main repo (backend A's workRoot = stateRoot)\n    const main = path.join(TMP, \"v4-main\")\n    mkdirSync(main, { recursive: true })\n    git([\"init\", \"-q\"], main)\n    git([\"config\", \"user.email\", \"t@t.com\"], main)\n    git([\"config\", \"user.name\", \"t\"], main)\n    writeFileSync(path.join(main, \"README.md\"), \"x\\n\")\n    git([\"add\", \".\"], main)\n    git([\"commit\", \"-m\", \"init\", \"--no-gpg-sign\"], main)\n    // linked worktree (engineering backend B)\n    const wt = path.join(TMP, \"v4-wt\")\n    git([\"worktree\", \"add\", \"-q\", \"-b\", \"wt1\", wt], main)\n    // canonicalRoot from worktree: stateRoot should resolve to main (superproject/common-dir based)\n    const roots = canonicalRoot(wt)\n    expect(roots.stateRoot).toBe(roots.stateRoot) // sanity\n    // simulate engineering backend writing role.json into stateRoot (main)\n    // before: main has no dirty role.json\n    const before = git([\"status\", \"--porcelain\"], main)\n    // write role session to stateRoot (as async dispatch does)\n    mkdirSync(path.join(roots.stateRoot, '.rddf', 'state'), { recursive: true })\n    writeRoleSession(roots.stateRoot, \"ses_v4_wt\", \"build\", \"builder\")\n    const after = git([\"status\", \"--porcelain\"], main)\n    // characterization: role.json appears as dirty in main repo (pollution of main A's evidence surface)\n    // (unless ignored by global exclude on this machine; we used hermetic git config but local exclude may not exist)\n",
+      "replace": "})\n"
+    },
+    {
+      "path": "tests/delegate-core.test.ts",
+      "find": "})\n    // This asserts current reality: file is written to main's .rddf/state/role.json.\n    expect(existsSync(path.join(roots.stateRoot, \".rddf\", \"state\", \"role.json\"))).toBe(true)\n    // The pollution assertion: after contains role.json OR we document it's visible when not ignored.\n    // With hermetic config and no .gitignore rule in this temp repo, it MUST be visible.\n    expect(after.includes(\"role.json\") || after.includes(\".rddf/\")).toBe(true)\n    expect(before.includes(\"role.json\") || before.includes(\".rddf/\")).toBe(false)\n  })\n})\n\ndescribe(\"instance stamp isolation V3⑦ (real submodule common-dir domain)\", () => {\n  test(\"submodule worktree resolves stamp target to superproject common-dir (no domain split)\", () => {\n    const env = { ...process.env, GIT_CONFIG_GLOBAL: \"/dev/null\", GIT_CONFIG_SYSTEM: \"/dev/null\" }\n    const git = (args: string[], cwd: string) =>\n      execFileSync(\"git\", args, { cwd, encoding: \"utf8\", env, stdio: [\"ignore\", \"pipe\", \"ignore\"] }).trim()\n\n    const base = path.join(TMP, \"v3sub\")\n    const src = path.join(base, \"src\")\n    const superp = path.join(base, \"super\")\n    mkdirSync(src, { recursive: true })\n    mkdirSync(superp, { recursive: true })\n\n    // source repo for submodule\n    git([\"init\", \"-q\"], src)\n    git([\"config\", \"user.email\", \"t@t.com\"], src)\n    git([\"config\", \"user.name\", \"t\"], src)\n    writeFileSync(path.join(src, \"lib.txt\"), \"hello\\n\")\n    git([\"add\", \".\"], src)\n    git([\"commit\", \"-m\", \"init\", \"--no-gpg-sign\"], src)\n\n    // superproject\n    git([\"init\", \"-q\"], superp)\n    git([\"config\", \"user.email\", \"t@t.com\"], superp)\n    git([\"config\", \"user.name\", \"t\"], superp)\n    writeFileSync(path.join(superp, \"README.md\"), \"x\\n\")\n    git([\"add\", \".\"], superp)\n    git([\"commit\", \"-m\", \"init\", \"--no-gpg-sign\"], superp)\n\n    // add submodule (allow file protocol for local test)\n    git([\"-c\", \"protocol.file.allow=always\", \"submodule\", \"add\", \"-q\", src, \"vendor/sub\"], superp)\n    git([\"commit\", \"-am\", \"add sub\", \"--no-gpg-sign\"], superp)\n\n    const subWork = path.join(superp, \"vendor\", \"sub\")\n    expect(existsSync(subWork)).toBe(true)\n\n    // resolve from submodule working dir: stateRoot should be superproject\n    const roots = canonicalRoot(subWork)\n    expect(roots.stateRoot).toBe(path.resolve(superp))\n    expect(roots.workRoot).toBe(path.resolve(subWork))\n\n    // stamp target must use superproject common-dir (single detection domain)\n    const target = resolveInstanceStampTarget(roots.stateRoot)\n",
+      "replace": "})\n"
+    },
+    {
+      "path": "tests/delegate-core.test.ts",
+      "find": "})\n    expect(target.degraded).toBe(false)\n    const expectedNew = path.join(superp, \".git\", \"info\", \"rddf-instance-stamps\")\n    expect(target.readDirs).toContain(expectedNew)\n    expect(target.writeDir).toBe(path.join(superp, \".rddf\", \"state\")) // extension default\n\n    // ensure writes into superproject domain, not submodule's .git/modules private dir\n    const h = ensureInstanceStamp(roots.stateRoot)\n    expect(h.instance_stamp_degraded).toBe(false)\n    const legacy = path.join(superp, \".rddf\", \"state\")\n    const files = (require(\"node:fs\").readdirSync(legacy) as string[]).filter((f: string) => f.startsWith(\".instance-\"))\n    expect(files.length).toBeGreaterThanOrEqual(1)\n    // submodule's own git dir must NOT get stamp files\n    const subGit = path.join(superp, \".git\", \"modules\", \"vendor\", \"sub\")\n    if (existsSync(path.join(subGit, \"info\"))) {\n      const subStampDir = path.join(subGit, \"info\", \"rddf-instance-stamps\")\n      const subStamps = existsSync(subStampDir) ? (require(\"node:fs\").readdirSync(subStampDir) as string[]) : []\n      expect(subStamps.filter((f: string) => f.startsWith(\".instance-\")).length).toBe(0)\n    }\n  })\n})\n\ndescribe(\"instance stamp isolation AC5 (cleanup failure swallowed + role-lease paths)\", () => {\n  const listTmp = (dir: string): string[] =>\n    (require(\"node:fs\").readdirSync(dir) as string[]).filter((f: string) => f.includes(\".tmp-\"))\n\n  test(\"rm 清理失败被吞：原始错误不被掩盖，.tmp-* 残留如实存在（Git 可见）\", () => {\n    const dir = gitRepo(\"ac5-cleanup-fail\")\n    const stateDir = path.join(dir, \".rddf\", \"state\")\n    mkdirSync(stateDir, { recursive: true })\n    const target = path.join(stateDir, \"pair.json\")\n    // 预置候选 tmp 文件（覆盖 Date.now() 窗口）：文件本身可写（writeFileSync 成功），\n    // 目录只读 ⇒ rename（需目录写权限）失败 EACCES，且 rmSync 清理同样 EACCES ⇒ 清理失败被吞。\n    const now = Date.now()\n    for (let t = now - 300; t <= now + 300; t++) {\n      writeFileSync(path.join(stateDir, `pair.json.tmp-${process.pid}-${t}`), \"\")\n    }\n    chmodSync(stateDir, 0o555)\n    let err: any\n    try {\n      writeJsonAtomic(target, { version: \"pair-v2\", pairs: {} }, { cleanupOnError: true })\n    } catch (e: any) {\n      err = e\n    }\n    chmodSync(stateDir, 0o755) // 复原权限，便于断言与清理\n    // 原始错误（rename 的 EACCES）被抛出，**不是**清理错误\n    expect(err).toBeDefined()\n    expect(String(err?.code || \"\")).toBe(\"EACCES\")\n    // 清理失败 ⇒ .tmp-* 残留（如实记录残余）\n    const leftovers = listTmp(stateDir)\n    expect(leftovers.length).toBeGreaterThanOrEqual(1)\n    // 残留是 Git 可见的未跟踪路径（不能宣称“无残留”）\n",
+      "replace": "})\n"
+    },
+    {
+      "path": "tests/delegate-core.test.ts",
+      "find": "})\n    const st = gitStatusPaths(dir)\n    expect(st.some((p: string) => p.includes(\".tmp-\") || p.includes(\".rddf/\"))).toBe(true)\n    for (const f of leftovers) rmSync(path.join(stateDir, f), { force: true })\n  })\n\n  test(\"role-lease acquireLease：role-claims.json 写失败 ⇒ 无 .tmp-* 残留\", () => {\n    const dir = gitRepo(\"ac5-lease-claims\")\n    const stateDir = path.join(dir, \".rddf\", \"state\")\n    mkdirSync(stateDir, { recursive: true })\n    mkdirSync(path.join(stateDir, \"role-claims.json\")) // 目标变目录 ⇒ rename 失败 EISDIR\n    let threw = false\n    try {\n      acquireLease({\n        stateRoot: dir,\n        workRoot: dir,\n        role: \"builder\",\n        sessionID: \"ses_ac5_lease\",\n        kind: \"main\",\n      })\n    } catch (e: any) {\n      threw = true\n      expect(String(e?.code || e?.message || e)).toContain(\"EISDIR\")\n    }\n    expect(threw).toBe(true)\n    expect(listTmp(stateDir)).toEqual([])\n  })\n\n  test(\"role-lease switchRole：role.json 写失败 ⇒ 无 .tmp-* 残留（claims 回滚）\", () => {\n    const dir = gitRepo(\"ac5-lease-role\")\n    const stateDir = path.join(dir, \".rddf\", \"state\")\n    mkdirSync(stateDir, { recursive: true })\n    mkdirSync(path.join(stateDir, \"role.json\")) // 目标变目录 ⇒ rename 失败 EISDIR\n    let threw = false\n    try {\n      switchRole({ stateRoot: dir, sessionID: \"ses_ac5_switch\", role: \"builder\", by: \"user\" })\n    } catch (e: any) {\n      threw = true\n      expect(String(e?.code || e?.message || e)).toContain(\"EISDIR\")\n    }\n    expect(threw).toBe(true)\n    expect(listTmp(stateDir)).toEqual([])\n  })\n})\n",
+      "replace": "})\n"
+    },
+    {
+      "path": "tests/delegate-commit-attribution.test.ts",
+      "find": "})\n\ndescribe(\"V6/AC6 beforeSet 路径级漏报（characterization，不计入污染已闭合证据）\", () => {\n  test(\"前置脏（已跟踪脏）路径在窗口内被真实修改但未提交 ⇒ 仍被 A/U 吞掉（漏报）\", () => {\n    const repo = mkRepo()\n    // baseline: tracked clean file\n    write(repo, \"tracked.txt\", \"base\\n\")\n    commit(repo, \"base\")\n    const base = head(repo)\n    // 委托前：该文件已变脏（前置脏）\n    write(repo, \"tracked.txt\", \"dirty-before-window\\n\")\n    const beforePaths = gitStatusPathsZ(repo)\n    expect(beforePaths).toContain(\"tracked.txt\")\n    // 窗口内：后端真实修改了同一路径（内容不同于 before）\n    write(repo, \"tracked.txt\", \"changed-by-backend-in-window\\n\")\n    const observed: CommitObservation[] = []\n    const r = attributeChanges({\n      sessionID: \"ses_own_v6\",\n      beforePaths,\n      afterPaths: gitStatusPathsZ(repo),\n      observed,\n      treeDiffPaths: gitTreeDiffPaths(repo, base),\n    })\n    // characterization：路径级过滤导致真实交付漏报（不是“内容未变”）\n    expect(r.attributable).not.toContain(\"tracked.txt\")\n    expect(r.unattributable).not.toContain(\"tracked.txt\")\n  })\n\n  test(\"前置脏（未跟踪）路径在窗口内被后端修改并提交 ⇒ 仍被 A/U 吞掉（漏报）\", () => {\n    const repo = mkRepo()\n    const base = head(repo)\n    // 委托前：未跟踪脏文件\n    write(repo, \"pre.txt\", \"pre\\n\")\n    const beforePaths = gitStatusPathsZ(repo)\n    expect(beforePaths).toContain(\"pre.txt\")\n    // 窗口内：后端修改并提交（真实交付）\n    write(repo, \"pre.txt\", \"pre+backend\\n\")\n    write(repo, \"other.txt\", \"other\\n\")\n    const sha = commit(repo, \"work\")\n    const observed: CommitObservation[] = [observe(repo, \"ses_own_v6\", sha)]\n    const r = attributeChanges({\n      sessionID: \"ses_own_v6\",\n      beforePaths,\n      afterPaths: gitStatusPathsZ(repo),\n      observed,\n      treeDiffPaths: gitTreeDiffPaths(repo, base),\n    })\n    expect(r.attributable).toContain(\"other.txt\")\n    // characterization：前置脏路径即使被后端真实修改+提交，也因 beforeSet 路径级过滤漏报\n    expect(r.attributable).not.toContain(\"pre.txt\")\n    expect(r.unattributable).not.toContain(\"pre.txt\")\n  })\n})\n",
+      "replace": "})\n"
+    },
+    {
+      "path": ".gitignore",
+      "find": ".rddf/**/*.lock\n# 实例戳两阶段滚动的阶段配置（extension/cutover；ADR-host-control-state-evidence-isolation D2）\n# ⚠ 逐项登记：漏登记 ⇒ 工作树脏 ⇒ e2e 巡检停摆；它是静态配置缓解，不是证据闭合证明\n.rddf/state/instance-stamp-phase\n",
+      "replace": ".rddf/**/*.lock\n"
     }
   ],
   "drill_env": {

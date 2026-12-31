@@ -1778,8 +1778,9 @@ export function writeJsonAtomic(file: string, value: any, opts: { cleanupOnError
     writeFileSync(tmp, JSON.stringify(value, null, 2) + "\n")
     renameSync(tmp, file)
   } catch (e) {
-    // ⚠ 默认 **不** 清理（保持既有 pair.json / ledger.jsonl 写入方行为不变）；
-    //    role.json / role-claims.json 的写入方显式传 true（AC5：无 `.tmp-*` 残留）。
+    // 默认不清理（保持历史行为）；role.json / role-claims.json / pair.json /
+    // writeRoleSession 等写入方显式传 cleanupOnError: true 缩小 .tmp-* 残留（ADR-host-control-state-evidence-isolation D4/AC5）。
+    // ⚠ 非闭合：崩溃/SIGKILL 窗口或清理失败仍可残留 .tmp-*；AC5 需如实验证。
     if (opts.cleanupOnError) {
       try {
         rmSync(tmp, { force: true })
@@ -1820,7 +1821,7 @@ export function writeRoleSession(root: string, sessionID: string, agent: string,
   role.sessions = sessions
   // ⚠ **不写顶层**（AC6 负向 / 身份 ADR D2）：顶层是「最近一次**角色切换**的镜像」，
   //   派发动作不得改写它 —— 否则一次派发就把主会话身份抹成 builder（旧 `??` 回填正是这个洞）。
-  writeJsonAtomic(roleFile, role)
+  writeJsonAtomic(roleFile, role, { cleanupOnError: true })
 }
 
 /**
@@ -1882,7 +1883,7 @@ export function readPairs(root: string): Record<string, any> {
 /** pair.json 写入（调用方必须已持有 `.role.lock`）。 */
 export function writePairs(root: string, pairs: Record<string, any>): void {
   const pairFile = path.join(root, ".rddf", "state", "pair.json")
-  writeJsonAtomic(pairFile, { version: "pair-v2", pairs })
+  writeJsonAtomic(pairFile, { version: "pair-v2", pairs }, { cleanupOnError: true })
 }
 
 /** ledger 行（JSONL）追加；调用方必须已持有 `.role.lock`。 */
@@ -1993,7 +1994,7 @@ export function registerSession(
     // role_class（D6）：**登记值是 resume 的权威**（brief 不一致 ⇒ 硬拒）。
     // 未传入时沿用已有值；存量条目保持缺失（resume 时按缺省 builder 解释，AC17）。
     if (extra?.role_class !== undefined) pairs[sessionID].role_class = extra.role_class
-    writeJsonAtomic(pairFile, { version: "pair-v2", pairs })
+    writeJsonAtomic(pairFile, { version: "pair-v2", pairs }, { cleanupOnError: true })
 
     if (kind === "engineering") {
       writeRoleSession(root, sessionID, agent, extra?.role_class)
@@ -2069,18 +2070,28 @@ export function lookupPairWithRoot(
   return undefined
 }
 
-// ─────────────────── 跨实例 tripwire：实例戳（`ADR-front-stop-ownership` D2）───────────────────
+// ─────────────────── 跨实例 tripwire：实例戳（`ADR-front-stop-ownership` D2 + `ADR-host-control-state-evidence-isolation` D1/D2/D7）───────────────────
 //
-// 目的：把「多实例部署」从**约定**变成**机器可判**。戳文件：`<stateRoot>/.rddf/state/.instance-<pid>-<uuid>.json`。
+// 目的：把「多实例部署」从**约定**变成**机器可判**。
 //
-// **存活判定 = 同 host 且 pid 存活**（**不以 mtime/TTL 判死** ⇒ 不会把「活着但空闲的实例」
-// 误判成单实例 —— 那正是本篇要防的假停机方向）；跨 host 视为存活（保守 ⇒ 可能长期钉住
-// 严格模式 ⇒ 人工删戳是出口）。mtime 只用于诊断，**不参与判定**。
+// 落点（D1）：目标 = `<common-dir(stateRoot)>/info/rddf-instance-stamps/`（Git 不可见）。
+// 解析基准 = stateRoot；单一真源 = absoluteGitCommonDir(stateRoot)（禁止重写第二份）。
+// 非标准可见布局（common dir 落在 worktree 可见区域）=> 写旧 `<stateRoot>/.rddf/state/`
+// 并返回 instance_stamp_degraded（返回值 + 诊断日志，不静默、不进 front 文案）。
+// 非 git 目录（无 common dir）=> 回旧路径（无 Git 证据面）。
 //
-// **按 `(host, pid)` 去重**：同一进程在多个 location 各加载一次插件 ⇒ 会写出多枚戳 ⇒
-// 若按戳计数就会把**单实例**误判成多实例（这是默认加载形态，不是边角）。
+// 两阶段滚动（D2）：默认 extension（写旧、读旧+新）；cutover（写新、读旧+新）；
+// 阶段配置 `<stateRoot>/.rddf/state/instance-stamp-phase`（一行 extension/cutover）。
+// 不双写。读合并两位置后按 (host,pid) 去重；判活规则不变。
+//
+// **存活判定 = 同 host 且 pid 存活**（不以 mtime/TTL 判死）；跨 host 视为存活（保守）。
+// mtime 只用于诊断，不参与判定。**按 (host,pid) 去重**（同进程多枚戳只算一个）。
 
 const INSTANCE_STAMP_PREFIX = ".instance-"
+const INSTANCE_STAMP_DIR_NAME = "rddf-instance-stamps"
+const INSTANCE_STAMP_PHASE_FILE = "instance-stamp-phase"
+
+export type InstanceStampPhase = "extension" | "cutover"
 
 /** pid 是否存活（EPERM ⇒ 存在但无权限 ⇒ 视为存活）。 */
 export function pidAlive(pid: number): boolean {
@@ -2092,26 +2103,143 @@ export function pidAlive(pid: number): boolean {
   }
 }
 
-function instanceStampDir(stateRoot: string): string {
+export type InstanceStampHealth = {
+  instance_stamp_degraded: boolean
+  reason?: string
+  phase: InstanceStampPhase
+  writeDir: string
+}
+
+function sanitizeHostForFile(host: string): string {
+  const safe = host.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "")
+  return safe || "unknown-host"
+}
+
+function legacyInstanceStampDir(stateRoot: string): string {
   return path.join(stateRoot, ".rddf", "state")
 }
 
-function instanceStampFiles(stateRoot: string): string[] {
+function instanceStampPhaseFile(stateRoot: string): string {
+  return path.join(legacyInstanceStampDir(stateRoot), INSTANCE_STAMP_PHASE_FILE)
+}
+
+/** 阶段配置（D2）：显式配置；默认 extension（保守）。 */
+export function readInstanceStampPhase(stateRoot: string): InstanceStampPhase {
   try {
-    return readdirSync(instanceStampDir(stateRoot)).filter((f) => f.startsWith(INSTANCE_STAMP_PREFIX) && f.endsWith(".json"))
+    const raw = readFileSync(instanceStampPhaseFile(stateRoot), "utf8").trim().toLowerCase()
+    if (raw === "cutover") return "cutover"
+  } catch {
+    /* 缺失/不可读 => extension */
+  }
+  return "extension"
+}
+
+function isPathInside(parent: string, child: string): boolean {
+  const rel = path.relative(path.resolve(parent), path.resolve(child))
+  return rel === "" || (!rel.startsWith(".." + path.sep) && rel !== ".." && !path.isAbsolute(rel))
+}
+
+/**
+ * common-dir/info 下的新落点是否对 worktree 可见（非标准可见布局）。
+ * 标准布局：commonDir 在 `.git`（或 `.git/modules/...`）内 => 不可见。
+ * 非标准（separate-git-dir 指向仓内可见路径等）=> 候选落点可能被 git status 看见。
+ */
+function isVisibleStampLayout(stateRoot: string, candidateDir: string): boolean {
+  const commonDir = absoluteGitCommonDir(stateRoot)
+  if (!commonDir) return false
+  // commonDir 本身若位于某个 worktree 的可见区域（不在 .git 内），则视为可见布局。
+  // 判定：优先用 stateRoot 的 toplevel；若 candidate 在 toplevel 内但 toplevel 的 .git 不是 commonDir 的祖先/本身，则可能是 separate-git-dir 可见布局。
+  const top = gitTopLevel(stateRoot)
+  if (!top) return false
+  if (!isPathInside(top, candidateDir)) return false
+  // candidate 在 worktree 内：若 commonDir 位于 <top>/.git 下则不可见（标准/linked worktree/submodule）。
+  const dotGit = path.join(top, ".git")
+  if (isPathInside(dotGit, commonDir)) return false
+  // commonDir 在 worktree 内但不在 .git 下 => 可见布局（separate-git-dir 指仓内等）。
+  return true
+}
+
+export function resolveInstanceStampTarget(stateRoot: string): {
+  writeDir: string
+  readDirs: string[]
+  degraded: boolean
+  reason?: string
+  phase: InstanceStampPhase
+} {
+  const phase = readInstanceStampPhase(stateRoot)
+  const legacyDir = legacyInstanceStampDir(stateRoot)
+  const commonDir = absoluteGitCommonDir(stateRoot)
+  if (!commonDir) {
+    // 非 git 目录：无 common dir，无 Git 证据面 => 回旧路径（不算 degraded）。
+    return { writeDir: legacyDir, readDirs: [legacyDir], degraded: false, reason: "non-git", phase }
+  }
+  const newDir = path.join(commonDir, "info", INSTANCE_STAMP_DIR_NAME)
+  if (isVisibleStampLayout(stateRoot, newDir)) {
+    // 非标准可见布局：继续写旧路径 + 暴露 degraded（不得静默）。
+    return { writeDir: legacyDir, readDirs: [legacyDir, newDir], degraded: true, reason: "visible-layout", phase }
+  }
+  const writeDir = phase === "cutover" ? newDir : legacyDir
+  const readDirs = writeDir === newDir ? [newDir, legacyDir] : [legacyDir, newDir]
+  return { writeDir, readDirs, degraded: false, phase }
+}
+
+function listStampFilesInDir(dir: string): string[] {
+  try {
+    return readdirSync(dir).filter((f) => f.startsWith(INSTANCE_STAMP_PREFIX) && f.endsWith(".json"))
   } catch {
     return []
   }
 }
 
-/** 写/刷新**本进程**在 `stateRoot` 的实例戳（一个 pid 一枚；ENOENT ⇒ 重建）。 */
-export function ensureInstanceStamp(stateRoot: string): void {
-  const dir = instanceStampDir(stateRoot)
+function ownStampPrefix(): string {
+  return `${INSTANCE_STAMP_PREFIX}${sanitizeHostForFile(os.hostname())}-${process.pid}-`
+}
+
+function legacyOwnStampPrefix(): string {
+  // 兼容旧文件名：.instance-<pid>-<ts>.json（无 host 段）
+  return `${INSTANCE_STAMP_PREFIX}${process.pid}-`
+}
+
+function isOwnStampFile(name: string): boolean {
+  return name.startsWith(ownStampPrefix()) || name.startsWith(legacyOwnStampPrefix())
+}
+
+// D7 接线：进程退出时清理本进程写过的实例戳（只删自身 (host,pid)）。
+const stampedRoots = new Set<string>()
+let stampExitHookRegistered = false
+
+function registerStampExitHook(): void {
+  if (stampExitHookRegistered) return
+  stampExitHookRegistered = true
+  process.once("exit", () => {
+    for (const root of stampedRoots) {
+      try {
+        removeInstanceStamp(root)
+      } catch {
+        /* exit 时清理失败不影响主流程 */
+      }
+    }
+  })
+}
+
+/** 写/刷新**本进程**在 `stateRoot` 的实例戳（一个 (host,pid) 一枚；ENOENT ⇒ 重建）。 */
+export function ensureInstanceStamp(stateRoot: string): InstanceStampHealth {
+  const target = resolveInstanceStampTarget(stateRoot)
+  const health: InstanceStampHealth = {
+    instance_stamp_degraded: target.degraded,
+    reason: target.reason,
+    phase: target.phase,
+    writeDir: target.writeDir,
+  }
+  if (target.degraded) {
+    console.warn(
+      `[delegate-core] instance_stamp_degraded=1 reason=${target.reason ?? "unknown"} stateRoot=${stateRoot} writeDir=${target.writeDir}`,
+    )
+  }
   try {
-    mkdirSync(dir, { recursive: true })
-    const prefix = `${INSTANCE_STAMP_PREFIX}${process.pid}-`
-    const existing = instanceStampFiles(stateRoot).find((f) => f.startsWith(prefix))
-    const file = path.join(dir, existing ?? `${prefix}${Date.now()}.json`)
+    mkdirSync(target.writeDir, { recursive: true })
+    const existing = listStampFilesInDir(target.writeDir).find((f) => isOwnStampFile(f))
+    const file = path.join(target.writeDir, existing ?? `${ownStampPrefix()}${Date.now()}.json`)
     if (!existing) {
       writeFileSync(
         file,
@@ -2128,20 +2256,33 @@ export function ensureInstanceStamp(stateRoot: string): void {
         JSON.stringify({ pid: process.pid, host: os.hostname(), started_at: new Date().toISOString() }) + "\n",
       )
     }
+    stampedRoots.add(path.resolve(stateRoot))
+    registerStampExitHook()
   } catch {
     /* 戳写不进去不得影响主流程（最坏：少一次多实例检测） */
   }
+  return health
 }
 
-/** 删除**本进程**在 `stateRoot` 的实例戳（进程退出时调用）。 */
+/** 删除**本进程**在 `stateRoot` 的实例戳（只删自身 (host,pid)）。 */
 export function removeInstanceStamp(stateRoot: string): void {
-  try {
-    const prefix = `${INSTANCE_STAMP_PREFIX}${process.pid}-`
-    for (const f of instanceStampFiles(stateRoot)) {
-      if (f.startsWith(prefix)) rmSync(path.join(instanceStampDir(stateRoot), f), { force: true })
+  const target = resolveInstanceStampTarget(stateRoot)
+  // D7：只删本 (host,pid) 的戳；不双删旧位置（旧已跟踪戳删除是可见变更）。
+  // 只在“写入目标目录”清理本进程戳。新位置（git-invisible）上的本进程旧戳
+  // 也安全可删（不产生 git 可见变更）—— 仅当它不是 legacy 可见写入面时。
+  const legacyDir = legacyInstanceStampDir(stateRoot)
+  const dirs = new Set<string>([target.writeDir])
+  for (const d of target.readDirs) {
+    if (d !== legacyDir) dirs.add(d) // 新位置可安全清理本进程戳；legacy 不自动删
+  }
+  for (const dir of dirs) {
+    try {
+      for (const f of listStampFilesInDir(dir)) {
+        if (isOwnStampFile(f)) rmSync(path.join(dir, f), { force: true })
+      }
+    } catch {
+      /* 清理失败不影响主流程（残留戳按 pid 存活判定 ⇒ 进程死了自然不算） */
     }
-  } catch {
-    /* 清理失败不影响主流程（残留戳按 pid 存活判定 ⇒ 进程死了自然不算） */
   }
 }
 
@@ -2149,22 +2290,26 @@ export function removeInstanceStamp(stateRoot: string): void {
  * 是否**多实例**部署（≥2 个**存活**的 `(host, pid)`）。
  *
  * ⚠️ 按 `(host, pid)` **去重**（同进程多枚戳只算一个）⇒ 单实例多插件副本不误判。
+ * 读取合并旧+新位置（D2）。
  */
 export function detectForeignInstances(stateRoot: string): boolean {
+  const target = resolveInstanceStampTarget(stateRoot)
   const alive = new Set<string>()
-  for (const f of instanceStampFiles(stateRoot)) {
-    try {
-      const raw = readFileSync(path.join(instanceStampDir(stateRoot), f), "utf8")
-      const meta = JSON.parse(raw) as { pid?: number; host?: string }
-      const pid = typeof meta.pid === "number" ? meta.pid : Number(f.slice(INSTANCE_STAMP_PREFIX.length).split("-")[0])
-      if (!Number.isFinite(pid)) continue
-      const host = typeof meta.host === "string" && meta.host ? meta.host : os.hostname()
-      const key = `${host}:${pid}`
-      if (alive.has(key)) continue
-      const isAlive = host === os.hostname() ? pidAlive(pid) : true
-      if (isAlive) alive.add(key)
-    } catch {
-      /* 坏戳忽略（不据此判多实例） */
+  for (const dir of target.readDirs) {
+    for (const f of listStampFilesInDir(dir)) {
+      try {
+        const raw = readFileSync(path.join(dir, f), "utf8")
+        const meta = JSON.parse(raw) as { pid?: number; host?: string }
+        const pid = typeof meta.pid === "number" ? meta.pid : Number(f.slice(INSTANCE_STAMP_PREFIX.length).split("-")[0])
+        if (!Number.isFinite(pid)) continue
+        const host = typeof meta.host === "string" && meta.host ? meta.host : os.hostname()
+        const key = `${host}:${pid}`
+        if (alive.has(key)) continue
+        const isAlive = host === os.hostname() ? pidAlive(pid) : true
+        if (isAlive) alive.add(key)
+      } catch {
+        /* 坏戳忽略（不据此判多实例） */
+      }
     }
   }
   return alive.size > 1

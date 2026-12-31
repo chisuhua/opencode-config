@@ -318,15 +318,26 @@
         "docs/adr/ADR-canonical-root-normalization.md",
         "docs/adr/ADR-front-stop-ownership.md"
       ],
-      "state": "exempt",
-      "notes": "宿主控制面状态（`<stateRoot>/.rddf/state/`：角色身份 / 租约 / 登记 / 记账 / **实例戳** / 原子写临时文件）落在仓内 ⇒ 可能进入 `delegate` 的交付证据面（工作树差集 ∪ 提交观测）⇒ **假越界** + `artifacts` 抬高（可洗绿 `no_work_evidence`）。**决策已定**：`docs/adr/ADR-host-control-state-evidence-isolation.md`（**Accepted**，2026-12-13；oracle 3 轮 + critic 1 轮 ⇒ 0 BLOCKER）—— 实例戳落点迁 `<common-dir(stateRoot)>/info/rddf-instance-stamps/`（目标 = **Git 不可见**；解析基准 = `stateRoot`；非 git 目录回旧路径）+ **两阶段滚动协议** + 持久状态**留在 `stateRoot`**（保留仓内可查性）。⚠ **机制未实施** ⇒ `exempt` + `not-implemented`：实现另案落地后**须同批离开 exempt**（转 `proving`/`active` + 补 `manifest_ref` 指向新建清单 + `watch[]` 换成当前存在的路径）；⚠ 该 ADR 自带 **8 项 ③ 类开放残余**（含 `role.json` 反向布局场景 / `.tmp-*` / 旧版写旧戳 / 旧戳删除 / `beforeSet` 漏报 / 非标准 Git 布局）⇒ 盘点 `docs/architecture/host-write-inventory.md` 的 W2 / W3 **状态仍标「开放」**。",
-      "exempt_class": "not-implemented",
-      "exempt_evidence": ".rddf/reviews/adr-host-control-state-evidence-isolation-review.md",
+      "state": "proving",
+      "notes": "宿主控制面状态（`<stateRoot>/.rddf/state/`：角色身份 / 租约 / 登记 / 记账 / **实例戳** / 原子写临时文件）落在仓内 ⇒ 可能进入 `delegate` 的交付证据面（工作树差集 ∪ 提交观测）⇒ **假越界** + `artifacts` 抬高（可洗绿 `no_work_evidence`）。**决策已定**：`docs/adr/ADR-host-control-state-evidence-isolation.md`（**Accepted**，2026-12-13；oracle 3 轮 + critic 1 轮 ⇒ 0 BLOCKER）—— 实例戳落点迁 `<common-dir(stateRoot)>/info/rddf-instance-stamps/`（目标 = **Git 不可见**；解析基准 = `stateRoot`；非 git 目录回旧路径）+ **两阶段滚动协议** + 持久状态**留在 `stateRoot`**（保留仓内可查性）。**2026-12-31（实现落地批 · 用户决策 R1 + 并入组清单）**：实现已落 `lib/delegate-core.ts`（落点解析 / phase / host 编码 / 读旧+新合并 / exit 清理接线 / `cleanupOnError` 缩小 `.tmp-*`）⇒ 同批**离开 `exempt(not-implemented)`**（该类要求 watch 路径当前都不存在 ⇒ 实现落地即失效）⇒ 转 `proving` + `manifest_ref` = **`delegate-slot-kernel`（组清单）**（用户 2026-12-31 决策「并入组清单」）+ `watch[]` 换成**当前存在**的实现/测试锚点。⚠ **停在 `proving` 的原因（如实登记）**：本组清单自 `build-side-orchestration` 落地起**结构性不可 drill**（`delete[]` 删 `lib/delegate-async.ts` ⇒ 依赖它的用例必红）⇒ 本条目与同组四条同形挂 `upstream_consumer` 债（`retirement_requires: [build-side-orchestration]`）⇒ 转 `active` 须先另案裁定该互锁。⚠ **本 ADR 自带 8 项 ③ 类开放残余**（`role.json` 反向布局 / `.tmp-*` / `beforeSet` 漏报 / 扩展期旧位置 / 非标准 Git 布局 / 升级前旧版读写 / 旧戳删除 / `pair`·`ledger`·`role-claims` 开放写入）⇒ 用户 2026-12-31 逐项**有条件接受**（记录见 `.rddf/reviews/host-control-state-evidence-isolation-evidence.md` §2；runbook 见同文件 §5）⇒ 盘点 `docs/architecture/host-write-inventory.md` 的 W2 / W3 **状态仍标「开放」**（不得标闭合）。",
       "watch": [
-        "lib/instance-stamps.ts",
-        "tests/instance-stamps.test.ts",
-        "tests/fixtures/instance-stamp-phase.json"
-      ]
+        "lib/delegate-core.ts",
+        "tests/delegate-core.test.ts",
+        "tests/instance-stamp-isolation.test.ts"
+      ],
+      "manifest_ref": "delegate-slot-kernel",
+      "proving_debt": {
+        "kind": "upstream_consumer",
+        "review_epoch": 1,
+        "close_conditions": [
+          "upstream_retired",
+          "adr_decision"
+        ],
+        "retirement_requires": [
+          "build-side-orchestration"
+        ],
+        "evidence": ".rddf/reviews/host-control-state-evidence-isolation-evidence.md"
+      }
     },
     {
       "mechanism": "build-concurrency-budget",

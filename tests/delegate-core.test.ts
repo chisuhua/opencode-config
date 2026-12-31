@@ -17,12 +17,15 @@ import {
   existsSync,
   utimesSync,
   symlinkSync,
+  chmodSync,
 } from "node:fs"
 import { execFileSync } from "node:child_process"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
+import os from "node:os"
 
+import { acquireLease, switchRole } from "../lib/role-lease.ts"
 import {
   ALLOWED_AGENTS,
   CONSTANT_DENY,
@@ -70,6 +73,13 @@ import {
   validateGrants,
   withLock,
   writeJsonAtomic,
+  writeRoleSession,
+  writePairs,
+  ensureInstanceStamp,
+  removeInstanceStamp,
+  detectForeignInstances,
+  resolveInstanceStampTarget,
+  readInstanceStampPhase,
 } from "../lib/delegate-core.ts"
 
 const TMP = mkdtempSync(path.join(tmpdir(), "delegate-core-test-"))
@@ -1720,5 +1730,592 @@ describe("写集投影块渲染器（role-write-set:<role>）", () => {
     expect(block).toContain("owns: .rddf/state/verifier/<name>.json")
     // ⚠ 新块不得取代旧块（两者是不同维度：主会话角色 vs 被派发后端）
     expect(block).not.toContain("role-write-set:")
+  })
+})
+
+describe("instance stamp isolation (ADR-host-control-state-evidence-isolation D1/D2)", () => {
+  test("D1: standard layout resolves to common-dir/info/rddf-instance-stamps and is git-invisible target", () => {
+    const dir = gitRepo("stamp-d1-standard")
+    const target = resolveInstanceStampTarget(dir)
+    expect(target.degraded).toBe(false)
+    expect(target.phase).toBe("extension")
+    expect(target.writeDir).toBe(path.join(dir, ".rddf", "state")) // extension default => write old
+    expect(target.readDirs[0]).toBe(path.join(dir, ".rddf", "state"))
+    expect(target.readDirs[1]).toBe(path.join(dir, ".git", "info", "rddf-instance-stamps"))
+  })
+
+  test("D1/AC8: cutover phase writes new location; extension is default; rollback by config", () => {
+    const dir = gitRepo("stamp-d1-phase")
+    const phaseFile = path.join(dir, ".rddf", "state", "instance-stamp-phase")
+    mkdirSync(path.dirname(phaseFile), { recursive: true })
+    // default extension
+    expect(readInstanceStampPhase(dir)).toBe("extension")
+    // construct cutover
+    writeFileSync(phaseFile, "cutover\n")
+    expect(readInstanceStampPhase(dir)).toBe("cutover")
+    const cut = resolveInstanceStampTarget(dir)
+    expect(cut.phase).toBe("cutover")
+    expect(cut.writeDir).toBe(path.join(dir, ".git", "info", "rddf-instance-stamps"))
+    expect(cut.readDirs[0]).toBe(path.join(dir, ".git", "info", "rddf-instance-stamps"))
+    // rollback
+    writeFileSync(phaseFile, "extension\n")
+    const back = resolveInstanceStampTarget(dir)
+    expect(back.phase).toBe("extension")
+    expect(back.writeDir).toBe(path.join(dir, ".rddf", "state"))
+  })
+
+  test("D1: non-git dir falls back to old path (no degraded, no git evidence surface)", () => {
+    const dir = path.join(TMP, "stamp-nongit")
+    mkdirSync(dir, { recursive: true })
+    const target = resolveInstanceStampTarget(dir)
+    expect(target.degraded).toBe(false)
+    expect(target.reason).toBe("non-git")
+    expect(target.writeDir).toBe(path.join(dir, ".rddf", "state"))
+    expect(target.readDirs).toEqual([path.join(dir, ".rddf", "state")])
+  })
+
+  test("D1: filename encodes host and remove only deletes own (host,pid) stamp", () => {
+    const dir = gitRepo("stamp-hostname")
+    const health = ensureInstanceStamp(dir)
+    expect(health.instance_stamp_degraded).toBe(false)
+    const legacyDir = path.join(dir, ".rddf", "state")
+    const files = (require("node:fs").readdirSync(legacyDir) as string[]).filter((f: string) => f.startsWith(".instance-") && f.endsWith(".json"))
+    expect(files.length).toBe(1)
+    // filename contains host
+    expect(files[0]).toContain(os.hostname().replace(/[^A-Za-z0-9._-]+/g, "_"))
+    // plant a fake "other pid" stamp in same dir; removeInstanceStamp must not delete it
+    const other = path.join(legacyDir, `.instance-${os.hostname()}-99999999-1.json`)
+    writeFileSync(other, JSON.stringify({ pid: 99999999, host: os.hostname() }) + "\n")
+    removeInstanceStamp(dir)
+    const filesAfter = (require("node:fs").readdirSync(legacyDir) as string[]).filter((f: string) => f.startsWith(".instance-") && f.endsWith(".json"))
+    expect(filesAfter).toEqual([path.basename(other)])
+  })
+
+  test("AC8: degraded health state is observable via return value + diagnostic log (not silent)", () => {
+    // visible layout: separate-git-dir INSIDE worktree => candidate stamp dir is git-visible
+    const dir = path.join(TMP, "stamp-visible-layout")
+    mkdirSync(dir, { recursive: true })
+    const sep = path.join(dir, "sepgit") // inside worktree (visible layout)
+    execFileSync("git", ["init", "-q", "--separate-git-dir", sep, "."], { cwd: dir })
+    const target = resolveInstanceStampTarget(dir)
+    expect(target.degraded).toBe(true)
+    expect(target.reason).toBe("visible-layout")
+    expect(target.writeDir).toBe(path.join(dir, ".rddf", "state")) // fallback to old
+
+    const warns: string[] = []
+    const orig = console.warn
+    console.warn = (...args: any[]) => { warns.push(args.join(" ")) }
+    try {
+      const h = ensureInstanceStamp(dir)
+      expect(h.instance_stamp_degraded).toBe(true)
+      expect(h.reason).toBe("visible-layout")
+    } finally {
+      console.warn = orig
+    }
+    expect(warns.some((w) => w.includes("instance_stamp_degraded=1") && w.includes("visible-layout"))).toBe(true)
+    // stamp was written to legacy (fallback) dir
+    const legacy = path.join(dir, ".rddf", "state")
+    const files = (require("node:fs").readdirSync(legacy) as string[]).filter((f: string) => f.startsWith(".instance-"))
+    expect(files.length).toBeGreaterThanOrEqual(1)
+  })
+
+  test("D2/AC1 (partial): detect merges old+new and dedupes by (host,pid); cutover writes new location", () => {
+    const dir = gitRepo("stamp-merge")
+    // extension: ensure writes legacy
+    const h1 = ensureInstanceStamp(dir)
+    expect(h1.writeDir).toBe(path.join(dir, ".rddf", "state"))
+    // plant a cross-host stamp in NEW location to prove read merges both dirs
+    const newDir = path.join(dir, ".git", "info", "rddf-instance-stamps")
+    mkdirSync(newDir, { recursive: true })
+    writeFileSync(path.join(newDir, ".instance-otherhost-99999997-1.json"), JSON.stringify({ pid: 99999997, host: "other-host-x", started_at: new Date().toISOString() }) + "\n")
+    expect(detectForeignInstances(dir)).toBe(true) // own (legacy) + other (new) => 2
+
+    // cutover: writes to new location
+    const phaseFile = path.join(dir, ".rddf", "state", "instance-stamp-phase")
+    writeFileSync(phaseFile, "cutover\n")
+    const dir2 = gitRepo("stamp-cutover")
+    const phase2 = path.join(dir2, ".rddf", "state", "instance-stamp-phase")
+    mkdirSync(path.dirname(phase2), { recursive: true })
+    writeFileSync(phase2, "cutover\n")
+    const h2 = ensureInstanceStamp(dir2)
+    expect(h2.phase).toBe("cutover")
+    expect(h2.writeDir).toBe(path.join(dir2, ".git", "info", "rddf-instance-stamps"))
+    const newFiles = (require("node:fs").readdirSync(h2.writeDir) as string[]).filter((f: string) => f.startsWith(".instance-"))
+    expect(newFiles.length).toBe(1)
+    // legacy should have no stamp for this process (we wrote only to new)
+    const legacyDir2 = path.join(dir2, ".rddf", "state")
+    const legacyFiles = (require("node:fs").readdirSync(legacyDir2) as string[]).filter((f: string) => f.startsWith(".instance-"))
+    expect(legacyFiles.length).toBe(0)
+  })
+
+  test("D1: submodule stateRoot (superproject) resolves to superproject common-dir", () => {
+    // Create superproject + submodule; stateRoot for submodule work is superproject.
+    const superp = gitRepo("stamp-super")
+    execFileSync("git", ["config", "user.email", "t@t.com"], { cwd: superp })
+    execFileSync("git", ["config", "user.name", "t"], { cwd: superp })
+    writeFileSync(path.join(superp, "f.txt"), "x")
+    execFileSync("git", ["add", "."], { cwd: superp })
+    execFileSync("git", ["commit", "-m", "init", "--no-gpg-sign"], { cwd: superp })
+    // create a local submodule-like setup via git clone --separate not trivial;
+    // instead validate the key property: resolveInstanceStampTarget uses absoluteGitCommonDir(stateRoot)
+    // so passing superproject as stateRoot yields superproject's .git/info/rddf-instance-stamps.
+    const target = resolveInstanceStampTarget(superp)
+    expect(target.readDirs).toContain(path.join(superp, ".git", "info", "rddf-instance-stamps"))
+    expect(target.degraded).toBe(false)
+  })
+})
+
+describe("instance stamp isolation AC2/AC3 (evidence invariants)", () => {
+  test("AC2 (cutover, standard layout): old dir gets no new stamp; pre-existing old stamp unchanged; new stamp generated", () => {
+    const dir = gitRepo("stamp-ac2-cutover")
+    const stateDir = path.join(dir, ".rddf", "state")
+    mkdirSync(stateDir, { recursive: true })
+    // pre-existing old stamp (untouched) with fixed mtime
+    const pre = path.join(stateDir, ".instance-oldhost-111-100.json")
+    writeFileSync(pre, JSON.stringify({ pid: 111, host: "oldhost", started_at: "2020-01-01T00:00:00Z" }) + "\n")
+    const fixed = new Date("2020-01-01T00:00:00Z")
+    utimesSync(pre, fixed, fixed)
+    const beforeContent = readFileSync(pre, "utf8")
+    const beforeMtime = require("node:fs").statSync(pre).mtimeMs
+
+    // switch to cutover
+    writeFileSync(path.join(stateDir, "instance-stamp-phase"), "cutover\n")
+
+    const h = ensureInstanceStamp(dir)
+    expect(h.phase).toBe("cutover")
+    expect(h.instance_stamp_degraded).toBe(false)
+    expect(h.writeDir).toBe(path.join(dir, ".git", "info", "rddf-instance-stamps"))
+
+    // old dir: no NEW instance stamp files (only the pre-existing one)
+    const oldStamps = (require("node:fs").readdirSync(stateDir) as string[]).filter((f: string) => f.startsWith(".instance-") && f.endsWith(".json"))
+    expect(oldStamps).toEqual([".instance-oldhost-111-100.json"])
+    // pre-existing file unchanged (content + mtime)
+    expect(readFileSync(pre, "utf8")).toBe(beforeContent)
+    expect(require("node:fs").statSync(pre).mtimeMs).toBe(beforeMtime)
+
+    // new stamp exists in new location
+    const newDir = path.join(dir, ".git", "info", "rddf-instance-stamps")
+    const newStamps = (require("node:fs").readdirSync(newDir) as string[]).filter((f: string) => f.startsWith(".instance-") && f.endsWith(".json"))
+    expect(newStamps.length).toBe(1)
+    expect(newStamps[0]).toContain(os.hostname().replace(/[^A-Za-z0-9._-]+/g, "_"))
+  })
+
+  test("AC2/AC1 extension residual: extension phase still writes old location (accepted residual, not empty-intersection)", () => {
+    const dir = gitRepo("stamp-ac2-extension")
+    const h = ensureInstanceStamp(dir)
+    expect(h.phase).toBe("extension")
+    expect(h.writeDir).toBe(path.join(dir, ".rddf", "state"))
+    const oldStamps = (require("node:fs").readdirSync(path.join(dir, ".rddf", "state")) as string[]).filter((f: string) => f.startsWith(".instance-"))
+    expect(oldStamps.length).toBe(1) // residual exists (by design in extension)
+    // new location has no stamp
+    const newDir = path.join(dir, ".git", "info", "rddf-instance-stamps")
+    const newExists = existsSync(newDir)
+    const newStamps = newExists ? (require("node:fs").readdirSync(newDir) as string[]).filter((f: string) => f.startsWith(".instance-")) : []
+    expect(newStamps.length).toBe(0)
+  })
+
+  test("AC3: no consumption-side filtering — stamp-like changed paths remain out-of-scope/reportable", () => {
+    // V3①: 后端自行写旧实例戳路径的未提交/已提交案例仍进 out_of_scope_files（证明没有消费侧过滤）
+    // We assert the pure evidence function does not special-case stamp paths.
+    const root = "/repo"
+    const scope = ["src"]
+    const changed = [
+      ".rddf/state/.instance-oldhost-1-100.json", // old stamp path (untracked-style change)
+      ".rddf/state/.instance-oldhost-1-100.json",
+      "src/a.ts",
+    ]
+    const oos = outOfScopeFiles(root, scope, changed)
+    expect(oos).toContain(".rddf/state/.instance-oldhost-1-100.json")
+    expect(oos).not.toContain("src/a.ts")
+    // also new-location stamp path would be outside scope if ever surfaced
+    const oos2 = outOfScopeFiles(root, scope, [".git/info/rddf-instance-stamps/.instance-h-1-2.json"])
+    expect(oos2).toContain(".git/info/rddf-instance-stamps/.instance-h-1-2.json")
+  })
+})
+
+describe("instance stamp isolation AC3 (discriminability / no regression)", () => {
+  test("V3① uncommitted+committed old stamp path still surfaces through git-status evidence chain (no filter)", () => {
+    const dir = gitRepo("stamp-ac3-evidence")
+    const scope = ["src"]
+    execFileSync("git", ["config", "user.email", "t@t.com"], { cwd: dir })
+    execFileSync("git", ["config", "user.name", "t"], { cwd: dir })
+    mkdirSync(path.join(dir, "src"), { recursive: true })
+    writeFileSync(path.join(dir, "src", "a.txt"), "ok\n")
+    execFileSync("git", ["add", "."], { cwd: dir })
+    execFileSync("git", ["commit", "-m", "init", "--no-gpg-sign"], { cwd: dir })
+
+    // case A: uncommitted (untracked) old stamp path
+    const stampDir = path.join(dir, ".rddf", "state")
+    mkdirSync(stampDir, { recursive: true })
+    const stamp = path.join(stampDir, ".instance-oldhost-1-100.json")
+    writeFileSync(stamp, JSON.stringify({ pid: 1, host: "oldhost" }) + "\n")
+    const status1 = gitStatusPaths(dir)
+    // git may report untracked dir as `.rddf/` — either form proves it surfaces (no filtering)
+    expect(status1.some((p) => p.includes(".instance-oldhost-1-100.json") || p === ".rddf/" || p.startsWith(".rddf/"))).toBe(true)
+    const oos1 = outOfScopeFiles(dir, scope, status1)
+    expect(oos1.some((p) => p.includes(".rddf"))).toBe(true)
+
+    // case B: committed then modified (tracked dirty) old stamp path
+    execFileSync("git", ["add", "-f", ".rddf/state/.instance-oldhost-1-100.json"], { cwd: dir })
+    execFileSync("git", ["commit", "-m", "add stamp", "--no-gpg-sign"], { cwd: dir })
+    writeFileSync(stamp, JSON.stringify({ pid: 1, host: "oldhost", changed: true }) + "\n")
+    const status2 = gitStatusPaths(dir)
+    expect(status2.some((p) => p.includes(".instance-oldhost-1-100.json"))).toBe(true)
+    const oos2 = outOfScopeFiles(dir, scope, status2)
+    expect(oos2.some((p) => p.includes(".instance-oldhost-1-100.json"))).toBe(true)
+  })
+
+  test("V3②③⑤: two alive (host,pid) trigger multi-instance; same-pid multi-stamp deduped; old+new duplicate deduped", () => {
+    const dir = gitRepo("stamp-ac3-dedup")
+    ensureInstanceStamp(dir) // own alive stamp (legacy, extension default)
+    // another alive cross-host stamp => multi-instance
+    const stateDir = path.join(dir, ".rddf", "state")
+    writeFileSync(path.join(stateDir, ".instance-other-222-1.json"), JSON.stringify({ pid: 222, host: "other-host", started_at: new Date().toISOString() }) + "\n")
+    expect(detectForeignInstances(dir)).toBe(true)
+
+    // same pid, multiple stamp files (same host) => still deduped (count as 1)
+    const dir2 = gitRepo("stamp-ac3-samepid")
+    ensureInstanceStamp(dir2)
+    // add duplicate stamp for SAME (host,pid) as self but different filename
+    const sd2 = path.join(dir2, ".rddf", "state")
+    const self = (require("node:fs").readdirSync(sd2) as string[]).find((f: string) => f.startsWith(".instance-"))
+    expect(self).toBeTruthy()
+    // copy to another filename with same host/pid content
+    const meta = JSON.parse(readFileSync(path.join(sd2, self!), "utf8"))
+    writeFileSync(path.join(sd2, `.instance-${meta.host}-${meta.pid}-999999.json`), JSON.stringify(meta) + "\n")
+    expect(detectForeignInstances(dir2)).toBe(false) // same (host,pid) => 1 instance
+
+    // old+new duplicate same (host,pid) => deduped across dirs
+    const dir3 = gitRepo("stamp-ac3-crossdir-dedup")
+    ensureInstanceStamp(dir3)
+    const sd3 = path.join(dir3, ".rddf", "state")
+    const self3 = (require("node:fs").readdirSync(sd3) as string[]).find((f: string) => f.startsWith(".instance-"))!
+    const meta3 = JSON.parse(readFileSync(path.join(sd3, self3), "utf8"))
+    const newDir = path.join(dir3, ".git", "info", "rddf-instance-stamps")
+    mkdirSync(newDir, { recursive: true })
+    // same (host,pid) duplicated in new dir
+    writeFileSync(path.join(newDir, `.instance-${meta3.host}-${meta3.pid}-dup.json`), JSON.stringify(meta3) + "\n")
+    // plus a foreign stamp in new dir only
+    writeFileSync(path.join(newDir, `.instance-remote-333-1.json`), JSON.stringify({ pid: 333, host: "remote-h" }) + "\n")
+    expect(detectForeignInstances(dir3)).toBe(true) // self (deduped across dirs) + remote = 2
+  })
+
+  test("V3④ extension reader sees cutover writer stamp (mixed phase => both detect multi-instance)", () => {
+    // Simulate: extension instance wrote its own stamp in legacy; cutover instance wrote in new dir.
+    const dir = gitRepo("stamp-ac3-mixed")
+    // extension-phase "self" stamp in legacy
+    const legacy = path.join(dir, ".rddf", "state")
+    mkdirSync(legacy, { recursive: true })
+    writeFileSync(path.join(legacy, "instance-stamp-phase"), "extension\n")
+    const selfHealth = ensureInstanceStamp(dir)
+    expect(selfHealth.writeDir).toBe(legacy)
+
+    // cutover instance stamp appears in new dir (different host/pid)
+    const newDir = path.join(dir, ".git", "info", "rddf-instance-stamps")
+    mkdirSync(newDir, { recursive: true })
+    writeFileSync(path.join(newDir, ".instance-remoteB-444-1.json"), JSON.stringify({ pid: 444, host: "host-b", started_at: new Date().toISOString() }) + "\n")
+
+    // extension reader (this repo is in extension phase) reads both => sees multi-instance
+    expect(readInstanceStampPhase(dir)).toBe("extension")
+    expect(detectForeignInstances(dir)).toBe(true)
+
+    // cutover reader also sees both (legacy + new)
+    writeFileSync(path.join(legacy, "instance-stamp-phase"), "cutover\n")
+    expect(readInstanceStampPhase(dir)).toBe("cutover")
+    expect(detectForeignInstances(dir)).toBe(true)
+  })
+})
+
+describe("instance stamp isolation AC5 (tmp residual)", () => {
+  test("writeRoleSession / writePairs: rename failure does not leave .tmp-* (cleanupOnError=true)", () => {
+    const dir = gitRepo("ac5-tmp")
+    // prepare state dir
+    const stateDir = path.join(dir, ".rddf", "state")
+    mkdirSync(stateDir, { recursive: true })
+    // make role.json a directory so rename(tmp -> role.json) fails
+    mkdirSync(path.join(stateDir, "role.json"))
+    let threw = false
+    try {
+      writeRoleSession(dir, "ses_test_ac5", "build", "builder")
+    } catch (e: any) {
+      threw = true
+      expect(String(e?.code || e?.message || e)).toContain("EISDIR")
+    }
+    expect(threw).toBe(true)
+    const leftoversRole = (require("node:fs").readdirSync(stateDir) as string[]).filter((f: string) => f.includes(".tmp-"))
+    expect(leftoversRole).toEqual([]) // cleanupOnError removed tmp
+    // not visible in git status
+    const st1 = gitStatusPaths(dir)
+    expect(st1.some((p) => p.includes(".tmp-"))).toBe(false)
+
+    // writePairs: make pair.json a directory
+    mkdirSync(path.join(stateDir, "pair.json"))
+    let threw2 = false
+    try {
+      writePairs(dir, { "ses_test_ac5": { state: "active" } })
+    } catch (e: any) {
+      threw2 = true
+      expect(String(e?.code || e?.message || e)).toContain("EISDIR")
+    }
+    expect(threw2).toBe(true)
+    const leftoversPair = (require("node:fs").readdirSync(stateDir) as string[]).filter((f: string) => f.includes(".tmp-"))
+    expect(leftoversPair).toEqual([])
+    const st2 = gitStatusPaths(dir)
+    expect(st2.some((p) => p.includes(".tmp-"))).toBe(false)
+  })
+
+  test("writeJsonAtomic default (no cleanupOnError) leaves .tmp-* on rename failure (residual is real)", () => {
+    const dir = gitRepo("ac5-tmp-default")
+    const stateDir = path.join(dir, ".rddf", "state")
+    mkdirSync(stateDir, { recursive: true })
+    const target = path.join(stateDir, "pair.json")
+    mkdirSync(target) // force rename failure
+    let threw = false
+    try {
+      writeJsonAtomic(target, { version: "pair-v2", pairs: {} }) // default: no cleanupOnError
+    } catch {
+      threw = true
+    }
+    expect(threw).toBe(true)
+    const leftovers = (require("node:fs").readdirSync(stateDir) as string[]).filter((f: string) => f.includes(".tmp-"))
+    expect(leftovers.length).toBe(1) // residual remains (as-is behavior)
+    // residual is git-visible (untracked) unless ignored
+    const st = gitStatusPaths(dir)
+    expect(st.some((p) => p.includes(".tmp-") || p.includes(".rddf/"))).toBe(true)
+    // cleanup for test hygiene
+    for (const f of leftovers) rmSync(path.join(stateDir, f), { force: true })
+  })
+})
+
+describe("instance stamp isolation AC4/V4 (role.json propagation)", () => {
+  const git = (args: string[], cwd: string, env: Record<string, string> = {}) =>
+    execFileSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", ...env }, stdio: ["ignore", "pipe", "ignore"] }).trim()
+
+  test("V4① 本地 .git/info/exclude 不传播；② 版本化 .gitignore 传播；③ git add -f 后修改仍 M", () => {
+    // V4①: origin A has only local exclude rule, no versioned ignore for role.json
+    const originA = path.join(TMP, "v4-origin-a")
+    mkdirSync(originA, { recursive: true })
+    git(["init", "-q"], originA)
+    git(["config", "user.email", "t@t.com"], originA)
+    git(["config", "user.name", "t"], originA)
+    writeFileSync(path.join(originA, "README.md"), "x\n")
+    git(["add", "."], originA)
+    git(["commit", "-m", "init", "--no-gpg-sign"], originA)
+    // local-only exclude (not propagated by clone)
+    mkdirSync(path.join(originA, ".git", "info"), { recursive: true })
+    writeFileSync(path.join(originA, ".git", "info", "exclude"), ".rddf/state/role.json\n")
+    // clone
+    const cloneA = path.join(TMP, "v4-clone-a")
+    git(["clone", "-q", originA, cloneA], TMP)
+    git(["config", "user.email", "t@t.com"], cloneA)
+    git(["config", "user.name", "t"], cloneA)
+    // production writer creates role.json
+    mkdirSync(path.join(cloneA, '.rddf', 'state'), { recursive: true })
+    writeRoleSession(cloneA, "ses_v4", "build", "builder")
+    // exclude did NOT propagate => not ignored, status visible
+    let checkIgnoreA = ""
+    try { checkIgnoreA = git(["check-ignore", "-v", ".rddf/state/role.json"], cloneA) } catch { checkIgnoreA = "" }
+    expect(checkIgnoreA).toBe("") // not ignored
+    const stA = git(["status", "--porcelain"], cloneA)
+    expect(stA.includes("role.json") || stA.includes(".rddf/")).toBe(true)
+
+    // V4②: origin B has versioned .gitignore containing role.json rule
+    const originB = path.join(TMP, "v4-origin-b")
+    mkdirSync(originB, { recursive: true })
+    git(["init", "-q"], originB)
+    git(["config", "user.email", "t@t.com"], originB)
+    git(["config", "user.name", "t"], originB)
+    mkdirSync(path.join(originB, ".rddf", "state"), { recursive: true })
+    writeFileSync(path.join(originB, ".gitignore"), ".rddf/state/role.json\n")
+    writeFileSync(path.join(originB, "README.md"), "x\n")
+    git(["add", ".gitignore", "README.md"], originB)
+    git(["commit", "-m", "init", "--no-gpg-sign"], originB)
+    const cloneB = path.join(TMP, "v4-clone-b")
+    git(["clone", "-q", originB, cloneB], TMP)
+    git(["config", "user.email", "t@t.com"], cloneB)
+    git(["config", "user.name", "t"], cloneB)
+    mkdirSync(path.join(cloneB, '.rddf', 'state'), { recursive: true })
+    writeRoleSession(cloneB, "ses_v4b", "build", "builder")
+    const checkIgnoreB = git(["check-ignore", "-v", ".rddf/state/role.json"], cloneB)
+    expect(checkIgnoreB).toContain(".gitignore")
+
+    // V4③: git add -f then modify => status still shows M (ignore is not closure proof)
+    mkdirSync(path.join(cloneB, ".rddf", "state"), { recursive: true })
+    git(["add", "-f", ".rddf/state/role.json"], cloneB)
+    git(["commit", "-m", "add role", "--no-gpg-sign"], cloneB)
+    // production writer modifies it
+    writeRoleSession(cloneB, "ses_v4b2", "build", "builder")
+    const stB = git(["status", "--porcelain"], cloneB)
+    expect(stB.includes("role.json") || stB.includes(".rddf/state/role.json")).toBe(true) // M shows up
+  })
+
+  test("V4④ 反向布局：worktree engineering 写主仓 role.json 仍会污染主仓 A（characterization，未隔离）", () => {
+    // main repo (backend A's workRoot = stateRoot)
+    const main = path.join(TMP, "v4-main")
+    mkdirSync(main, { recursive: true })
+    git(["init", "-q"], main)
+    git(["config", "user.email", "t@t.com"], main)
+    git(["config", "user.name", "t"], main)
+    writeFileSync(path.join(main, "README.md"), "x\n")
+    git(["add", "."], main)
+    git(["commit", "-m", "init", "--no-gpg-sign"], main)
+    // linked worktree (engineering backend B)
+    const wt = path.join(TMP, "v4-wt")
+    git(["worktree", "add", "-q", "-b", "wt1", wt], main)
+    // canonicalRoot from worktree: stateRoot should resolve to main (superproject/common-dir based)
+    const roots = canonicalRoot(wt)
+    expect(roots.stateRoot).toBe(roots.stateRoot) // sanity
+    // simulate engineering backend writing role.json into stateRoot (main)
+    // before: main has no dirty role.json
+    const before = git(["status", "--porcelain"], main)
+    // write role session to stateRoot (as async dispatch does)
+    mkdirSync(path.join(roots.stateRoot, '.rddf', 'state'), { recursive: true })
+    writeRoleSession(roots.stateRoot, "ses_v4_wt", "build", "builder")
+    const after = git(["status", "--porcelain"], main)
+    // characterization: role.json appears as dirty in main repo (pollution of main A's evidence surface)
+    // (unless ignored by global exclude on this machine; we used hermetic git config but local exclude may not exist)
+    // This asserts current reality: file is written to main's .rddf/state/role.json.
+    expect(existsSync(path.join(roots.stateRoot, ".rddf", "state", "role.json"))).toBe(true)
+    // The pollution assertion: after contains role.json OR we document it's visible when not ignored.
+    // With hermetic config and no .gitignore rule in this temp repo, it MUST be visible.
+    expect(after.includes("role.json") || after.includes(".rddf/")).toBe(true)
+    expect(before.includes("role.json") || before.includes(".rddf/")).toBe(false)
+  })
+})
+
+describe("instance stamp isolation V3⑦ (real submodule common-dir domain)", () => {
+  test("submodule worktree resolves stamp target to superproject common-dir (no domain split)", () => {
+    const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" }
+    const git = (args: string[], cwd: string) =>
+      execFileSync("git", args, { cwd, encoding: "utf8", env, stdio: ["ignore", "pipe", "ignore"] }).trim()
+
+    const base = path.join(TMP, "v3sub")
+    const src = path.join(base, "src")
+    const superp = path.join(base, "super")
+    mkdirSync(src, { recursive: true })
+    mkdirSync(superp, { recursive: true })
+
+    // source repo for submodule
+    git(["init", "-q"], src)
+    git(["config", "user.email", "t@t.com"], src)
+    git(["config", "user.name", "t"], src)
+    writeFileSync(path.join(src, "lib.txt"), "hello\n")
+    git(["add", "."], src)
+    git(["commit", "-m", "init", "--no-gpg-sign"], src)
+
+    // superproject
+    git(["init", "-q"], superp)
+    git(["config", "user.email", "t@t.com"], superp)
+    git(["config", "user.name", "t"], superp)
+    writeFileSync(path.join(superp, "README.md"), "x\n")
+    git(["add", "."], superp)
+    git(["commit", "-m", "init", "--no-gpg-sign"], superp)
+
+    // add submodule (allow file protocol for local test)
+    git(["-c", "protocol.file.allow=always", "submodule", "add", "-q", src, "vendor/sub"], superp)
+    git(["commit", "-am", "add sub", "--no-gpg-sign"], superp)
+
+    const subWork = path.join(superp, "vendor", "sub")
+    expect(existsSync(subWork)).toBe(true)
+
+    // resolve from submodule working dir: stateRoot should be superproject
+    const roots = canonicalRoot(subWork)
+    expect(roots.stateRoot).toBe(path.resolve(superp))
+    expect(roots.workRoot).toBe(path.resolve(subWork))
+
+    // stamp target must use superproject common-dir (single detection domain)
+    const target = resolveInstanceStampTarget(roots.stateRoot)
+    expect(target.degraded).toBe(false)
+    const expectedNew = path.join(superp, ".git", "info", "rddf-instance-stamps")
+    expect(target.readDirs).toContain(expectedNew)
+    expect(target.writeDir).toBe(path.join(superp, ".rddf", "state")) // extension default
+
+    // ensure writes into superproject domain, not submodule's .git/modules private dir
+    const h = ensureInstanceStamp(roots.stateRoot)
+    expect(h.instance_stamp_degraded).toBe(false)
+    const legacy = path.join(superp, ".rddf", "state")
+    const files = (require("node:fs").readdirSync(legacy) as string[]).filter((f: string) => f.startsWith(".instance-"))
+    expect(files.length).toBeGreaterThanOrEqual(1)
+    // submodule's own git dir must NOT get stamp files
+    const subGit = path.join(superp, ".git", "modules", "vendor", "sub")
+    if (existsSync(path.join(subGit, "info"))) {
+      const subStampDir = path.join(subGit, "info", "rddf-instance-stamps")
+      const subStamps = existsSync(subStampDir) ? (require("node:fs").readdirSync(subStampDir) as string[]) : []
+      expect(subStamps.filter((f: string) => f.startsWith(".instance-")).length).toBe(0)
+    }
+  })
+})
+
+describe("instance stamp isolation AC5 (cleanup failure swallowed + role-lease paths)", () => {
+  const listTmp = (dir: string): string[] =>
+    (require("node:fs").readdirSync(dir) as string[]).filter((f: string) => f.includes(".tmp-"))
+
+  test("rm 清理失败被吞：原始错误不被掩盖，.tmp-* 残留如实存在（Git 可见）", () => {
+    const dir = gitRepo("ac5-cleanup-fail")
+    const stateDir = path.join(dir, ".rddf", "state")
+    mkdirSync(stateDir, { recursive: true })
+    const target = path.join(stateDir, "pair.json")
+    // 预置候选 tmp 文件（覆盖 Date.now() 窗口）：文件本身可写（writeFileSync 成功），
+    // 目录只读 ⇒ rename（需目录写权限）失败 EACCES，且 rmSync 清理同样 EACCES ⇒ 清理失败被吞。
+    const now = Date.now()
+    for (let t = now - 300; t <= now + 300; t++) {
+      writeFileSync(path.join(stateDir, `pair.json.tmp-${process.pid}-${t}`), "")
+    }
+    chmodSync(stateDir, 0o555)
+    let err: any
+    try {
+      writeJsonAtomic(target, { version: "pair-v2", pairs: {} }, { cleanupOnError: true })
+    } catch (e: any) {
+      err = e
+    }
+    chmodSync(stateDir, 0o755) // 复原权限，便于断言与清理
+    // 原始错误（rename 的 EACCES）被抛出，**不是**清理错误
+    expect(err).toBeDefined()
+    expect(String(err?.code || "")).toBe("EACCES")
+    // 清理失败 ⇒ .tmp-* 残留（如实记录残余）
+    const leftovers = listTmp(stateDir)
+    expect(leftovers.length).toBeGreaterThanOrEqual(1)
+    // 残留是 Git 可见的未跟踪路径（不能宣称“无残留”）
+    const st = gitStatusPaths(dir)
+    expect(st.some((p: string) => p.includes(".tmp-") || p.includes(".rddf/"))).toBe(true)
+    for (const f of leftovers) rmSync(path.join(stateDir, f), { force: true })
+  })
+
+  test("role-lease acquireLease：role-claims.json 写失败 ⇒ 无 .tmp-* 残留", () => {
+    const dir = gitRepo("ac5-lease-claims")
+    const stateDir = path.join(dir, ".rddf", "state")
+    mkdirSync(stateDir, { recursive: true })
+    mkdirSync(path.join(stateDir, "role-claims.json")) // 目标变目录 ⇒ rename 失败 EISDIR
+    let threw = false
+    try {
+      acquireLease({
+        stateRoot: dir,
+        workRoot: dir,
+        role: "builder",
+        sessionID: "ses_ac5_lease",
+        kind: "main",
+      })
+    } catch (e: any) {
+      threw = true
+      expect(String(e?.code || e?.message || e)).toContain("EISDIR")
+    }
+    expect(threw).toBe(true)
+    expect(listTmp(stateDir)).toEqual([])
+  })
+
+  test("role-lease switchRole：role.json 写失败 ⇒ 无 .tmp-* 残留（claims 回滚）", () => {
+    const dir = gitRepo("ac5-lease-role")
+    const stateDir = path.join(dir, ".rddf", "state")
+    mkdirSync(stateDir, { recursive: true })
+    mkdirSync(path.join(stateDir, "role.json")) // 目标变目录 ⇒ rename 失败 EISDIR
+    let threw = false
+    try {
+      switchRole({ stateRoot: dir, sessionID: "ses_ac5_switch", role: "builder", by: "user" })
+    } catch (e: any) {
+      threw = true
+      expect(String(e?.code || e?.message || e)).toContain("EISDIR")
+    }
+    expect(threw).toBe(true)
+    expect(listTmp(stateDir)).toEqual([])
   })
 })

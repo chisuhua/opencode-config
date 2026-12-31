@@ -47,6 +47,9 @@ skills.disable/
 # rddf CLI 运行时状态（计数器 / 目录锁），不入库
 .rddf/improvements/.feedback-counters.json
 .rddf/**/*.lock
+# 实例戳两阶段滚动的阶段配置（extension/cutover；ADR-host-control-state-evidence-isolation D2）
+# ⚠ 逐项登记：漏登记 ⇒ 工作树脏 ⇒ e2e 巡检停摆；它是静态配置缓解，不是证据闭合证明
+.rddf/state/instance-stamp-phase
 
 # 真运行时 e2e 的本地状态（本机触发机制的记账，不入库）
 .rddf/state/e2e-runtime.json

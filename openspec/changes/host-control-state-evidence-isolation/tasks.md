@@ -1,6 +1,33 @@
 ## Tasks
 
 - [ ] ### Task 1: 实例戳落点迁 `<common-dir(stateRoot)>/info/rddf-instance-stamps/` + `stateRoot` 解析基准 + `instance_stamp_degraded` 健康状态
+  - [x] 代码落点：`lib/delegate-core.ts` 新增 `resolveInstanceStampTarget`（单一真源 `absoluteGitCommonDir(stateRoot)`、非 git 回旧路径、可见布局降级 `instance_stamp_degraded` + console.warn）；文件名编码 host；`ensure/remove/detect` 读旧+新合并去重（(host,pid)）；默认 phase=extension（写旧）/cutover（写新）可由 `<stateRoot>/.rddf/state/instance-stamp-phase` 配置
+  - [x] 验证：`tests/delegate-core.test.ts`（13 条：D1 解析/phase 回退/非 git/hostname+remove own/AC8 degraded 可观测/AC1 扩展残余+cutover 写新+读合并/AC2 cutover 不污染旧目录且新戳生成/AC3 证据链未过滤+V3②③⑤去重+V3④ 混合 phase/V3⑦ 真实 submodule）+ `tests/instance-stamp-isolation.test.ts`（15 条：V1 六格逐格 / V2 四前置态与零交付链 / V3①⑥ / 退出接线集成 / 反向证据面）。
 - [ ] ### Task 2: 两阶段滚动协议（extension/cutover 可构造可回退）+ D7 清理接线 + `.tmp-*` 残余
+  - [x] D2 最小机制：phase 配置文件（默认 extension，可设 cutover，可回退）；读旧+新合并；写按 phase 选择（已落代码+测试）
+  - [x] D7 清理接线：`ensureInstanceStamp` 登记 stateRoot，`process.once('exit')` 调 `removeInstanceStamp`（只删本进程戳；不双删 legacy）
+  - [x] `.tmp-*` 残余缩小：`writeRoleSession` / `writePairs` 传 `cleanupOnError: true`
+  - [x] D2 过渡残余/退场条件的运维口径：`.rddf/reviews/host-control-state-evidence-isolation-evidence.md` §5.1（cutover 退场清单）+ §5.2（降级巡检）
+  - [ ] 剩余：exit 信号面（SIGTERM/SIGINT）在宿主环境的行为确认（当前仅 `process.once('exit')` hook，保守）；跨主机滚动矩阵（依赖车队版本确认，运维门禁）
 - [ ] ### Task 3: 同批义务（registry 离 `exempt(not-implemented)`、`host-write-inventory.md` 保持开放、`ADR-front-stop-ownership` / `ADR-commit-verification-gate` / `CHANGELOG` 同步）
+  - [x] `docs/architecture/host-write-inventory.md`：W2/W3 保持「开放」；已更新为“部分落地/仍开放”（不宣称闭合）；W3 处置列**补登**三项（旧版本写旧戳 / 旧戳删除本身是 Git 可见变更 / linked worktree 反向污染主仓 `role.json`）
+  - [x] `docs/adr/ADR-front-stop-ownership.md`：已有后续修订指针；清理正文锚点已修正（两处清理+跨 host 核活+已跟踪删除可见）；**S11 生命周期锚点**已更新为“接线已落（2026-12-31）”（退出钩子 + 集成用例指针）
+  - [x] `docs/adr/ADR-commit-verification-gate.md`：已有同类裁定指针——确认存在
+  - [x] `docs/adr/ADR-canonical-root-normalization.md`：D2 已有实例戳落点派生绑定指针——确认存在
+  - [x] `docs/CHANGELOG.md`：新增 v2.130 条目（如实标注“部分落地/未闭合”）
+  - [x] 签批前纠偏：`.gitignore` 登记 `instance-stamp-phase`；`lib/delegate-core.ts` 修正 tmp/cleanup 过时注释
+  - [x] registry：条目**原地迁移**（非新建重复条目）—— `exempt(not-implemented)` → **`proving`**；`manifest_ref` = **`delegate-slot-kernel`（组清单，用户 2026-12-31 决策「并入组清单」）**；`watch[]` = `lib/delegate-core.ts` / `tests/delegate-core.test.ts` / `tests/instance-stamp-isolation.test.ts`（**当前都存在** ⇒ 满足 M9）；`proving_debt` = `upstream_consumer`（`retirement_requires: [build-side-orchestration]` + `evidence` 指向本 change 的证据文件）⇒ 评审名单同步登记；组清单新增 `adr_related[]`（M2 声明集双向相等）+ `delete[]`（本机制新夹具）+ **58 条 edits**（把实现/测试/`.gitignore` 逐块回退到落地前形态，已机验：应用后 == `HEAD`）
+  - [ ] registry（后续）：该组清单自 `build-side-orchestration` 落地起**结构性不可 drill** ⇒ 本条目与同组四条同形停在 `proving`；转 `active` 须先另案裁定该互锁（组清单合并 / D3 载体移出被删文件 / 接受同批回滚）
 - [ ] ### Task 4: 验收矩阵与分层证据（CI 可自动化 / 运维门禁 / 文档记录）+ 8 项开放残余逐项处置
+  - [x] 证据记录：`.rddf/reviews/host-control-state-evidence-isolation-evidence.md`（AC1-AC11 分层证据矩阵 + 8 项 ③ 类残余用户逐项决定 + registry 事实纠正）
+  - [x] 用户决策已记录（2026-12-31，chisuhua）：R1（补齐原 AC 后归档，不缩减 AC）；#1-#8 均“有条件接受”；#4/#6 退场门禁=切 cutover 前且同一 stateRoot/tripwire 域内全主机升级前旧版清零
+  - [x] AC4/V4：`tests/delegate-core.test.ts` +2（hermetic git config）——①本地 exclude 不传播 ②版本化 ignore 传播 ③add -f 后修改仍 M ④反向布局污染主仓 A（characterization）。
+  - [x] AC5：`tests/delegate-core.test.ts` +5（rename-failure 注入 + **清理失败被吞**（原始错误不被掩盖、残如实残留且 Git 可见）+ `role-lease.ts` 的 `acquireLease`/`switchRole` 路径单独断言无残留）；`registerSession` direct pair write 已补 `cleanupOnError:true`（代码小补丁）。
+  - [x] AC6（characterization）：`tests/delegate-commit-attribution.test.ts` +2（V6）——前置脏路径窗口内被真实修改（未提交/修改后提交）仍被 A/U 吞掉（路径级漏报），不计入闭合证据。
+  - [x] V3⑦：`tests/delegate-core.test.ts` +1——真实 submodule（`git submodule add`）下 `canonicalRoot` stateRoot=superproject，stamp 写入 superproject domain，submodule `.git/modules` 私有 dir 无戳。
+  - [x] V1 六格逐格：`tests/instance-stamp-isolation.test.ts`（新文件，15 pass）——切换期标准布局 / 扩展期 / fallback 可见布局 / 混合版本 / 非 git / symlink（realpath 归一）/ 反向证据面。
+  - [x] V2 四前置态 + 零交付链：同上文件——旧戳「不存在/未跟踪/已跟踪干净/已跟踪脏」逐态断言旧目录无新增 + 内容与 mtime 不变 + 新戳确实生成；零交付链切换期 `artifacts=0/no_work_evidence=true`，扩展期同链 `artifacts>0`（判别力）。
+  - [x] V3①（未提交/已提交两例，含本后端提交观测 ⇒ 进 A ⇒ 进 `out_of_scope_files`）、V3⑥（跨 host 残戳只删自身、他机戳保留、判活保守）、**退出接线子进程集成证据**（子进程退出后本进程戳被删）。
+  - [x] AC7 反向证据面：`tests/instance-stamp-isolation.test.ts`——linked worktree 下主仓与该后端 workRoot 的 `git status` 都看不到戳。
+  - [x] 运维 runbook：`.rddf/reviews/host-control-state-evidence-isolation-evidence.md` §5（cutover 退场清单 / 降级巡检 / 人工清理三类 / 消费警戒 / 只读监测）。
+  - [ ] 未闭：真实**工具调用级** delegate 全链（当前为组件级镜像：证据采集函数与真实 delegate 一致）；registry 条目转 `active`（阻塞于组清单 drill 互锁，另案裁定）

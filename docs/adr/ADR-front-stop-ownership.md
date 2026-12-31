@@ -108,10 +108,10 @@ suspend → suspended=true judge=wait
     ⚠️ **不以 mtime/TTL 判死**：TTL 会把「**活着但空闲**（60s 无工具调用）的实例」判成死 ⇒
     **多实例被当成单实例** ⇒ 正是本篇要防的假停机方向。⇒ TTL/mtime 只用于**诊断**，不参与判定。
   - **去重**：存活计数按 **`(host, pid)`** 去重 ⇒ 同一进程在多个 location 各加载一次插件（会写出多枚戳）**不得**被判成多实例。
-  - **人工清理入口**：删掉 `.rddf/state/.instance-*` 即可（跨 host 的远端残戳是唯一需要人工清理的情形）。
-    > ⚠ **后续修订（2026-12-13）**：落点迁移后，**人工清理须删两处** —— 新位置
-    > `<common-dir(stateRoot)>/info/rddf-instance-stamps/` **与** 旧位置存量戳 `.rddf/state/.instance-*`
-    > （旧存量戳**不自动迁移、不自动删除** ⇒ 删除**已跟踪**的旧戳是 Git 可见变更 ⇒ 取保守侧：**不双删**）。
+  - **人工清理入口**：按落点清理实例戳（跨 host 的远端残戳是唯一需要人工清理的情形）。
+    > ⚠ **后续修订（2026-12-13，`ADR-host-control-state-evidence-isolation`）**：**人工清理须删两处** —— 新位置
+    > `<common-dir(stateRoot)>/info/rddf-instance-stamps/` **与** 旧位置存量戳 `.rddf/state/.instance-*`。
+    > 约束：旧存量戳**不自动迁移、不自动删除**；删除**已跟踪**旧戳是 Git 可见变更（取保守侧：**不双删**）；删跨 host 残戳前须先远端核活（误删活实例会拆掉 tripwire）。
   - **触发**（检测到 ≥2 存活戳）⇒ 判定多实例部署 ⇒ ① 落 `event:"foreign_instance"` 的 ledger 行（**每次 `suspend` 触发都落一行**，便于计数与定位）；② `suspend` 切**严格模式**；③ `suspend` 返回值带 `foreign_instance: true`。
 - **严格模式**：多实例下 `wait` 不提供任何 execution 级证据 ⇒ `running0 = false` 时**也要求水位线前移**（等价于父篇选项表 **B4**，见选项表 C8 的重新采纳登记）。
   ⚠️ **作用域扩到 `cancel`**（`ADR-front-cancel-release` D1⑦/D6）：多实例下 `cancel` **同样**要求水位线前移 ⇒ 严格模式不再是 `suspend` 专属。
@@ -206,8 +206,10 @@ suspend → suspended=true judge=wait
 - [ ] **S9 严格模式不可赎回**：`RDDF_SUSPEND_ALLOW_DEGRADED=1` 在严格模式下**不生效**（不得出现 `degraded-forced`）。
 - [ ] **S10 矛盾检测**：`wait` 立即返回**但**判活为真 ⇒ reason 为 `wait_no_op`（**≠** `still_running`）、未释放槽位、文案同时给出「可能仍在跑」与「多实例部署请用 `cancel`」两个出口。
 - [ ] **S11 戳的生命周期**（⚠ **后续修订（2026-12-13）**：本条的**落点 / 读 / 清理路径**见
-  `ADR-host-control-state-evidence-isolation` 的 D1 / D7；**并含接线义务** —— 现行 `removeInstanceStamp`
-  **无调用点** ⇒ 进程退出**并不删戳** ⇒ 实现批须补上退出接线；**判活与严格模式判据不变**）：进程退出删戳；**存活判定 = 同 host 且 pid 存活**（**不依赖 TTL** ⇒ 同 host 的崩溃残留（死 pid）**立即**判死、**零**误判窗口）；跨 host 视为存活（⇒ 残戳需**人工**清理）；`utimes` ENOENT 时重建；mtime 在未来按存活。
+  `ADR-host-control-state-evidence-isolation` 的 D1 / D7；**并含接线义务** —— 实现批须补上退出接线；
+  ⚠ **接线已落（2026-12-31）**：`ensureInstanceStamp` 登记 `stateRoot` 并挂 `process.once("exit")` ⇒ 进程退出时
+  删除**本进程 `(host,pid)`** 的戳（不双删旧位置存量戳）；证据见 `tests/instance-stamp-isolation.test.ts`
+  的退出接线集成用例；**判活与严格模式判据不变**）：进程退出删戳；**存活判定 = 同 host 且 pid 存活**（**不依赖 TTL** ⇒ 同 host 的崩溃残留（死 pid）**立即**判死、**零**误判窗口）；跨 host 视为存活（⇒ 残戳需**人工**清理）；`utimes` ENOENT 时重建；mtime 在未来按存活。
 
 **不变量与回归**
 

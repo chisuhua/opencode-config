@@ -468,3 +468,55 @@ describe("AC20 · 去重口径：同一路径在多路来源同时出现只计�
     expect(r.unattributable).toEqual(["src/b.ts"])
   })
 })
+
+describe("V6/AC6 beforeSet 路径级漏报（characterization，不计入污染已闭合证据）", () => {
+  test("前置脏（已跟踪脏）路径在窗口内被真实修改但未提交 ⇒ 仍被 A/U 吞掉（漏报）", () => {
+    const repo = mkRepo()
+    // baseline: tracked clean file
+    write(repo, "tracked.txt", "base\n")
+    commit(repo, "base")
+    const base = head(repo)
+    // 委托前：该文件已变脏（前置脏）
+    write(repo, "tracked.txt", "dirty-before-window\n")
+    const beforePaths = gitStatusPathsZ(repo)
+    expect(beforePaths).toContain("tracked.txt")
+    // 窗口内：后端真实修改了同一路径（内容不同于 before）
+    write(repo, "tracked.txt", "changed-by-backend-in-window\n")
+    const observed: CommitObservation[] = []
+    const r = attributeChanges({
+      sessionID: "ses_own_v6",
+      beforePaths,
+      afterPaths: gitStatusPathsZ(repo),
+      observed,
+      treeDiffPaths: gitTreeDiffPaths(repo, base),
+    })
+    // characterization：路径级过滤导致真实交付漏报（不是“内容未变”）
+    expect(r.attributable).not.toContain("tracked.txt")
+    expect(r.unattributable).not.toContain("tracked.txt")
+  })
+
+  test("前置脏（未跟踪）路径在窗口内被后端修改并提交 ⇒ 仍被 A/U 吞掉（漏报）", () => {
+    const repo = mkRepo()
+    const base = head(repo)
+    // 委托前：未跟踪脏文件
+    write(repo, "pre.txt", "pre\n")
+    const beforePaths = gitStatusPathsZ(repo)
+    expect(beforePaths).toContain("pre.txt")
+    // 窗口内：后端修改并提交（真实交付）
+    write(repo, "pre.txt", "pre+backend\n")
+    write(repo, "other.txt", "other\n")
+    const sha = commit(repo, "work")
+    const observed: CommitObservation[] = [observe(repo, "ses_own_v6", sha)]
+    const r = attributeChanges({
+      sessionID: "ses_own_v6",
+      beforePaths,
+      afterPaths: gitStatusPathsZ(repo),
+      observed,
+      treeDiffPaths: gitTreeDiffPaths(repo, base),
+    })
+    expect(r.attributable).toContain("other.txt")
+    // characterization：前置脏路径即使被后端真实修改+提交，也因 beforeSet 路径级过滤漏报
+    expect(r.attributable).not.toContain("pre.txt")
+    expect(r.unattributable).not.toContain("pre.txt")
+  })
+})

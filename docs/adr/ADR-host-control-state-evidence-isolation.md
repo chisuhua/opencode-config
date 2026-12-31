@@ -8,10 +8,10 @@
 | Date | 2026-12-12（落盘批准 2026-12-13） |
 | Author | architect（主会话） |
 | Parent | **修订** `ADR-front-stop-ownership` D2 的**实例戳写 / 读 / 清理路径**条款（**判活、去重、严格模式判据不变**）；**不改** `ADR-canonical-root-normalization` 的 D2（`stateRoot` / `workRoot` 拆分不变）；承 `ADR-commit-verification-gate` SU 2026-12-11 的「宿主遥测不得进入该后端 `workRoot` 的 Git 可见集合」约束 |
-| 关联 change | **尚未立项** ⇒ 暂记 `backlog: host-control-state-evidence-isolation`（落地须建 change；AC1–AC6 ↔ V1–V6）；⚠ **立项时须沿用同名**（`.rddf/improvements/host-control-state-evidence-isolation.md`），避免两套命名 |
-| AC 映射 | **待立项**（V1–V6 → 新 change 的 AC1–AC6；**不回写**已归档 change 的 AC 编号） |
+| 关联 change | **已立项（2026-12-31）** ⇒ `openspec/changes/host-control-state-evidence-isolation/`（**沿用同名** ✓）；⚠ 落地批为**部分落地 / 风险收敛**（W2 / W3 仍「开放」）⇒ 证据记录 `.rddf/reviews/host-control-state-evidence-isolation-evidence.md`（AC1–AC11 分层矩阵 + 8 项残余的用户逐项决定 + runbook） |
+| AC 映射 | **已立项**（V1 → change 的 **AC1**；V2 → **AC2**；V3 → **AC3**；V4 → **AC4**；V5 → **AC5**；V6 → **AC6**；另 AC7–AC11 = 关键属性 / 健康状态 / 残余逐项处置 / 同批义务 / 分层证据）；⚠ change 侧的 AC1–AC11 与本篇 V1–V6 的对应关系见 `openspec/changes/host-control-state-evidence-isolation/proposal.md` |
 | 审稿报告 | `.rddf/reviews/adr-host-control-state-evidence-isolation-review.md`（**命名按本仓惯例** `adr-<name>-review.md`） |
-| 修订 | **2026-12-13**：用户批准落盘（Status Draft → **Accepted**）；oracle 3 轮 + critic 1 轮的意见与逐条处置见`.rddf/reviews/adr-host-control-state-evidence-isolation-review.md`（**不进正文**）。⚠ 本篇的 **8 项 ③ 类开放残余**须由用户**逐项显式接受**（见「仍未闭合」章）—— 批准本篇**不等于**默认豁免 |
+| 修订 | **2026-12-31**：实现落地批（**部分落地 / 风险收敛**，不宣称闭合）—— ① 关联 change 已立项并回填本行；② 「落地与同步」第 ② 条的**清单归属已定** = **并入组清单 `delegate-slot-kernel`**（用户决策）⇒ registry 条目同批由 `exempt(not-implemented)` 转 `proving`（实现落地 ⇒ `not-implemented` 前提失效）；③ 8 项 ③ 类残余**用户已逐项有条件接受**（责任人 `chisuhua`；#4 / #6 退场门禁 = 切 `cutover` 前且同一 `stateRoot` / tripwire 域内全主机升级前旧版清零）⇒ 记录见 `.rddf/reviews/host-control-state-evidence-isolation-evidence.md` §2 / §5（runbook）。⚠ **决策内容未变**（D1–D7 与「仍未闭合」章原样保留）。 **2026-12-13**：用户批准落盘（Status Draft → **Accepted**）；oracle 3 轮 + critic 1 轮的意见与逐条处置见`.rddf/reviews/adr-host-control-state-evidence-isolation-review.md`（**不进正文**）。⚠ 本篇的 **8 项 ③ 类开放残余**须由用户**逐项显式接受**（见「仍未闭合」章）—— 批准本篇**不等于**默认豁免 |
 
 ## 背景与问题
 
@@ -264,8 +264,22 @@ canonical-root D2 是「哪个根给哪个用途」的**唯一真源**。⇒ 本
    实现落地批须**同批离开 exempt**（转 `proving` / `active` + 补 `manifest_ref` 指向**新建清单** +
    `watch[]` 换成**当前存在**的路径 + 写 `exempt_evidence` 的替代证据）；⚠ `exempt` 态**不得**带
    `manifest_ref`（M3）。
-2. **实现批的清单归属待定**：新实例戳落点与清理路径要么**并入既有组清单**（如 `delegate-slot-kernel` 组），
+2. **实现批的清单归属**：新实例戳落点与清理路径要么**并入既有组清单**（如 `delegate-slot-kernel` 组），
    要么**新建清单** ⇒ 决定时必须同步 registry 的 `manifest_ref`（**不能只补一条 registry 就结束**）。
+   > ⚠ **执行记录（2026-12-31，用户决策 · 非决策变更）**：归属已定 = **并入组清单 `delegate-slot-kernel`**
+   > （registry 条目同批由 `exempt(not-implemented)` 转 `proving` + `manifest_ref` 指向该组清单 + `watch[]` 换成
+   > 当前存在的实现/测试锚点 + `proving_debt`（`upstream_consumer`，与同组四条同形））。
+   > ⚠ **落点偏差（如实登记）**：本篇「落地与同步」第 ① 条预设的三个未来 watch 路径
+   > （`lib/instance-stamps.ts` / `tests/instance-stamps.test.ts` / `tests/fixtures/instance-stamp-phase.json`）
+   > **未新建** —— 实现落在既有 `lib/delegate-core.ts`（避免第二份实现与第二份真源），夹具落在
+   > `tests/instance-stamp-isolation.test.ts`（**故意不叫** `tests/instance-stamps.test.ts`：那是被 `exempt` 态
+   > 判据（M3「watch 每条当前都不存在」）占用的名字 ⇒ 迁移前创建会立刻把条目判红）⇒
+   > 组清单的回滚面 = 该文件 + `lib/delegate-core.ts` / `tests/delegate-core.test.ts` /
+   > `tests/delegate-commit-attribution.test.ts` / `.gitignore` 的**逐块字面回退**。
+   > ⚠ **耦合代价**：同清单 ⇒ 一次 drill 同时回退「G1 退役」与「本机制」⇒ 单独回退本机制需另案拆分。
+   > ⚠ **停在 `proving`**：该组清单自 `build-side-orchestration` 落地起**结构性不可 drill** ⇒ 本机制条目
+   > 与同组四条同形挂债，转 `active` 须先另案裁定该互锁（详见 `.rddf/rollback/registry.json` 与
+   > `.rddf/reviews/rollback-proving-review.md`）。
 3. `docs/adr/ADR-front-stop-ownership.md`：加「后续修订」指针，**用内容锚点**（标题 + 原文片段，不用行号 ——
    行号会漂；本仓做法见 `ADR-commit-verification-gate.md` 的「修订」行）：① D2 的**实例戳落点**段（旧路径不再当作
    现行真源）；② D2 的**清理指引**段（「删掉 `.rddf/state/.instance-*` 即可」⇒ 迁移后须**两处都删**：
