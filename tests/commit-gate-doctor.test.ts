@@ -129,12 +129,18 @@ async function fetchWithRetry(attempts = 3): Promise<{ reachable: boolean; entri
  *   判定逻辑一字未动。
  * ⚠ 成本不对称：这条断言在**默认门禁**里 ⇒ 一次假红会把所有提交卡住；漏判（真红被放过）
  *   的代价只是「这一轮没抓到」，下一轮还会抓。
+ *
+ * ⚠ **2026-12-31 实测扩容**：全量套件跑批里该例**假红一次**（宿主可达但插件列表短暂缺项 ⇒
+ *   连续 3 次取数都没看到 commit-gate）⇒ 当时单独跑该文件与 doctor CLI 均 **PASS**（插件在场且 active）
+ *   ⇒ 判为**瞬态**（宿主重载窗口比原预算长）⇒ 只扩**取数**预算（缺项重试 3 → **5** 次、间隔 1500 → **2000ms**），
+ *   **doctor 的判定语义一字未动**（「列表里没有 ⇒ fail」仍是 D9② 的严格形态）⇒ 连续 N 次仍缺才判红。
+ *   ⚠ 扩容的代价**只在失败路径支付**（健康时首个 fetch 即返回；无宿主时 connect 快速失败）。
  */
-async function fetchStable(attempts = 3): Promise<{ reachable: boolean; entries: PluginEntry[]; error?: string }> {
+async function fetchStable(attempts = 5): Promise<{ reachable: boolean; entries: PluginEntry[]; error?: string }> {
   let last = await fetchWithRetry()
   for (let i = 0; i < attempts; i++) {
     if (!last.reachable || findLocalPlugin(last.entries)) return last
-    await new Promise((r) => setTimeout(r, 1500))
+    await new Promise((r) => setTimeout(r, 2000))
     last = await fetchWithRetry()
   }
   return last

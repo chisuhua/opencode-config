@@ -10,6 +10,19 @@
 
 ---
 
+> **v2.131 commit 门禁稳健性：超时余量 + 活体探针重试预算（2026-12-31）**：
+> **起因**：本批的提交实测暴露两个门禁侧风险 —— ① **超时余量不足**：`.rddf/commit-gate.json` 的 `timeout_ms = 900000`（15 min）
+> 的原始依据是「本仓 `bun test tests/` ≈ 569s」（ADR 2026-12-07 记），而 2026-12-31 三次全量实测 **352s / 434s / 728s**
+> ⇒ 峰值情形只剩约 **3 分钟**余量，负载叠加时可能超时 ⇒ 按 ADR D10①「超时按未命中处理」⇒ **门禁会拒提交**。
+> ② **活体探针假红**：`tests/commit-gate-doctor.test.ts` 的「commit-gate 插件处于 active」在一次全量跑批中**假红**
+> （宿主可达但插件列表短暂缺项 ⇒ 连续 3 次取数都没看到 commit-gate）；单独跑该文件与 `scripts/commit-gate-doctor.ts` 均 PASS
+> ⇒ 判为**瞬态**（宿主重载窗口长于原预算）。
+> **本批**：① `timeout_ms` 900000 → **1800000**（依据 = 实测峰值 728s + 负载余量；旧依据 569s 已过期）；② 活体探针的**取数**预算扩容
+> （缺项重试 3 → **5** 次、间隔 1500 → **2000ms**）—— ⚠ **doctor 的判定语义一字未动**（「列表里没有 ⇒ fail」仍是 D9② 的严格形态），
+> 连续 N 次仍缺才判红；扩容代价**只在失败路径支付**（健康时首个 fetch 即返回）。
+> **实测依据**：扩容后同一环境下该文件耗时由 1.87s → 13.66s（**确实触发了缺项重试**）⇒ 原预算下该次会红。
+> **口径**：本批**不改** `verify_commands`、**不**注册 `known_failures`（ADR 已明文否决「只跑暂存文件」与「`|| true`」两类弱化）。
+
 > **v2.130 host-control-state-evidence-isolation（W3 实例戳证据隔离）：Task 1-2 代码/测试落地（部分）（2026-12-31）**：
 > **起因**：`ADR-host-control-state-evidence-isolation`（Accepted，2026-12-13）裁定 delegate 实例戳在证据窗内写入 `<stateRoot>/.rddf/state/` 会造成假越界/`artifacts` 抬高；机制此前未实施（registry 无条目 / 实现未落）。
 > **本批**：① **D1 落点迁移（Task 1，代码+部分验证）**：`lib/delegate-core.ts` 新增 `resolveInstanceStampTarget`（单一真源 `absoluteGitCommonDir(stateRoot)`、非 git 回旧路径、可见布局降级 `instance_stamp_degraded` 返回值 + `console.warn`）；实例戳文件名编码 host；`ensure/remove/detect` 读旧+新合并、按 `(host,pid)` 去重、判活规则不变；默认 phase=`extension`（写旧）/ `cutover`（写新），配置 `<stateRoot>/.rddf/state/instance-stamp-phase`。② **D2/D7/D4（Task 2，最小落地）**：phase 可构造/可回退（配置文件）；`ensureInstanceStamp` 登记 stateRoot 并挂 `process.once('exit')` 清理本进程戳（不双删 legacy）；`writeRoleSession` / `writePairs` 补 `cleanupOnError: true`。③ **测试**：`tests/delegate-core.test.ts` +10（D1 解析/phase 回退/非 git/host 文件名+remove own/AC8 degraded 可观测/AC2 cutover 不污染旧目录+新戳生成/AC1 extension 残余+读合并/AC3 证据链无过滤+V3②③④⑤ 去重与混合 phase）。

@@ -1,7 +1,14 @@
 {
   "verify_commands": [
-    ["bun", "test", "tests/"],
-    ["bash", "scripts/check-upstream-anchors.sh"]
+    [
+      "bun",
+      "test",
+      "tests/"
+    ],
+    [
+      "bash",
+      "scripts/check-upstream-anchors.sh"
+    ]
   ],
-  "timeout_ms": 900000
+  "timeout_ms": 1800000
 }
