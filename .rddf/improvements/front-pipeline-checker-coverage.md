@@ -1,5 +1,6 @@
 ---
-状态: "已立项（planner 完成，待 rdd-builder P0）"
+状态: "✅ **已完成并归档**（2026-12-31 归档） · 原记录：已立项（planner 完成，待 rdd-builder P0）"
+归档路径: "openspec/changes/archive/2026-12-31-front-pipeline-checker-coverage/"
 优先级: P1
 revision_count: 0
 ---
@@ -40,6 +41,8 @@ revision_count: 0
 5. **AC 追溯缺口**：本 change 新 AC 由自己 proposal 写并挂 V03/V04/V05；立项后由 architect 回填 ADR `AC 映射` 行。
 
 ## What Changes
+
+> **归档指针**：change `front-pipeline-checker-coverage` 已于 2026-12-31 归档 → `openspec/changes/archive/2026-12-31-front-pipeline-checker-coverage/`（proposal + tasks 快照）；实施 commit `390c4f0`…`ba1cb53`（分支 `openspec/front-pipeline-checker-coverage` 已 fast-forward 合入 `master` 并删除 worktree）；回滚面留档 `.rddf/reviews/front-pipeline-checker-coverage-rollback.md`；治理面审稿留档 `.rddf/reviews/front-pipeline-checker-coverage-governance-review.md`；验收报告 `.rddf/reviews/front-pipeline-checker-coverage-verify.md`。
 
 按 ADR D3.6 **同一后续 change**，内部按两批实现序：
 
