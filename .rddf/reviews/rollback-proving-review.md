@@ -10,3 +10,4 @@
 - delegate-delivery-evidence upstream_consumer
 - delegate-commit-attribution upstream_consumer
 - front-engineering-pipeline-handoff upstream_consumer
+- build-side-orchestration upstream_consumer

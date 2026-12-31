@@ -1,6 +1,6 @@
 # front-pipeline-checker-coverage — 回滚面评审记录（FPO / FEH / BSO）
 
-- 日期：2026-12-30（2026-12-31 补 oracle 治理面 BLOCK 修复批）
+- 日期：2026-12-30（2026-12-31 补 oracle 治理面 BLOCK 修复批；2026-12-31 补 BSO recut 出路裁决批）
 - 变更：`openspec/changes/front-pipeline-checker-coverage`（C 修订实现批）
 - 机制：`front-pipeline-orchestration`（FPO）、`front-engineering-pipeline-handoff`（FEH）、
   `build-side-orchestration`（BSO，前置依赖）
@@ -119,4 +119,73 @@ FPO 的 checker core（`lib/pipeline-orchestration-check.ts`）依赖 FEH 脚本
 
 - 步骤：clone `694654d` → 拷入本批清单 → `applyDrill(FPO)` → **不带** `ROLLBACK_DRILL_CHILD` 跑全套件（⇒ 清单可执行性守卫**不被跳过**）。
 - 结果：**2338 pass / 1 skip / 0 fail**（exit 0）⇒ FPO 退役后，其余清单（BSO / FEH 等）的锚点**仍可执行**（两态锚点改造的目的达成）。
+
+## ⑦ BSO 清单 recut 出路裁决（2026-12-31）：两态 apply 均不自洽 ⇒ 如实登记 + 推迟退役
+
+### 结论（出路③）
+
+本清单（`.rddf/rollback/build-side-orchestration.json`，BSO）在「FPO 在位」与「FPO 已退役」两态
+apply 后**产物均不自洽**（`lib/delegate-async.ts` 语法坏）⇒ **本批不做 recut**；
+BSO 保持 `proving` + 长期债，**退役推迟到 FPO 真退役那批**（按 `.rddf/rollback/README.md` 第 5 条 rebase）。
+
+取舍依据：出路①（允许顺序退役者「不在当前树执行」）/ 出路②（解耦 FPO/BSO 在 `lib/delegate-async.ts` 的交错）
+都要改机制面（`lib/rollback-drill.ts` / `lib/rollback-registry.ts` / `tests/rollback-manifests.test.ts`）
+⇒ 须另立机制面 change 并走治理面 oracle→critic；出路③不动机制面、不改既有 ADR 的决策，
+且与既有 runbook 口径（README 第 5 条「顺序退役的正常维护」）一致 ⇒ 本批选③。
+**若日后选①或②，须另立机制面 change**（不由本批顺带做）。
+
+### 实测证据（2026-12-31，本批实测）
+
+隔离副本（`git archive HEAD` 展开，不写盘到真仓）+ `applyDrill`：
+
+| 态 | 步骤 | `planDrill` | apply 后 `lib/delegate-async.ts` 语法 |
+|---|---|---|---|
+| FPO 在位 | `applyDrill(BSO)` 单份 | 0 problems（锚点全命中） | **红**：`bun build --no-bundle` ⇒ `error: Unexpected }`（2686:1） |
+| FPO 已退役 | `applyDrill(FPO)` → `applyDrill(BSO)` | 0 problems（锚点全命中） | **红**：`error: Unexpected }`（2658:1） |
+
+⇒ **锚点层（`planDrill`）两态都通过** ⇒ 清单守卫（`tests/rollback-manifests.test.ts` 的「在当前工作树上可执行」）
+**拦不住它** ⇒ 不自洽只在 **apply 产物层**暴露（这正是「drill 必绿」不能替清单守卫背书的原因）。
+
+### 根因（三条，逐条带证据）
+
+**① 删除块的收尾 `}` 从未被任何一条 BSO edit 覆盖 ⇒ 两态都留孤儿 `}`。**
+`edits[135]` 的 `find` 长 898 字符，末尾停在 `__resetBuildAdapterMemoryForTest` **函数体内**
+（`…controlIdempotencyStore.clear()\n` 之后）—— 该函数的两行 FPO 侧新增行
+（`pipelineRuntimes.clear()` / `pipelineBeforeNodeHook = undefined`）**被刻意排除**在 `find` 之外
+（清单 notes 2026-12-30 已记「拆为前缀 / 后缀两条 edit（后缀不含收尾 `}`）」）。
+
+- FPO 在位态：残留 `  pipelineRuntimes.clear()\n  pipelineBeforeNodeHook = undefined\n}` ⇒ 两条顶层语句 + 孤儿 `}`。
+- FPO 已退役态：FPO 的 `edits[10]`（find = `controlIdempotencyStore.clear()\npipelineRuntimes.clear()\npipelineBeforeNodeHook = undefined\n}`）
+  只删两行、**保留 `}`** ⇒ BSO 的 `find` 仍命中（命中到 `clear()\n` 为止）⇒ 删完后 `}` 仍孤儿。
+
+⇒ 两态残留物不同，但**都留一个孤儿 `}`** ⇒ 语法坏。
+
+**② 导入块过度删除 ⇒ 悬空引用。**
+`edits[129]` 的 `find` 覆盖 `build-adapter.ts` / `front-contract.ts` / `delegate-commit-attribution.ts`
+三个 import 块 + 三个 `delegate-core.ts` import，`replace` 只留
+`import type { GoalKey, SlotState } from "./delegate-core.ts"` 一行。
+但 `lib/front-contract.ts` 与 `lib/delegate-commit-attribution.ts` **不在本清单的 `delete[]` 里**
+（它们归 `front-user-interface-boundary` 组清单与 G2 组清单），其**使用点**也不在本清单的删除范围
+⇒ FPO 在位态 apply 后：`isOpaqueTaskHandle`（3076 行）、`submitIdempotencyScopeKey`（3158 行）
+两处**使用点残留、import 已删** ⇒ 悬空引用（`lib/build-adapter.ts` 本清单确实删 ⇒ 那部分 import 删除是对的）。
+
+**③ 与 FPO 的 edit 在同一文件上交错（区间重叠），但**不是**「同一 find 两态不命中」。**
+`lib/delegate-async.ts` 上 FPO 有 17 处 edit、BSO 有 41 处；FPO `edits[10]` 与
+BSO `edits[149,150,153,160,162,165,166,168]` 的**区间重叠**（同一片文本被两份清单分别改写）。
+⚠ **实测校正**：BSO 这 41 条 edit 的 `find` 在 HEAD（FPO 在位）与 fileB（FPO 已退役）里
+**都恰好命中 1 次** ⇒ 「两态无法用同一 find 表达」**不成立**；真正的死结在 ①②
+（被删区域的**边界**与**覆盖范围**跨机制），不在锚点的可命中性。
+
+### 推迟退役的口径（出路③ 的落地约束）
+
+- **退役顺序不变**：FPO → BSO（BSO 先退会打断仍存的 FPO 代码：FPO 的管线代码引用本机制侧符号
+  `buildTaskTracker` / `submitIdempotencyStore`，见 `lib/delegate-async.ts`；该依赖已由本批挂上的
+  `retirement_requires=["front-pipeline-orchestration"]` 机械登记 ⇒ V16⑦ 在 FPO 未 retired 时拦 BSO 退役）。
+- **退役必须走强制 runbook**（顺序退役 ⇒ 后退役者按 README 第 5 条 rebase 是**正常维护**、不是清单错误）：
+  隔离副本顺序执行（FPO → BSO）⇒ rebase 后退役者的 `find` ⇒ 跑**不带** `ROLLBACK_DRILL_CHILD` 的
+  全量 `bun test tests/` + `bun scripts/rollback-registry.ts` 全绿 ⇒ 真仓同批落。
+- ⚠ **假绿残余面**：V16⑦ 只管**顺序**、不管**可执行性**（`close_conditions` / `last_drill` 不参与退役放行判定）
+  ⇒ 若有人绕过隔离演练直接在真仓 `applyDrill(BSO)` 而清单未 recut ⇒ 会把**不自洽的树**连同 `state="retired"` 落盘。
+  ⇒ 本节 + 清单 notes + registry notes 三处如实登记，是这一残余面的**唯一**兜底 ⇒ 不得据此宣称「BSO 可退役」。
+
 
