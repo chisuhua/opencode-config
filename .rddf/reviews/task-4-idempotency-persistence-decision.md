@@ -1,8 +1,20 @@
 # 裁决备忘录：幂等记录持久化是否为 front 切换门槛项（handoff Task 4）
 
-> **日期**：2026-12-24｜**起草**：builder（受 handoff `material.tasks[3]` 移交）｜**决策人**：architect / 用户（改 ADR 门槛 ⇒ 需切 architect）
+> **日期**：2026-12-24（起草）/ 2026-12-31（补登记）｜**起草**：builder（受 handoff `material.tasks[3]` 移交）｜**决策人**：architect / 用户（改 ADR 门槛 ⇒ 需切 architect）
 > **对象**：`ADR-build-side-orchestration` D12 前置 2（「持久化另案结论落地」）与 `.rddf/reviews/task-handle-persistence-evidence-isolation.md` §9 的「幂等记录不持久化」条目。
-> **状态**：**待裁决**（本文只给事实 / 选项 / 建议，不改 ADR、不改门槛）。
+> **状态**：**已裁决（architect + 用户确认“Task 4 选 B”，2026-12-24；handoff 链 ses_d402923f3ffem8MHXyJrJ6CLlv→ses_d35af64daffemfffM425YlClJL 记录）—— 选 B（登记项，不作切换门槛项）**；本文只给事实 / 选项 / 建议与裁决，不改 ADR 门槛、不改契约字段。证据佐证：`.rddf/reviews/front-switch-readiness.md` §4.3 已按“选 B”登记失效域/runbook。
+
+## 0. 裁决（architect + 用户确认，2026-12-24；2026-12-31 补登记锚点）
+
+**结论：选 B（延后 + 登记），不另案实施持久幂等记录；A 记入 backlog（切换后的首个候选）。**
+
+裁决依据（与已签批 ADR / 已过审评估的关系）：
+
+1. **不改 ADR 门槛**：D12 前置 2 的门槛是「持久化另案**结论**落地」——该结论（`task_handle` 映射持久化 = 必须）**已落地**（`26df158` + 评估 APPROVE）；幂等记录在评估 §9 中被明确归入「已知局限 / 另案或后续补」，**不是前置 2 的未闭项** ⇒ 本裁决**不改 ADR 任何决策文本**（⇒ 不触发 ADR 双审）。
+2. **不违反契约**：`docs/front-user-interface-contract.md` 把「同 scope key 同请求指纹 ⇒ 返回首次结果」的实现责任明示为「adapter 负责，**另案**」；缺 `idempotency_key` ⇒ 不承诺去重；且 D12 前置 1 规定 `goal_key` **不得**复用为 `idempotency_key` ⇒ 默认路径本就不产生去重承诺。
+3. **危险面已被结构性地挡住**：同 `workRoot` 的第二个准入在唯一原子准入点被拒（合同测试实证）⇒ 残余**不是**同树双写者，而是重复劳动 / 幂等语义未兑现。
+4. **义务落到 readiness 证据**（`.rddf/reviews/front-switch-readiness.md`，builder 产出）：须登记 ① 失效域（重启后同 key 重试不去重）② 并发安全说明（同树并发仍被准入点挡住）③ 活跃孤儿的安全恢复 runbook（经 front 无参名册发现孤儿后按既有控制面收口）④ 明示**不宣称完整恢复 / 幂等**。
+5. **A 的去向**：另案实现持久幂等记录（新状态文件 ⇒ 须先过 `ADR-host-control-state-evidence-isolation` 证据隔离评估 + oracle→critic）登记为 backlog，**不阻塞**本次切换。
 
 ## 1. 事实（现状与判据出处）
 

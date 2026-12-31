@@ -1532,6 +1532,12 @@
   },
   "providers": {
     "commandcode": {
+      "package": "@opencode/ai/providers/openai-compatible",
+      "name": "commandcode",
+      "settings": {
+        "baseURL": "https://api.commandcode.ai/provider/v1",
+        "apiKey": "{env:COMMAND_CODE_KEY}"
+      },
       "models": {
         "recursive/flint-v1.1:free": {
           "name": "Flint 1.1",
@@ -1570,51 +1576,6 @@
         }
       }
     }, 
-    "openstarry": {
-      "package": "@opencode/ai/providers/openai-compatible",
-      "name": "OpenStarry",
-      "settings": {
-        "baseURL": "https://api.openstarry.com/v1",
-        "apiKey": "{env:OPENSTARRY_API_KEY}"
-      },
-      "models": {
-        "glm-5.3-flash": {
-          "name": "glm-5.3-flash",
-          "limit": { "context": 524288 },
-          "capabilities": {"tools":true,"temperature":true,"reasoning":{"supported":false}}
-        },
-        "deepseek-v4.1-flash": {
-          "name": "deepseek-v4.1-flash",
-          "limit": { "context": 524288 },
-          "capabilities": {"tools":true,"temperature":true,"reasoning":{"supported":true}}
-        },
-        "deepseek-v4.1-flash-1017": {
-          "name": "deepseek-v4.1-flash-1017",
-          "limit": { "context": 524288 },
-          "capabilities": {"tools":true,"temperature":true,"reasoning":{"supported":true}}
-        },
-        "kimi-k2.7-code": {
-          "name": "Kimi-K2.7 Code",
-          "limit": { "context": 262144 },
-          "capabilities": {"tools":true,"temperature":false,"reasoning":{"supported":true}}
-        },
-        "kimi-k2.6": {
-          "name": "Kimi-K2.6",
-          "limit": { "context": 262144 },
-          "capabilities": {"tools":true,"temperature":true,"reasoning":{"supported":true}}
-        },
-        "qwen3.7-plus": {
-          "name": "qwen3.7 Plus",
-          "limit": { "context": 1000000 },
-          "capabilities": {"tools":true,"temperature":true,"reasoning":{"supported":true}}
-        },
-        "MiniMax-M2.7-highspeed": {
-          "name": "MiniMax-M2.7-highspeed",
-          "limit": { "context": 204800 },
-          "capabilities": {"tools":true,"temperature":true,"reasoning":{"supported":true}}
-        }
-      }
-    },
     "minimax-cn": {
       "package": "@opencode/ai/providers/anthropic",
       "settings": {

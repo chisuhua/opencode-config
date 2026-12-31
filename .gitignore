@@ -71,3 +71,13 @@ skills.disable/
 # D12 前置2：task_handle 映射持久化（每 handle 一文件；含活的 session id，非版本化）
 # ⚠ 逐项登记（同手头 handoff 注释）：漏登记 ⇒ 工作树脏 ⇒ e2e 巡检停摆
 .rddf/state/task-handles/
+
+# rdd-builder 的**逐 change 交接状态**（运行态；每 change 一文件 + 同名 .lock）
+# ⚠ 逐项登记（同上）：漏登记 ⇒ 工作树脏 ⇒ e2e 巡检停摆
+.rddf/state/builder/
+# rddf-session 的会话台账 / 事件流 / 绕过审计（运行态记账；非版本化）
+.rddf/state/sessions.json
+.rddf/state/events.jsonl
+.rddf/state/.bypass-audit.jsonl
+# commandcode provider 的本地目录（SDK 运行态产物）
+.commandcode/
