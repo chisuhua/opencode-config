@@ -17,7 +17,8 @@
   - [x] `docs/CHANGELOG.md`：新增 v2.130 条目（如实标注“部分落地/未闭合”）
   - [x] 签批前纠偏：`.gitignore` 登记 `instance-stamp-phase`；`lib/delegate-core.ts` 修正 tmp/cleanup 过时注释
   - [x] registry：条目**原地迁移**（非新建重复条目）—— `exempt(not-implemented)` → **`proving`**；`manifest_ref` = **`delegate-slot-kernel`（组清单，用户 2026-12-31 决策「并入组清单」）**；`watch[]` = `lib/delegate-core.ts` / `tests/delegate-core.test.ts` / `tests/instance-stamp-isolation.test.ts`（**当前都存在** ⇒ 满足 M9）；`proving_debt` = `upstream_consumer`（`retirement_requires: [build-side-orchestration]` + `evidence` 指向本 change 的证据文件）⇒ 评审名单同步登记；组清单新增 `adr_related[]`（M2 声明集双向相等）+ `delete[]`（本机制新夹具）+ **58 条 edits**（把实现/测试/`.gitignore` 逐块回退到落地前形态，已机验：应用后 == `HEAD`）
-  - [ ] registry（后续）：该组清单自 `build-side-orchestration` 落地起**结构性不可 drill** ⇒ 本条目与同组四条同形停在 `proving`；转 `active` 须先另案裁定该互锁（组清单合并 / D3 载体移出被删文件 / 接受同批回滚）
+  - [x] registry 清单缺口补齐（2026-12-31 builder 批，`.rddf/rollback/delegate-slot-kernel.json`）：`retire[]` 增本机制条目（否则自删清单 + 删本条目 `watch[]` 文件 ⇒ M1/M9/M7 红）+ **评审名单 5 行**清理 edits（M10 双向相等）+ **A1 两处存活引用**改写 4 条 edits（`delegate-tool.test.ts` 的 `setSlotState` ⇒ 经 `readPairs`/`writePairs` 写墓碑；`config-guards.test.ts:6467`/`:6495`）⇒ 机验：post-rollback 模拟后 `tests/` 内对 `delegate-async` 的存活引用归零
+  - [ ] registry（后续）：该组清单自 `build-side-orchestration` 落地起**结构性不可 drill** ⇒ 本条目与同组四条同形停在 `proving`；转 `active` 须先另案裁定该互锁（组清单合并 / D3 载体移出被删文件 / 接受同批回滚）。**顺序链见 `docs/architecture/rollback-retirement-order.md`**
 - [ ] ### Task 4: 验收矩阵与分层证据（CI 可自动化 / 运维门禁 / 文档记录）+ 8 项开放残余逐项处置
   - [x] 证据记录：`.rddf/reviews/host-control-state-evidence-isolation-evidence.md`（AC1-AC11 分层证据矩阵 + 8 项 ③ 类残余用户逐项决定 + registry 事实纠正）
   - [x] 用户决策已记录（2026-12-31，chisuhua）：R1（补齐原 AC 后归档，不缩减 AC）；#1-#8 均“有条件接受”；#4/#6 退场门禁=切 cutover 前且同一 stateRoot/tripwire 域内全主机升级前旧版清零

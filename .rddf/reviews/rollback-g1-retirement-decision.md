@@ -59,3 +59,160 @@ G1 组（`delegate-slot-kernel`）4 条 `proving` 机制 —— `front-multi-bac
 ### 禁走捷径
 
 禁止在 BSO 未 `retired` 时强行真执行 G1 `retire[]`（V16⑦ 必拒）；禁止把 BSO 测试并入 G1 `delete[]` 或删改 BSO 存活测试来凑 drill 绿；禁止回填未经隔离 drill 的 `last_drill`；禁止用一份清单的 `retire[]` 写 BSO 条目（V16④ 禁跨清单归属）——跨清单同批联合退役须另案扩 `rollback-drill.ts` 并单独验收。
+
+
+---
+
+## 4 增补（2026-12-31）：G1 新增成员 + 当前阻塞点前移
+
+> 本节是**当前态与阻塞点**的事实更新（过程日志不进 ADR 正文）—— §1 的裁定与 §3 的承接方式**不变**；
+> 本节不引入新决策：退役顺序的机器门已在 `ADR-rollback-manifest-enforcement` V16⑦（`retirement_requires`）+ M10
+> （`proving_debt`）中；G1 × BSO 的关系已在 §1 裁定 ⇒ **不需要新 ADR**。
+
+### 4.1 G1 组新增成员 `host-control-state-evidence-isolation`（用户决策「并入组清单」）
+
+- **事实**：本机制的实现落地批（2026-12-31）同批把 registry 条目由 `exempt(not-implemented)` **原地迁移**为
+  `proving` + `manifest_ref = delegate-slot-kernel` + `watch[]` = **当前存在**的实现/测试锚点
+  （`lib/delegate-core.ts` / `tests/delegate-core.test.ts` / `tests/instance-stamp-isolation.test.ts`）
+  + `proving_debt`（`kind = upstream_consumer`、`review_epoch = 1`、`retirement_requires = ["build-side-orchestration"]`
+  ⇒ **与同组四条同形**）；组清单同批增 `adr_related[]`（M2 声明集双向相等）、`delete[]`（本机制的新夹具）
+  + **58 条 `edits[]`**（把实现/测试/`.gitignore` 逐块回退到落地前形态 ⇒ 已机验「应用后 == 落地前」）。
+- **归属依据（为何不是凑数）**：本 ADR 的 **Parent = 修订 `ADR-front-stop-ownership` D2 的实例戳写/读/清理路径条款**
+  ⇒ `front-stop-ownership` 是 G1 组成员 ⇒ 本机制是 **G1 的从属机制** ⇒ 回滚面随 G1 走属**语义归属**，
+  不是「把别人的面塞进别人的清单」。
+- **回退后的无害性**：G1 退役删 `lib/delegate-async.ts`（实例戳的**唯一写入方**）⇒ 本机制的落点代码回退后是
+  **死代码** ⇒ 那 58 条 `edits` 在 G1 退役时**不产生功能风险**（只恢复落地前形态）。
+- **已知边界（如实登记）**：当前**不可表达**「**保留异步派发面、只回退实例戳落点**」这一单独回滚
+  ⇒ 若将来出现该需求 ⇒ 另立专属清单（`host-control-state-evidence-isolation.json`）另案裁定。
+- **A1 rebase 预算影响 = 0 新增（机验）**：58 条 `edits` 锚定的文件（`lib/delegate-core.ts` /
+  `tests/delegate-core.test.ts` / `tests/delegate-commit-attribution.test.ts` / `.gitignore`）**不被** BSO 清单的
+  `edits` 触及；其中 `.gitignore` 那条锚点在「post-BSO 内容」里仍**恰好出现 1 次**（已机算）⇒
+  §3-A1 的 rebase 静态预算**不因本次合并增加**。
+- ⚠ **建议（待 builder 执行；registry 属 builder 写面）**：本成员的 `proving_debt.evidence` 现指向本 change 自身的
+  证据文件（`.rddf/reviews/host-control-state-evidence-isolation-evidence.md`）⇒ 与同组四条共用本文件的叙事**不一致**
+  ⇒ 建议改为指向本文件（本组债的人读叙事），或在本文件加注「本成员另见其自身证据文件」—— 二者取一，**由 builder 决定**。
+
+### 4.2 当前阻塞点已前移到 **FPO→BSO 有序联合演练**（2026-12-31 实测）
+
+- §3 通道 A 的 **A0（builder 前置）已落地**（2026-12-28）：BSO 清单补了 `plugins/delegate.ts` 的 **import 块回退锚点**
+  （D3 工厂名 → legacy 工厂名）+ 新增 `tests/delegate-plugin-load.test.ts`（动态 import + `setup()` 加载级用例）
+  ⇒ 「回滚副本插件加载失败」这个假绿已被堵住。
+- **但 A1 的「BSO 可退役」前提当前不成立**，原因是**更下一层**：**2026-12-31 实测 FPO→BSO 有序联合演练红**
+  （`lib/delegate-async.ts` 报 `SyntaxError: Unexpected }` + 6 fail + 4 errors）⇒ BSO 清单在「FPO 已退役」态 apply 后
+  **产物仍不自洽**（BSO 的删除块未完整覆盖该文件）⇒ **BSO 退役暂不可行** ⇒ 需**另案 recut**
+  （以 BSO 最后一次 drill PASS 的基线树上的回退态为目标**重生成 edits**；**不在** FPO 的 AC-9 范围）。
+- 该口径已落在 `openspec/changes/build-side-orchestration-adr/proposal.md` 的 **AC-7（2026-12-31 核）** 与
+  `tasks.md` 的 **Task 4**（出路③ = 如实登记 + 推迟到 FPO 真退役那批按 `.rddf/rollback/README.md` 第 5 条 rebase）。
+- ⇒ **对本组的结论**：G1（含新成员 `host-control-state-evidence-isolation`）**继续停在 `proving`**，
+  直到「FPO 真退役 → BSO 清单 recut → BSO 退役」完成，再走 §3 的 A1（rebase）→ A2（G1 单清单退役）。
+
+### 4.3 触发式下一步（可机判）
+
+当 `front-pipeline-orchestration` 的机制条目转 `retired`（FPO 真退役）时，按序：
+
+1. 按 `.rddf/rollback/README.md` 第 5 条 **rebase BSO 清单**（重生成 edits，目标态 = BSO 最后一次 drill PASS 基线树上的回退态）；
+2. 重跑 **FPO→BSO 有序联合演练** ⇒ 绿 ⇒ 回填 BSO 的 `last_drill`（V8 内容哈希）；
+3. 执行 **A1**（BSO 退役 + 同批 rebase 受影响清单，含本组 G1 的 3 处锚点；**本成员新增 0 处**）；
+4. 执行 **A2**（G1 单清单退役 ⇒ 本成员随之回滚；如需「保留异步面只回退落点」⇒ 走 §4.1 的边界另案）。
+
+⚠ **禁走捷径（沿用 §3）**：BSO 未 `retired` 前不得真执行 G1 `retire[]`（V16⑦ 机判必拒）；不得把 BSO 存活测试并入
+G1 `delete[]` 凑绿；不得回填未经隔离 drill 的 `last_drill`；不得用一份清单的 `retire[]` 写 BSO 条目（V16④）。
+
+### 4.4 当日 HEAD 的依赖面复核（2026-12-31，独立交叉核对）—— **BSO recut 的具体范围已可定位**
+
+**（a）`lib/delegate-async.ts` 的 importer 集合比 §2 记录的大**（§2 记的是 2026-12-28 的基线：6 个 BSO 文件 + 1 个非 BSO 存活引用）。
+当日 HEAD 实测：**13 个文件 / 14 处 import**：
+
+- **在 BSO `delete[]` 内**（BSO 退役时随 BSO 消失）：`tests/build-adapter-admission.test.ts:21`、
+  `tests/build-orchestration-adapter-api.test.ts:22`、`tests/build-orchestration-task-handle-persistence.test.ts:25`、
+  `tests/build-side-orchestration-contract.test.ts:47`、`tests/dual-protocol-contract.test.ts:22`、
+  `tests/front-d3-tool-surface.test.ts:34`。
+- **在 G1 `delete[]` 内**：`tests/delegate-async.test.ts:38,40`、`tests/probes/probe-cancel-release.ts:21`。
+- **存活引用（须由 G1 自身 edits 覆盖 / 或随上游先退）**：`plugins/delegate.ts:8`（G1 edits 覆盖）、
+  `tests/config-guards.test.ts:32`（G1 edits 覆盖，见 §3-A1）、`tests/delegate-tool.test.ts:19`
+  （G1 edits 改写为经 `lib/delegate-core.ts` 的 `readPairs`/`writePairs` 写 `tombstone`，见 §3-A1）、
+  `tests/role-lease-claims.test.ts:13`（G1 既有 edits 覆盖）、**`tests/pipeline-orchestration-b2.test.ts:99`**
+  ⇒ **新增项**：该文件属 **FPO**（`front-pipeline-orchestration` 的 `delete[]` 含
+  `tests/pipeline-orchestration-b2.test.ts`）⇒ 按退役顺序 **FPO 先退** ⇒ 它在 G1 退役前已随 FPO 消失
+  ⇒ **不阻断 G1**（⚠ 但若任何路径让 FPO 先于 G1 退役的顺序被跳过 ⇒ G1 的 drill 会因这个 import 变红 ⇒
+  V16⑦ 顺序门必须被执行）。
+
+**（b）BSO 的 recut 范围已可定位到一处具体缺口（新增发现）**：
+BSO 清单对 `lib/delegate-async.ts` 的 41 条 edits 中，**第 1 处** build-adapter 导入块（当前 `:67-104`）被覆盖
+（`find` 含该块，`replace` 换成 `import type { GoalKey, SlotState } from "./delegate-core.ts"`）；
+但 **第 2 处（B-2 管线块，当前 `:106-116`：`validatePipelinePlan` / `runPipelineCore` / `CompiledBuildTask` /
+`PipelineRunResult` / `PipelineRunStatus` / `ValidatedPipelineNode` `from "./build-adapter.ts"`）未被任何一条 edit 覆盖**
+（对清单全文检索 `runPipelineCore` / `validatePipelinePlan` / `PipelineRunResult` ⇒ **0 命中**）
+⇒ **BSO 回退后的 `lib/delegate-async.ts` 仍 import `./build-adapter.ts`，而该文件在 BSO 的 `delete[]` 内**
+⇒ 必然 `Cannot find module` ⇒ **recut 必须把这一块一并覆盖**（与 BSO 清单 notes 所记「BSO 的删除块未完整覆盖该文件」
+的具体形态对应；§4.2 记录的 `SyntaxError: Unexpected }` 是同一处缺口的另一面 —— 删块边界切在 FPO 侧行之后）。
+
+⇒ **综合（a）+（b）**：BSO recut 的验收判据应至少包含「**FPO→BSO 有序联合演练 exit 0**」；
+在此之前 **G1（含本成员）保持 `proving`**（§4.2 的结论不变）。
+
+---
+
+## 5 勘误（2026-12-31 · architect 自查 + oracle 复审后修订）
+
+> **权威源**：本节 = 这三处口径的**唯一权威**（主题文档与后续批次一律以本节为准）。
+> 本节**修订 §4 的三处失实**，§4 原文保留仅作历史记述（**主题文档以本节口径为准**：`docs/architecture/rollback-retirement-order.md`）。
+> 触发：oracle 对新主题文档的事实一致性审查（REJECT）指出 §4 与清单 JSON / `planDrill` 实际谓词冲突；
+> **原文位置** = §4.1 / §4.2 / §4.4（逐条对应见本节 §5.1–§5.3）。
+
+### 5.1 失实一：§4.4(b)「BSO recut 必须覆盖 `:106-116` 块」——**仅对「BSO 单独回退」成立，对合法顺序路径不成立**
+
+- **FPO→BSO（合法顺序方向）**：FPO 清单自己的 edit 已把 `lib/delegate-async.ts:106-116` 整段（含 `:109-116` 的
+  `from "./build-adapter.ts"`）替换为空 ⇒ 该文本在 post-FPO 树里**已不存在** ⇒ 若给 BSO 加一条 `find` 含该块的 edit
+  ⇒ **`find_count = 0`** ⇒ `planDrill` 直接拒（连测试都进不去）。该路径的真实残留 = BSO 删除块**未含收尾 `}`**
+  ⇒ 孤儿 `}`（post-apply `:2658`）⇒ 语法坏。
+- **BSO 单独回退（FPO 在位）**：才是「残留 `from "./build-adapter.ts"` import + FPO 侧两行 `clear` + 孤儿 `}`」的那一态
+  ⇒ 但该态**本就不是合法退役态**（V16⑦ 拦截）⇒ **仅作诊断面**，不得据此设计 recut。
+- ⇒ **recut 口径（修订）**：`find` **只锚 post-FPO 文本中仍存在的字符串**；目标态 = BSO 自身的语义回退目标；
+  **必须保留** A0 的 `plugins/delegate.ts` legacy import 回退、存活的 `tests/delegate-plugin-load.test.ts`
+  （回滚后仍须通过）、以及删除评审名单 BSO 行的 edit；**不得**照搬**早于 A0** 的 PASS 基线 `fdbaef7` 的回退产物。
+
+### 5.2 失实二：§4.4(a)「`tests/delegate-tool.test.ts:19` 由 G1 既有 edits 覆盖」——**不成立**
+
+- G1 清单对该文件**只有 1 条 edit**（改注册工具名断言）⇒ `import { setSlotState } from "../lib/delegate-async.ts"`（`:19`）
+  与 `setSlotState(..., "tombstone")`（`:327`）**原样残留** ⇒ 与 §3-A1 的待办一致（**A1 待新增** `readPairs`/`writePairs` 改写 edit），
+  不是「已覆盖」。§4.4 的表述属**照抄自身 §3-A1 时的失真**。
+- 另有一处漏网：`tests/config-guards.test.ts:6495-6499` 的 `readFileSync` 循环仍读 `lib/delegate-async.ts`
+  ⇒ G1 删该文件后会读不存在文件 ⇒ **post-BSO 残留检查须纳入这一处**。
+- ⇒ **存活引用的准确口径**（当日 HEAD 实测）：静态 `from ".../delegate-async.ts"` 共 **13 文件 / 14 语句**
+  = BSO `delete[]` 6 文件/6 处 + G1 `delete[]` 2 文件/3 处 + FPO `delete[]` 1 文件/1 处 + **三环删后仍存活 4 文件/4 处**
+  （`plugins/delegate.ts:8` / `tests/config-guards.test.ts:32` / `tests/delegate-tool.test.ts:19` / `tests/role-lease-claims.test.ts:13`）；
+  另有 2 处**动态** `import()`（`tests/delegate-async.test.ts:1962,2160`，该文件在 G1 `delete[]` 内 ⇒ 随删消失）。
+
+### 5.3 失实三：§4.1「A1 rebase 预算影响 = 0 新增」的**口径**需限定
+
+- 该结论的**口径**仅是：「host 的 58 条 `edits` 锚定的文件/区域**不被 BSO 清单的 `edits` 触及**」
+  （含 `.gitignore` 那条在 post-BSO 内容里仍恰好 1 次，已机算）。
+- ⚠ 它**不覆盖** G1↔G2 之间的 `edits ∩ delete` 交叉边：本次并入新增的 `tests/delegate-commit-attribution.test.ts` edit，
+  而该文件在 **G2 `delete[]`** 内；且 G1 的 `delete[]` 删 `tests/delegate-async.test.ts`，而 **G2 的 `edits` 仍编辑它**
+  ⇒ G1 退役后 G2 清单会在 `planDrill` 报 `missing_file` ⇒ **G1 退役必须同批 rebase G2**（以及仍编辑被删路径的
+  `plan-delegate` / `role-class-write-set` 等存活清单；**执行前以 `planDrill` 现算，禁抄静态计数**）。
+
+### 5.4 新登记的**清单缺口（builder 面；本次并入引入 ⇒ 须补）**
+
+把 host 并入 G1 清单时，只补了 `adr_related[]` / `delete[]` / `edits[]`，**漏了三处**：
+
+1. **`retire[]` 未含 `host-control-state-evidence-isolation`**（当前仅 4 条）⇒ 而 `delete[]` 同时**自删清单**并删掉 host 的
+   `watch[]` 文件（`tests/instance-stamp-isolation.test.ts`）⇒ **原样执行 G1 的 `retire[]` 会留下**
+   「`proving` 指向已删清单 + `watch` 指向已删文件」⇒ **M1**（引用集双向不等 + 反向「条目指向不存在清单」）/ **M9**（`proving` 必须有清单且清单存在）/ **M7**（`watch[]` 指向已删文件）必红；**M2** 随清单缺失间接报错；⚠ **M10 在该态不触发**（host 的债形状仍合法）⇒ 修缺口时按 **M1 / M9 / M7** 三门核对。
+2. **未清理评审名单**（`.rddf/reviews/rollback-proving-review.md`）中本组 **5 条**长期债行 ⇒ M10 要求名单 ↔ 长期债集合**双向相等**
+   ⇒ 合法做法二选一：给 G1 清单补**逐条 `edits`**（BSO / FEH 已用此模式）**或**由 architect 在同批改评审文件。
+3. **A1 的两处存活引用改写尚未进清单**（见 §5.2）⇒ `delegate-tool.test.ts:19,327` 与 `config-guards.test.ts:6495-6499`。
+
+⚠ 这三条**属 builder 写面**（`.rddf/rollback/**`）⇒ architect 不得直接改 ⇒ 已作为**待 builder 批的前置缺口**登记在
+`docs/architecture/rollback-retirement-order.md` §4.2。
+
+### 5.5 出路③与拓扑（§4.2 / §4.3 的口径收敛）
+
+- **recut 的时机仍按出路③**：**当前不做** BSO recut；BSO 保持 `proving` + 长期债，**推迟到 FPO 真退役那批**
+  （按 post-FPO 文本 recut / rebase；引 `front-pipeline-checker-coverage-rollback.md` §⑦ 出路③ +
+  `openspec/changes/build-side-orchestration-adr/proposal.md` AC-7 + `tasks.md` Task 4）。
+- **拓扑未拍板**：§4.3 字面的「FPO 已转 `retired` 后再跑 FPO→BSO 联合演练并回填 `last_drill`」是**未定义的组合**
+  （FPO 已退役 ⇒ 其 `delete[]` 目标不存在 ⇒ 官方单清单 CLI 无法再 apply FPO）⇒ 改为**显式二选一**：
+  **拓扑 A**（同一原子窗口顺序退役 FPO+BSO）/ **拓扑 B**（FPO 先落一个提交，BSO 在 post-FPO HEAD 上 recut + 单清单演练）
+  ⇒ 取舍与代价见主题文档 §4.3 ⇒ **由用户 / architect 确认，本文不单边拍板**。
+- **BSO 不必先转 `active`**：`retire[]` 允许来源态为 `proving`（V16③）⇒ 可 `proving → retired` 直接退役。

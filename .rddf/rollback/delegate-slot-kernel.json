@@ -8,12 +8,13 @@
     "docs/adr/ADR-front-cancel-release.md",
     "docs/adr/ADR-host-control-state-evidence-isolation.md"
   ],
-  "notes": "退役 **G1 `delegate-slot-kernel`**（4 个机制一份清单 —— 内核不可拆）：`front-multi-backend` / `front-stop-confirmation` / `front-stop-ownership` / `front-cancel-release`。\n**退役面**：撤掉**异步派发面**（`dispatch` / `sessions` / `suspend` / `cancel` 四个工具 + 槽位生命周期 + 停机证据判据 + 归属版本 `claim_gen` + 取消释放门控）⇒ front / plan 只剩**同步 `delegate`**（单槽语义保留，由 `lib/delegate-core.ts` 承担）。\n**为什么四者一份清单**（实测内核链）：`cancel`（CR）直接调用 `waitStopped`（SC，`lib/delegate-async.ts:2369`）与 `releaseSlotAuthorized`（SO，`:2451`）；`markCancelPending`（CR，`:2575`）是 MB 的 reconcile 排除条件 ⇒ 拆开退役 ⇒ 另三者编译或判据破裂。\n**保留**：同步 `delegate` 的建/复用/投递/等待/outcome 全链（`lib/delegate-core.ts`）、pair-v2 槽位表、`role_class` / 写集（它们各有自己的机制与清单）。\n**退役的机械通道 = `retire[]`**（ADR 第 7 轮 / V16）：把这 4 条 registry 条目转 `retired`（`retired_at` = 执行日、`retired_evidence` = 各自的 ADR、撤 `watch` / `manifest_ref`），清单**同批自删**（退役后 `find` 必然不匹配 ⇒ 留着会让漂移守卫恒红）。⚠ **为什么不能用 `edits` 表达**：literal `find` 必须逐字锚定条目当前状态文本（`proving` / `active` 随证据流转）⇒ **状态自指**（实测：锚 `proving` 的 find 在回填证据转 `active` 后命中 0 次）⇒ 结构化操作按**身份**转态。\n⚠ **退役后**：front 失去「并发多任务 / 只读名册 / 暂停续接 / 证据门控终止」四种能力 ⇒ 只剩同步单发。这是**语义后果**，如实登记（不是遗漏）。 **2026-12-27（切面批 · D12 注册面切 D3）**：治理面（`prompts/front.md` / `prompts/plan.md` / `tests/config-guards.test.ts`）+ 机制面（`plugins/delegate.ts` 注册面切 D3 工厂 + `lib/delegate-async.ts` 的 D3 description / 注释块同步）+ 消费面（`docs/front-delegate-*.md` / `openspec/changes/build-side-orchestration-adr/design.md` / `.rddf/plans/build-side-orchestration-task5-p1.md`）同批落 ⇒ 清单锚点**逐份重切**（find 锚到当前内容，replace 保持回退目标；分块 ≤ 基线 maxLen，基线未抬）⇒ **清单内容实质改动** ⇒ 按 ADR D5 **撤 `last_drill` 退 `proving`**；下一步：同批隔离副本 drill → 回填 `last_drill{sha,at,result,content_hash}` → 转回 `active`。 ⚠ **已知债务（如实登记 · 未闭合）**：本组清单的**独立** drill 自 `build-side-orchestration` 落地起**结构性不可满足** —— 它删 `lib/delegate-async.ts`，而幸存的 `tests/front-d3-tool-surface.test.ts` 仍 import 该文件 ⇒ 副本必红；修它需把该测试并入本清单 `delete[]` ⇒ 与 `build-side-orchestration` 的 `delete[]` 构成**共享删除** ⇒ 两侧互锁 ⇒ **须另案裁定**（组清单合并 / 把 D3 载体移出被删文件 / 接受「两者同批回滚」）⇒ 本批**不改组清单的 `delete[]`** ⇒ 本组 `last_drill` **如实保持缺失 / `proving`**，债务登记于 `.rddf/reviews/front-switch-readiness.md` §7 与 `.rddf/reviews/front-switch-governance-review.md` §6-1。\n\n**2026-12-31（`host-control-state-evidence-isolation` 并入本组清单 · 用户决策）**：本 ADR 的机制（实例戳落点迁移 / 两阶段滚动协议 / D7 退出清理接线 / `.tmp-*` 缩小）**并入本组清单**（用户 2026-12-31 决策）⇒ ① `adr_related[]` 增该 ADR（⇒ M2 声明集 == 指向者 `adr_primary` 集）；② `delete[]` 增 `tests/instance-stamp-isolation.test.ts`（本机制新增的 V1–V3 夹具）；③ `edits[]` 增 **58 条**（把 `lib/delegate-core.ts` / `tests/delegate-core.test.ts` / `tests/delegate-commit-attribution.test.ts` / `.gitignore` 逐块回退到本机制落地前的形态）。⚠ **本组清单是「退役面」清单**（`retire[]` 退役 G1 四机制 + `delete[]` 删异步派发面）⇒ 本机制的实现面在 `lib/delegate-core.ts`（**与保留的同步 `delegate` 共用同一文件**）⇒ 回滚只能**逐块字面回退**（不可整文件删除）⇒ 上述 edits 即本机制的回滚面。⚠ **耦合代价（如实登记）**：同清单 ⇒ 一次 drill 同时回退「G1 退役」与「本机制」⇒ **单独回退本机制需另案拆分**。⚠ **drill 未跑**：本组 drill 自 `build-side-orchestration` 落地起**结构性不可满足**（`delete[]` 删 `lib/delegate-async.ts` ⇒ 依赖它的用例必红）⇒ 本机制条目只能停在 `proving`（`upstream_consumer` 债，与同组四条同形）⇒ 转 `active` 须先另案裁定该互锁。",
+  "notes": "退役 **G1 `delegate-slot-kernel`**（4 个机制一份清单 —— 内核不可拆）：`front-multi-backend` / `front-stop-confirmation` / `front-stop-ownership` / `front-cancel-release`。\n**退役面**：撤掉**异步派发面**（`dispatch` / `sessions` / `suspend` / `cancel` 四个工具 + 槽位生命周期 + 停机证据判据 + 归属版本 `claim_gen` + 取消释放门控）⇒ front / plan 只剩**同步 `delegate`**（单槽语义保留，由 `lib/delegate-core.ts` 承担）。\n**为什么四者一份清单**（实测内核链）：`cancel`（CR）直接调用 `waitStopped`（SC，`lib/delegate-async.ts:2369`）与 `releaseSlotAuthorized`（SO，`:2451`）；`markCancelPending`（CR，`:2575`）是 MB 的 reconcile 排除条件 ⇒ 拆开退役 ⇒ 另三者编译或判据破裂。\n**保留**：同步 `delegate` 的建/复用/投递/等待/outcome 全链（`lib/delegate-core.ts`）、pair-v2 槽位表、`role_class` / 写集（它们各有自己的机制与清单）。\n**退役的机械通道 = `retire[]`**（ADR 第 7 轮 / V16）：把这 4 条 registry 条目转 `retired`（`retired_at` = 执行日、`retired_evidence` = 各自的 ADR、撤 `watch` / `manifest_ref`），清单**同批自删**（退役后 `find` 必然不匹配 ⇒ 留着会让漂移守卫恒红）。⚠ **为什么不能用 `edits` 表达**：literal `find` 必须逐字锚定条目当前状态文本（`proving` / `active` 随证据流转）⇒ **状态自指**（实测：锚 `proving` 的 find 在回填证据转 `active` 后命中 0 次）⇒ 结构化操作按**身份**转态。\n⚠ **退役后**：front 失去「并发多任务 / 只读名册 / 暂停续接 / 证据门控终止」四种能力 ⇒ 只剩同步单发。这是**语义后果**，如实登记（不是遗漏）。 **2026-12-27（切面批 · D12 注册面切 D3）**：治理面（`prompts/front.md` / `prompts/plan.md` / `tests/config-guards.test.ts`）+ 机制面（`plugins/delegate.ts` 注册面切 D3 工厂 + `lib/delegate-async.ts` 的 D3 description / 注释块同步）+ 消费面（`docs/front-delegate-*.md` / `openspec/changes/build-side-orchestration-adr/design.md` / `.rddf/plans/build-side-orchestration-task5-p1.md`）同批落 ⇒ 清单锚点**逐份重切**（find 锚到当前内容，replace 保持回退目标；分块 ≤ 基线 maxLen，基线未抬）⇒ **清单内容实质改动** ⇒ 按 ADR D5 **撤 `last_drill` 退 `proving`**；下一步：同批隔离副本 drill → 回填 `last_drill{sha,at,result,content_hash}` → 转回 `active`。 ⚠ **已知债务（如实登记 · 未闭合）**：本组清单的**独立** drill 自 `build-side-orchestration` 落地起**结构性不可满足** —— 它删 `lib/delegate-async.ts`，而幸存的 `tests/front-d3-tool-surface.test.ts` 仍 import 该文件 ⇒ 副本必红；修它需把该测试并入本清单 `delete[]` ⇒ 与 `build-side-orchestration` 的 `delete[]` 构成**共享删除** ⇒ 两侧互锁 ⇒ **须另案裁定**（组清单合并 / 把 D3 载体移出被删文件 / 接受「两者同批回滚」）⇒ 本批**不改组清单的 `delete[]`** ⇒ 本组 `last_drill` **如实保持缺失 / `proving`**，债务登记于 `.rddf/reviews/front-switch-readiness.md` §7 与 `.rddf/reviews/front-switch-governance-review.md` §6-1。\n\n**2026-12-31（`host-control-state-evidence-isolation` 并入本组清单 · 用户决策）**：本 ADR 的机制（实例戳落点迁移 / 两阶段滚动协议 / D7 退出清理接线 / `.tmp-*` 缩小）**并入本组清单**（用户 2026-12-31 决策）⇒ ① `adr_related[]` 增该 ADR（⇒ M2 声明集 == 指向者 `adr_primary` 集）；② `delete[]` 增 `tests/instance-stamp-isolation.test.ts`（本机制新增的 V1–V3 夹具）；③ `edits[]` 增 **58 条**（把 `lib/delegate-core.ts` / `tests/delegate-core.test.ts` / `tests/delegate-commit-attribution.test.ts` / `.gitignore` 逐块回退到本机制落地前的形态）。⚠ **本组清单是「退役面」清单**（`retire[]` 退役 G1 四机制 + `delete[]` 删异步派发面）⇒ 本机制的实现面在 `lib/delegate-core.ts`（**与保留的同步 `delegate` 共用同一文件**）⇒ 回滚只能**逐块字面回退**（不可整文件删除）⇒ 上述 edits 即本机制的回滚面。⚠ **耦合代价（如实登记）**：同清单 ⇒ 一次 drill 同时回退「G1 退役」与「本机制」⇒ **单独回退本机制需另案拆分**。⚠ **drill 未跑**：本组 drill 自 `build-side-orchestration` 落地起**结构性不可满足**（`delete[]` 删 `lib/delegate-async.ts` ⇒ 依赖它的用例必红）⇒ 本机制条目只能停在 `proving`（`upstream_consumer` 债，与同组四条同形）⇒ 转 `active` 须先另案裁定该互锁。\n\n**2026-12-31（本批：补齐 G1 清单的三类缺口 · builder）**：① `retire[]` 增 `host-control-state-evidence-isolation`（否则 `delete[]` 自删清单 + 删该条的 `watch[]` 文件后，它会以 `proving` 指向**已删清单** ⇒ M1 / M9 / M7 红）；② 增 2 条 `edits` 清理 `.rddf/reviews/rollback-proving-review.md` 中本组 **5 条**长期债行（M10：名单 ↔ 长期债集合**双向相等**；与 BSO / FEH 清单同法）；③ 增 4 条 `edits` 补 A1 的**两处存活引用**（`tests/delegate-tool.test.ts:19,327` 的 `setSlotState` ⇒ 改经 `lib/delegate-core.ts` 的 `readPairs`/`writePairs` 写墓碑；`tests/config-guards.test.ts:6467` 的 legacy `dispatchToolDefinition` 调用点 ⇒ 改用 `delegateToolDefinition`；`:6495` 的 `readFileSync` 循环去掉 `lib/delegate-async.ts`）⇒ 删掉 `lib/delegate-async.ts` 后不再有存活引用指向它。⚠ **仍未闭**：G1↔G2 的 `edits ∩ delete` 交叉边（G2 仍编辑 `tests/delegate-async.test.ts`；本次并入新增的 `tests/delegate-commit-attribution.test.ts` edit 落在 G2 `delete[]`）⇒ **G1 退役同批必须 rebase G2** （及仍编辑被删路径的 `plan-delegate` / `role-class-write-set`）——**执行前以 `planDrill` 现算，禁抄静态计数**。⚠ **退役前置未变**：V16⑦ 仍要求 `build-side-orchestration` 先 `retired`（本清单的 `retire[]` 因此仍被 `retire_order_blocked` 拦）⇒ G1 退役排在上游退役之后（顺序链见 `docs/architecture/rollback-retirement-order.md`）。",
   "retire": [
     "front-multi-backend",
     "front-stop-confirmation",
     "front-stop-ownership",
-    "front-cancel-release"
+    "front-cancel-release",
+    "host-control-state-evidence-isolation"
   ],
   "delete": [
     "lib/delegate-async.ts",
@@ -498,6 +499,36 @@
       "path": ".gitignore",
       "find": ".rddf/**/*.lock\n# 实例戳两阶段滚动的阶段配置（extension/cutover；ADR-host-control-state-evidence-isolation D2）\n# ⚠ 逐项登记：漏登记 ⇒ 工作树脏 ⇒ e2e 巡检停摆；它是静态配置缓解，不是证据闭合证明\n.rddf/state/instance-stamp-phase\n",
       "replace": ".rddf/**/*.lock\n"
+    },
+    {
+      "path": ".rddf/reviews/rollback-proving-review.md",
+      "find": "- front-multi-backend upstream_consumer\n- front-stop-confirmation upstream_consumer\n- front-stop-ownership upstream_consumer\n- front-cancel-release upstream_consumer\n",
+      "replace": ""
+    },
+    {
+      "path": ".rddf/reviews/rollback-proving-review.md",
+      "find": "- host-control-state-evidence-isolation upstream_consumer\n",
+      "replace": ""
+    },
+    {
+      "path": "tests/delegate-tool.test.ts",
+      "find": "import { canonicalRoot, delegateToolDefinition, enterStopGuard, leaveStopGuard } from \"../lib/delegate-core.ts\"\nimport { setSlotState } from \"../lib/delegate-async.ts\"\n",
+      "replace": "import { canonicalRoot, delegateToolDefinition, enterStopGuard, leaveStopGuard, nextClaimGen, readPairs, writePairs } from \"../lib/delegate-core.ts\"\n"
+    },
+    {
+      "path": "tests/delegate-tool.test.ts",
+      "find": "    setSlotState(stateRoot, first.session_id, \"tombstone\")\n",
+      "replace": "    // ⚠ G1 回滚面（`lib/delegate-async.ts` 随本清单退役被删除）⇒ 本文件不再 import 异步面；\n    // 直接经 `lib/delegate-core.ts` 的 `readPairs` / `writePairs` 写墓碑（语义与\n    // `setSlotState(stateRoot, sid, \"tombstone\")` 等价：置 state + 递增 claim_gen + 去 cancel_pending）。\n    const pairs = readPairs(stateRoot)\n    const prev = pairs[first.session_id]\n    if (prev) {\n      const next: any = { ...prev, state: \"tombstone\", claim_gen: nextClaimGen(prev) }\n      delete next.cancel_pending\n      pairs[first.session_id] = next\n      writePairs(stateRoot, pairs)\n    }\n"
+    },
+    {
+      "path": "tests/config-guards.test.ts",
+      "find": "    const syncIn = (dispatchToolDefinition({} as any) as any).input\n",
+      "replace": "    const syncIn = (delegateToolDefinition({} as any) as any).input\n"
+    },
+    {
+      "path": "tests/config-guards.test.ts",
+      "find": "    for (const rel of [\"lib/delegate-core.ts\", \"lib/delegate-async.ts\", \"plugins/delegate.ts\", \"opencode.jsonc\"]) {\n",
+      "replace": "    for (const rel of [\"lib/delegate-core.ts\", \"plugins/delegate.ts\", \"opencode.jsonc\"]) {\n"
     }
   ],
   "drill_env": {
