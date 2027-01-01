@@ -25,7 +25,7 @@
     {
       "path": "prompts/plan.md",
       "find": "## 委派工程实施（delegate / dispatch）\n\n工程实施**只有一条通道**：`delegate` 插件的五个工具（`delegate` / `dispatch` / `sessions` / `suspend` / `cancel`）。`subagent` **不能**用来拉可写 agent 干实施（它没有登记、台账、单槽、scope 检测、停机证据门控）。\n",
-      "replace": "## 委派工程实施（delegate / dispatch）—— **已退役**\n\n> 本机制（`docs/adr/ADR-plan-delegate-engineering-session.md`）已退役：**plan 不再是派发主体**\n> （配置不再放行 `delegate` 五项）⇒ 派发工程的唯一出口是 `front`。\n\n<!-- capability:plan\nedit: *.rddf/plan-topics/*, *.rddf/state/plan-sessions/*, .plans/*.md, .rddf/plans/*.md, docs/adr/draft-*.md, openspec/changes/*/design.md\nedit-wildcard: ask\nshell: allow-deny\ndelegate: yes\n-->\n\n"
+      "replace": "## 委派工程实施（delegate / dispatch）—— **已退役**\n\n> 本机制（`docs/adr/ADR-plan-delegate-engineering-session.md`）已退役：**plan 不再是派发主体**\n> （配置不再放行 `delegate` 五项）⇒ 派发工程的唯一出口是 `front`。\n\n"
     },
     {
       "path": "prompts/plan.md",
@@ -35,7 +35,7 @@
     {
       "path": "prompts/plan.md",
       "find": "<!-- capability:plan\nedit: *.rddf/plan-topics/*, *.rddf/state/plan-sessions/*, .plans/*.md, .rddf/plans/*.md, docs/adr/draft-*.md, openspec/changes/*/design.md\nedit-wildcard: ask\nshell: allow-deny\ndelegate: yes\n-->\n<!-- 机读投影：下面这块是 `lib/delegate-core.ts::VERIFIER_ALLOW_ROOTS` / `VERIFIER_OWNS_PATHS` 的**逐字副本** ——",
-      "replace": "delegate: no\n"
+      "replace": "<!-- capability:plan\nedit: *.rddf/plan-topics/*, *.rddf/state/plan-sessions/*, .plans/*.md, .rddf/plans/*.md, docs/adr/draft-*.md, openspec/changes/*/design.md\nedit-wildcard: ask\nshell: allow-deny\ndelegate: no\n-->\n<!-- 机读投影：下面这块是 `lib/delegate-core.ts::VERIFIER_ALLOW_ROOTS` / `VERIFIER_OWNS_PATHS` 的**逐字副本** ——"
     },
     {
       "path": "prompts/plan.md",
@@ -272,5 +272,11 @@
   },
   "retire": [
     "plan-delegate"
-  ]
+  ],
+  "last_drill": {
+    "sha": "9f9f37662bd6caf5e2ee72ba85901183f66a7cdf",
+    "at": "2027-01-01",
+    "result": "pass",
+    "content_hash": "62c106c8d377d48af728a416581c99c2d7c6f6fae6c3752b22756b0f2ad47a7e"
+  }
 }

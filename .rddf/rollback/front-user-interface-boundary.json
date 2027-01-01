@@ -22,7 +22,7 @@
     {
       "path": "prompts/front.md",
       "find": "## 八、用户级界面边界（ADR-front-user-interface-boundary；D12 切换批目标态）\n\n> 真源：`docs/adr/ADR-front-user-interface-boundary.md` + `docs/adr/ADR-build-side-orchestration.md`（D12）+ `docs/front-user-interface-contract.md`（D2/D3 唯一权威命名处）。\n> **切换门槛（未满足前不得宣称切换达标，**不授权移除/绕过旧路径**）**：build 侧编排 ADR Accepted 且 adapter 功能对等、双协议 contract test 通过、D12 前置（输入编译 + `task_handle` 映射持久化另案结论落地）+ readiness 证据（`.rddf/reviews/front-switch-readiness.md`）+ oracle→critic + 用户签批。门槛未满足 ⇒ front 行为仍按既有 Accepted ADR（旧路径不移除/不绕过），本节为**目标态契约**。\n> **时态（Task 5 治理落盘；未切换）**：**§1–§7 是当前现行操作规则（旧 delegate/dispatch/sessions/suspend/cancel 语义）**。本节 D12 目标态**不得作为当前调用依据**；旧 runtime/schema 未切换前，不得按本节改写调用字段（不得省略 `scope/goal_key/session_id` 等旧必填字段，也不得向旧工具传 `task_handle` 作为控制参数）。§4.1 状态扫描过渡期保留，切换后由 D3 status 取代。\n\n- **front 是用户界面层**：只持用户级契约；build 内部协议（产物/清单/流水线/执行代际/运行标识/角色类/槽位/工作树等 — 见 ADR D6 影响矩阵）不进 front 契约。\n",
-      "replace": "## 八、用户级界面边界\n\n"
+      "replace": "## 八、用户级界面边界（ADR-front-user-interface-boundary）\n\n> 真源：`docs/adr/ADR-front-user-interface-boundary.md` + `docs/adr/ADR-build-side-orchestration.md`（D12）+ `docs/front-user-interface-contract.md`（D2/D3 唯一权威命名处）。\n> **切换门槛（未满足前不得宣称切换达标，**不授权移除/绕过旧路径**）**：build 侧编排 ADR Accepted 且 adapter 功能对等、双协议 contract test 通过、D12 前置（输入编译 + `task_handle` 映射持久化另案结论落地）+ readiness 证据（`.rddf/reviews/front-switch-readiness.md`）+ oracle→critic + 用户签批。门槛未满足 ⇒ front 行为仍按既有 Accepted ADR（旧路径不移除/不绕过），本节为**目标态契约**。\n> **时态（Task 5 治理落盘；未切换）**：**§1–§7 是当前现行操作规则（旧 delegate/dispatch/sessions/suspend/cancel 语义）**。本节 D12 目标态**不得作为当前调用依据**；旧 runtime/schema 未切换前，不得按本节改写调用字段（不得省略 `scope/goal_key/session_id` 等旧必填字段，也不得向旧工具传 `task_handle` 作为控制参数）。§4.1 状态扫描过渡期保留，切换后由 D3 status 取代。\n\n- **front 是用户界面层**：只持用户级契约；build 内部协议（产物/清单/流水线/执行代际/运行标识/角色类/槽位/工作树等 — 见 ADR D6 影响矩阵）不进 front 契约。\n"
     },
     {
       "path": "tests/config-guards.test.ts",
@@ -51,5 +51,11 @@
         "content": "{\n  \"current_role\": \"general\",\n  \"updated_at\": \"2026-12-23T00:00:00Z\"\n}\n"
       }
     ]
+  },
+  "last_drill": {
+    "sha": "9f9f37662bd6caf5e2ee72ba85901183f66a7cdf",
+    "at": "2027-01-01",
+    "result": "pass",
+    "content_hash": "b8d73a1d4b19d7aff87251362d342fd8d9ddc3703162e32f27b3de01e3a45b15"
   }
 }
