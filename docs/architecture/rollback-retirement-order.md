@@ -38,7 +38,7 @@ BSO 的另一路下游：G2 组（delegate-knowledge-delivery 3 条）同样 `re
 |---|---|---|---|---|---|
 | 1 | `front-pipeline-orchestration` | `front-pipeline-orchestration.json` | `active` | — | — |
 | 2a | `front-engineering-pipeline-handoff` | `front-engineering-pipeline-handoff.json` | `proving` | `upstream_consumer` | `["front-pipeline-orchestration"]` |
-| 2b | `build-side-orchestration` | `build-side-orchestration.json` | `proving` | `upstream_consumer` | `["front-pipeline-orchestration"]` |
+| 2b | `build-side-orchestration` | `build-side-orchestration.json` | `proving`（**recut 已落 + 隔离演练 PASS**，`017617f`） | `upstream_consumer` | `["front-pipeline-orchestration"]`（**已解锁**：FPO 已 `retired`） |
 | 3 | G1 组 4 条（`front-multi-backend` / `front-stop-confirmation` / `front-stop-ownership` / `front-cancel-release`）+ `host-control-state-evidence-isolation` | `delegate-slot-kernel.json`（组清单） | `proving` | `upstream_consumer`（5 条的 `kind` / `review_epoch` / `close_conditions` / `retirement_requires` 同形；**`evidence` 指向不同**：4 条指 G1 决策文件、host 指其自身证据文件） | `["build-side-orchestration"]` |
 
 ⚠ **环 2a 与 2b 各自独立退役窗口**（都只等环 1 ⇒ 环 1 退役后**二者都解锁**；**不得**放进同一份清单的 `retire[]`、
@@ -52,9 +52,9 @@ BSO 的另一路下游：G2 组（delegate-knowledge-delivery 3 条）同样 `re
 
 | 环 | 当前阻塞（实测） | 解锁动作（谁做） | 判据（机判） |
 |---|---|---|---|
-| 1 FPO | 自身可独立演练（`last_drill` pass）；**未退役** | 真实退役（拓扑 A/B 见 §4.3） | 条目 `state == "retired"` + `retired_at` + `retired_evidence == adr_primary` + 无 `proving_debt`（M6 / M10 / M1 复查）；清单自删 |
-| 2a FEH | 等环 1 先退（**不**等 BSO recut） | 环 1 退役后，在 **post-FPO HEAD** 上单清单隔离演练 exit 0 ⇒ **从 `proving` 直接 `retire[]` 退役**（不需先转 `active`） | 同上；`bun scripts/rollback-registry.ts` exit 0 + 非 drill 全量绿 |
-| 2b BSO | 等环 1 先退 **且** 清单需 **recut**（出路③：**推迟到 FPO 真退役那批**，按 post-FPO 文本重生成 edits） | 环 1 退役后 ⇒ 按 post-FPO 文本 recut ⇒ 演练 exit 0 ⇒ `retire[]` 退役 | 同上 |
+| 1 FPO | ✅ **已真实退役**（`3912cee`；排空门 / 隔离演练 PASS / 真仓 `applyDrill` / 验收全绿） | 已完成 | 条目 `state == "retired"` + `retired_at` + `retired_evidence == adr_primary` + 无 `proving_debt`（M6 / M10 / M1 复查）；清单自删 |
+| 2a FEH | ✅ **已真实退役**（`f7bef8c`；同批 rebase G2 的 1 条 `find`） | 已完成 | 同上（验收全绿） |
+| 2b BSO | 环 1 **已退役**（`3912cee`）；清单已按 post-FPO/post-FEH 文本 **recut + 官方单清单隔离演练 PASS**（`017617f`）⇒ 清单本身可回滚性已闭合。真退役仍开放：post-BSO 树需同批 rebase **6 份下游清单 / 17 条 `find`** + **6 份 active 清单 V8 重演练** | 按路径 B 留作 §3-A1 与 G1 退役同批（自动重锚经验证会产生语义错锚/形态基线违规，已弃用未落真仓）⇒ 之后 `retire[]` 退役 | 同上（**AC-7 整体仍保持未勾**；证据 `.rddf/reviews/front-pipeline-checker-coverage-rollback.md` §8） |
 | 3 G1（5 条） | 等环 2b 先退 **且** 清单自身的三类缺口**已补**（2026-12-31 builder 批，见 §4.2）⇒ 余 **G1↔G2 `edits ∩ delete` 交叉边**待环 2b 后处理 | 环 2b 退役后：rebase 失效锚点（`plugins/delegate.ts` / `tests/config-guards.test.ts` / `tests/delegate-tool.test.ts`）⇒ 隔离演练 exit 0 ⇒ 同批 rebase **外围清单**（G2 / `plan-delegate` / `role-class-write-set` 等，执行前 `planDrill` 现算）⇒ 真执行 `retire[]` | 5 条 `state == "retired"` + 无 `proving_debt`/`watch`/`manifest_ref` + 清单文件不存在 + registry CLI exit 0 + 非 drill 全量绿 |
 
 ### 4.1 BSO 的**两态**症状对照（recut 的目标就在这里）
@@ -111,7 +111,7 @@ BSO 的另一路下游：G2 组（delegate-knowledge-delivery 3 条）同样 `re
    （`close_conditions: ["drill_pass"]` + `since` 不早于评审日 + 不进评审名单）⇒ 回填转 `active` 时同批清掉。
 6. **提交纪律**（ADR D7）：清单改动 ⇒ **先提交**再演练（drill 基于 HEAD）⇒ 回填后再提交（`commit → drill → 回填` 或 `amend`）。
 
-**拓扑二选一（待用户 / architect 确认，本文不单边拍板）**
+**拓扑已定（用户 2027-01-01 拍板）：拓扑 B** —— FPO 先独立落一个提交（`3912cee`），FEH 已独立退役（`f7bef8c`），BSO 停在 recut+演练 PASS（`017617f`）待 A1 同批
 
 | 拓扑 | 做法 | 代价 |
 |---|---|---|

@@ -189,3 +189,47 @@ BSO `edits[149,150,153,160,162,165,166,168]` 的**区间重叠**（同一片文�
   ⇒ 本节 + 清单 notes + registry notes 三处如实登记，是这一残余面的**唯一**兜底 ⇒ 不得据此宣称「BSO 可退役」。
 
 
+---
+
+## 8 状态更新（2027-01-01 · 拓扑 B 环 2b：recut 已落 + 隔离演练 PASS；真退役与 A1 同批）
+
+> 用户 2027-01-01 批准「退役 FPO + 拓扑 B」并按路径 **B** 收口：本批停在 **BSO recut + 隔离演练 PASS**，
+> **不真执行 BSO `retire[]`**；BSO 保持 `proving` + 长期债 ⇒ 与 §3-A1 既定的「BSO→G1 同批 rebase」口径一致。
+
+### 8.1 已落（commit `017617f`）
+
+- FPO 已退役（`3912cee`）、FEH 已退役（`f7bef8c`）⇒ 本清单按 **post-FPO / post-FEH 文本** recut：
+  ① `edits[135]` 补收尾 `}`（消除 post-apply `lib/delegate-async.ts:2658` 孤儿 `}`，原
+  `SyntaxError: Unexpected }` + 5 fail + 4 errors）；
+  ② `tests/config-guards.test.ts` 追加 3 条 edits（两处 `S8.replace(/且/g,"或")` 判别力修正；删除依赖已被本清单
+  移除之 `dispatchD3ToolDefinition` import 的「负向范围锁（Task 3）」守卫块）。
+- 保留：A0 的 `plugins/delegate.ts` legacy import 回退、`tests/delegate-plugin-load.test.ts`、评审名单 BSO 行删除 edit；
+  **不照搬**早于 A0 的 `fdbaef7` 回退产物。
+- **官方单清单隔离演练：`bun scripts/rollback-drill.ts .rddf/rollback/build-side-orchestration.json` → PASS**
+  （回滚后 `bun test tests/` 全绿）⇒ **BSO 清单本身可回滚性已闭合**（AC-7 的清单侧判据）。
+
+### 8.2 仍开放：BSO 真退役的同批 rebase 预算（17 条 + 6 份 V8）
+
+在 post-BSO 临时副本上对**全部剩余清单**跑 `planDrill` ⇒ **6 份清单 / 17 条 `find_count=0`**（静态预算，执行前现算）：
+
+| 清单 | 漂移条数 | 位置（全局 edit 索引 / 文件） |
+|---|---:|---|
+| `delegate-slot-kernel.json`（G1） | 8 | `[3] plugins/delegate.ts`、`[5] prompts/front.md`、`[8] docs/front-delegate-testing.md`、`[9] tests/config-guards.test.ts`、`[12] prompts/plan.md`、`[15] docs/front-delegate-architecture.md`、`[20] docs/front-delegate-usage.md`、`[36] tests/delegate-tool.test.ts` |
+| `role-class-write-set.json` | 3 | `[28] prompts/plan.md`、`[38] prompts/front.md`、`[118] tests/config-guards.test.ts` |
+| `plan-delegate.json` | 2 | `[3] prompts/plan.md`、`[9] prompts/front.md` |
+| `front-user-interface-boundary.json` | 2 | `[0] prompts/front.md`、`[2] tests/config-guards.test.ts` |
+| `delegate-knowledge-delivery.json`（G2） | 1 | `[59] prompts/front.md` |
+| `front-delegated-decision-authority.json` | 1 | `[18] tests/config-guards.test.ts` |
+
+另有 **6 份 `active` 清单**（`plan-delegate` / `backend-handoff-role-class` / `class-write-scope-alignment` /
+`front-delegated-decision-authority` / `front-user-interface-boundary` / `front-contract-details`）在 rebase 改内容后
+**V8 内容哈希失效** ⇒ 须同批重跑隔离演练回填 `last_drill` 保 `active`（或按 M10 落 `proving` + 当期 `bootstrap` 债并清偿）。
+
+### 8.3 为何本批未强做该 rebase（如实登记）
+
+试过两种自动重锚（SequenceMatcher 行映射 / heading+tail 定位），在临时副本验证后**均弃用、未落真仓**：
+- 部分锚点被映射到文件中**无关的同名样板**（如把 D12 分面守卫锚到「守卫漂移检测」注释块）⇒ 破坏下游清单回滚语义；
+- 部分重锚引入表格分隔行，超出 `front-user-interface-boundary.json`（基线 `sep=0`）与 `plan-delegate.json`（基线 `sep=1`）的**零增长形态基线**；
+- 按基线收缩 find 又会把数百字符语义块缩成 24–45 字符标题行（保留长 `replace` ⇒ 应用后残留错乱文本）。
+
+⇒ 该 17 条 rebase 属**逐条人工语义工作**，与 G1 退役同批做最干净（避免重复演练两次）⇒ 留作 §3-A1 的具名前置。
