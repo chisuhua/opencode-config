@@ -10,5 +10,4 @@
 - front-knowledge-capability upstream_consumer
 - delegate-delivery-evidence upstream_consumer
 - delegate-commit-attribution upstream_consumer
-- build-side-orchestration upstream_consumer
 - host-control-state-evidence-isolation upstream_consumer

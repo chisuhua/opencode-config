@@ -904,11 +904,11 @@ describe("role_class：同步派发面（AC4 / AC5 / AC8 / AC11 / resume 一致�
     const registered = [...source.matchAll(/editor\.add\((\w+)\(/g)].map((m) => m[1])
     // ⚠ 切面已生效（2026-12-27）⇒ 异步四个工具注册的是 **D3 形状**工厂；同步 `delegate` 不变。
     expect(registered.sort()).toEqual([
-      "cancelD3ToolDefinition",
+      "cancelToolDefinition",
       "delegateToolDefinition",
-      "dispatchD3ToolDefinition",
-      "sessionsD3ToolDefinition",
-      "suspendD3ToolDefinition",
+      "dispatchToolDefinition",
+      "sessionsToolDefinition",
+      "suspendToolDefinition",
     ])
     expect(registered.some((name) => /class/i.test(name))).toBe(false)
   })

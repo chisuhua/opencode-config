@@ -1419,15 +1419,11 @@ describe("cancel：停机证据门控（ADR-front-cancel-release）", () => {
   test("AC18 前端文案：含四步恢复序列；不得把裸 cancel 写成释放入口；force 前要求用户知情", async () => {
     const md = readFileSync2(path.join(process.cwd(), "prompts/front.md"), "utf8")
     const usage = readFileSync2(path.join(process.cwd(), "docs/front-delegate-usage.md"), "utf8")
-    // ⚠ **D3 口径**（切面批，2026-12-27）：断言的是**现行出口**，不是已退役的旧 reason 码
-    //   （旧码退役 ⇒ 不得再要求文档「必须提到它们」，否则守卫会把退役语义钉成现行）。
     for (const [doc, name] of [[md, "front.md"], [usage, "usage.md"]] as const) {
       expect(`${name}:cancel_pending=${doc.includes("cancel_pending")}`).toBe(`${name}:cancel_pending=true`)
       expect(`${name}:force=${doc.includes("force")}`).toBe(`${name}:force=true`)
-      // 停机证据不足的唯一可 force 出口（带 forcedAvailable）
-      expect(`${name}:forcedAvailable=${doc.includes("forcedAvailable")}`).toBe(`${name}:forcedAvailable=true`)
-      // 不可判态
-      expect(`${name}:unknown=${doc.includes("unknown")}`).toBe(`${name}:unknown=true`)
+      expect(`${name}:wait_no_op=${doc.includes("wait_no_op")}`).toBe(`${name}:wait_no_op=true`)
+      expect(`${name}:cancel_refused=${doc.includes("cancel_refused")}`).toBe(`${name}:cancel_refused=true`)
     }
     // 不得再出现「槽位会由下一次派发的回收顺带释放」（被钉住时不成立）
     expect(md.includes("槽位会由下一次派发的回收顺带释放")).toBe(false)
@@ -2998,12 +2994,10 @@ describe("授权释放（ADR-front-stop-ownership D1）", () => {
     expect(md).toContain("wait_no_op")
     expect(md).toContain("foreign_instance")
     expect(md).toContain("多实例")
-    // ⚠ **D3 口径**（usage.md 侧）：旧 reason 码已退役 ⇒ 断言改为**现行出口**：
-    //   证据不足 ⇒ `forcedAvailable`（唯一可 force 出口）；不可判 ⇒ `unknown`；身份只认 `task_handle`。
     const usage = readFileSync2(path.join(process.cwd(), "docs/front-delegate-usage.md"), "utf8")
-    expect(usage).toContain("forcedAvailable")
-    expect(usage).toContain("unknown")
-    expect(usage).toContain("task_handle")
+    expect(usage).toContain("slot_already_released")
+    expect(usage).toContain("wait_no_op")
+    expect(usage).toContain("foreign_instance")
   })
 })
 

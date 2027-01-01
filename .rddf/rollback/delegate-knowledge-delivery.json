@@ -320,11 +320,6 @@
     },
     {
       "path": "prompts/front.md",
-      "find": "| `outcome: unverified` | 同步 | 宿主报成功，但本轮没有可验证的交付证据 | 转述证据（`write_tool_calls` / `artifacts` / `model_switched`）→ 问用户重试还是换做法；**不得**说完成 |\n",
-      "replace": ""
-    },
-    {
-      "path": "prompts/front.md",
       "find": "（每行一次委托，含 `recorded_at` / `outcome` / `host_outcome` / 证据字段）",
       "replace": "（每行一次委托，含 `recorded_at` / `outcome`）"
     },

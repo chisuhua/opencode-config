@@ -24,12 +24,7 @@ import {
 } from "../scripts/agent-guard-rules.ts"
 import { applyRules } from "../scripts/agent-guard-gen.ts"
 import { CONTRACTS } from "../lib/subagent-contract-core.ts"
-import {
-  cancelD3ToolDefinition,
-  dispatchD3ToolDefinition,
-  dispatchToolDefinition,
-  suspendD3ToolDefinition,
-} from "../lib/delegate-async.ts"
+import { dispatchToolDefinition } from "../lib/delegate-async.ts"
 import {
   DEFAULT_GOVERNANCE_PATHS,
   GOVERNANCE_CORE_PATHS,
@@ -1779,9 +1774,7 @@ describe("subagent 输入契约：规则真源 ↔ prompt / description 一致",
 
   test("async 四个工具的 description：不得手抄返回字段名 / 参数名（形态约束）", () => {
     const asyncSrc = readFileSync(path.join(ROOT, "lib", "delegate-async.ts"), "utf8")
-    // ⚠ **注册面已切 D3**（2026-12-26 切换批）⇒ 钉 **D3 形状**的四个工厂；
-    //   legacy `*ToolDefinition` 已退出注册面（仅作回滚锚点）⇒ 不再是「注册面形态」的判据对象。
-    const tools = ["dispatchD3ToolDefinition", "sessionsD3ToolDefinition", "suspendD3ToolDefinition", "cancelD3ToolDefinition"]
+    const tools = ["dispatchToolDefinition", "sessionsToolDefinition", "suspendToolDefinition", "cancelToolDefinition"]
     for (const fn of tools) {
       const start = asyncSrc.indexOf(`export function ${fn}`)
       expect(start, `找不到 ${fn}`).toBeGreaterThan(-1)
@@ -1799,13 +1792,13 @@ describe("subagent 输入契约：规则真源 ↔ prompt / description 一致",
       expect(copied, `${fn} 的 description 里出现了 delegate 返回契约的字段名（应改为派生）：${copied.join(", ")}`).toEqual([])
 
       // ② 不得含**参数名**字面量（防手抄必填/选填清单）—— 只对有参数的工具判
-      if (fn === "dispatchD3ToolDefinition") {
-        const props = dispatchD3ToolDefinition({} as any).input?.properties ?? {}
+      if (fn === "dispatchToolDefinition") {
+        const props = dispatchToolDefinition({} as any).input?.properties ?? {}
         const names = Object.keys(props)
         const hardcoded = names.filter((n) => new RegExp(`["'\`]${n}["'\`]`).test(descSeg))
-        expect(hardcoded, `dispatch(D3) 的 description 里出现硬编码参数名（应改为从 schema 派生）：${hardcoded.join(", ")}`).toEqual([])
+        expect(hardcoded, `dispatch 的 description 里出现硬编码参数名（应改为从 schema 派生）：${hardcoded.join(", ")}`).toEqual([])
         // 且必须真的调用了派生
-        expect(descSeg, "dispatch(D3) 的 description 必须从 requiredNames / optionalNames 派生").toMatch(/requiredNames|optionalNames/)
+        expect(descSeg, "dispatch 的 description 必须从 requiredNames / optionalNames 派生").toMatch(/requiredNames|optionalNames/)
       }
     }
   })
@@ -1871,9 +1864,6 @@ describe("subagent 输入契约：规则真源 ↔ prompt / description 一致",
         "build-budget.ts",
         // ADR-front-user-interface-boundary D2/D3：用户级结果信封 + 通用任务控制校验器
         "front-contract.ts",
-        // ADR-build-side-orchestration D3/D6（Task 1）：build 侧 adapter 纯核（内部态→D3 映射 /
-        //   task generation + terminal latch / D2 交付证据→信封映射）；无 I/O 无锁无持久
-        "build-adapter.ts",
       ],
     }
     for (const [dir, expected] of Object.entries(EXPECTED)) {
@@ -2983,16 +2973,10 @@ describe("交回后的收尾三问（resume-precheck-guidance 投影守卫）", 
     expect(iOutcome).toBeGreaterThan(iLast)
   })
 
-  test("AC2：含「不等于完成」断言句；**D3 口径**下异步面 bullet 不得再钉旧完成判据", () => {
+  test("AC2：含「outcome=succeeded + state=idle 不等于完成」断言句", () => {
+    expect(aSection).toContain("outcome=succeeded")
+    expect(aSection).toContain("state=idle")
     expect(aSection).toContain("不等于完成")
-    // ⚠ **D3 口径**：D3 `sessions` 出参没有 `running` 布尔字段、状态枚举没有「空闲」这一档
-    //   ⇒ 旧断言句「outcome=succeeded + state=idle 不等于完成」退役（它描述的是同步面口径）。
-    //   ⚠ 只禁**异步面 bullet**里的旧判据 —— 台账（`pair.json`）的 `state=idle` 仍是合法表述。
-    const asyncLine = aSection.split("\n").find((l) => l.includes("异步面**没有**完成信号")) ?? ""
-    expect(asyncLine.length, "交回三问里找不到异步面完成信号句").toBeGreaterThan(0)
-    expect(asyncLine).not.toContain("running=false")
-    expect(asyncLine).not.toContain("state=idle")
-    expect(asyncLine).toContain("**没有** `running` 布尔字段")
   })
 
   test("AC3：三条 resume 禁令齐全（扩 scope / 改 role_class / 存量条目重派）+ 可续接的正向条件", () => {
@@ -3329,18 +3313,15 @@ describe("Accepted ADR 措辞修订 + 治理面归属守卫（adr-d5-async-compl
     expect(SPEC).toContain("异步在完成通知后")
   })
 
-  test("AC12：plan.md 的临时消歧句已删；异步面 bullet 的正向内容仍在（**D3 口径**）", () => {
+  test("AC12：plan.md 的临时消歧句已删；异步面 bullet 的正向内容仍在", () => {
     expect(PLAN_MD).not.toContain("没有推送通道")
     expect(PLAN_MD).not.toContain("ADR D5 所述的「完成」")
     expect(PLAN_MD).toContain("完成信号")
     expect(PLAN_MD).toContain("没有**完成信号")
+    expect(PLAN_MD).toContain("running=false")
+    // 与 ADR D5 同一口径：触发点 = running=false；完成判据以 feedback 为准；state=idle 非必要
     expect(PLAN_MD).toContain("完成判据以 `rddf feedback list` 为准")
-    // ⚠ **D3 口径**：D3 `sessions` 出参**没有** `running` 布尔字段、状态枚举**没有**「空闲」这一档
-    //   ⇒ 旧 bullet 的「读 sessions 看到 running=false」/「不必等 state=idle」是**同步面旧口径** ⇒ 必须退役。
-    expect(PLAN_MD).not.toContain("你下次读 `sessions` 看到 `running=false`")
-    expect(PLAN_MD).not.toContain("不必等 `state=idle`")
-    expect(PLAN_MD).toContain("**没有** `running` 布尔字段")
-    expect(PLAN_MD).toContain("正常跑完一轮也**不会**自动到终态")
+    expect(PLAN_MD).toContain("不必等 `state=idle`")
   })
 
   test("AC13：build.md 作用域表有「本仓特例裁定」行（本仓 docs/adr/** 属 ADR 行）", () => {
@@ -4334,23 +4315,17 @@ describe("delegate-base-channel：文档面一致（AC10）", () => {
     expect(line!, "参数流图未含 base（新增参数未同步）").toContain("base")
   })
 
-  test("AC10-⑤：同步面 delegate 的 base 说明写明「verifier 必填」与「resume 重填」；异步面 dispatch(D3) 的 description **不得**再把 base/verifier/resume 讲成 front 可见参数", () => {
-    // 同步面（未切 D2 信封）仍收完整简报 ⇒ `base` 的说明义务不变
+  test("AC10-⑤：两个工具的 description 都必须写明「verifier 必填」与「resume 重填」", () => {
     const tool: any = delegateToolDefinition({} as any)
     const d = String(tool.input?.properties?.base?.description ?? "")
     expect(d, "delegate 的 base description 未提 verifier").toContain("verifier")
     expect(d, "delegate 的 base description 未提 resume").toContain("resume")
-    // ⚠ **读运行时 description**（不切源码 ⇒ 免疫源码排版 / 形参名变化 ⇒ 免疫 "input," 与 "input:" 的坑）
-    const dispatchDesc = String(dispatchD3ToolDefinition({} as any).description ?? "")
-    expect(dispatchDesc.length, "dispatchD3ToolDefinition 的 description 为空").toBeGreaterThan(0)
-    expect(dispatchDesc, "dispatch(D3) 的 description 仍把 base/verifier/resume 讲成 front 可见参数（过渡话术未清？）").not.toMatch(/\b(base|verifier|resume)\b/)
-    // 破坏性语义迁移（D13.1 / ADR:245⑤）：控制工具 description 不得再教「稍后继续 ⇒ 用暂停」，
-    //   且必须写明「异步面不含恢复入口」与「对已暂停任务终止后不可再续接」。
-    const suspendDesc = String(suspendD3ToolDefinition({} as any).description ?? "")
-    const cancelDesc = String(cancelD3ToolDefinition({} as any).description ?? "")
-    expect(cancelDesc, "cancel(D3) description 仍在教「稍后继续 ⇒ 用暂停」").not.toContain("稍后继续 ⇒ 用暂停")
-    expect(suspendDesc, "suspend(D3) description 未声明异步面无恢复入口").toContain("异步面不含恢复")
-    expect(cancelDesc, "cancel(D3) description 未声明暂停后终止不可再续接").toContain("不可再续接")
+    // dispatch 的 description 是**手抄**的 ⇒ 必须另钉（它不会随 schema 自动更新）
+    const asyncSrc = readFileSync(path.join(import.meta.dir, "..", "lib", "delegate-async.ts"), "utf8")
+    const seg = asyncSrc.slice(asyncSrc.indexOf("export function dispatchToolDefinition"))
+    expect(seg.slice(0, 4000), "dispatch 的手抄 description 未提 base").toContain("base")
+    expect(seg.slice(0, 4000), "dispatch 的手抄 description 未提 verifier").toContain("verifier")
+    expect(seg.slice(0, 4000), "dispatch 的手抄 description 未提 resume").toContain("resume")
   })
 })
 
@@ -5967,28 +5942,14 @@ describe("front 用户级界面契约（ADR-front-user-interface-boundary 投影
   const S8_START = FRONT_MD.indexOf("## 八、用户级界面边界")
   const S8 = S8_START >= 0 ? FRONT_MD.slice(S8_START) : ""
 
-  // ⚠ **判据粒度**：门槛是「一句合取链」，不是全文散落的关键词 ⇒ 必须锚**门槛句**判，
-  //   否则「只改门槛句里的一个『且』→『或』」这种真实编辑会因全文别处仍有「且」而**假绿**。
-  const GATE_CONDITIONS = ["build 侧编排 ADR", "adapter 功能对等", "双协议 contract test 通过"]
-  const gateLine = (text: string): string =>
-    text.split("\n").find((l) => l.includes("adapter 功能对等") && l.includes("双协议 contract test 通过")) ?? ""
-  const missingGate = (text: string): string[] => {
-    const errs: string[] = []
-    const line = gateLine(text)
-    for (const t of GATE_CONDITIONS) if (!line.includes(t)) errs.push(`missing:${t}`)
-    // 合取链必须全是「且」；出现「或」⇒ 门槛被弱化
-    if (!/build 侧编排 ADR.*且.*adapter 功能对等.*且.*双协议 contract test 通过/.test(line)) errs.push("gate_not_pure_and")
-    if (line.includes("或")) errs.push("gate_has_or")
-    if (!text.includes("不授权移除/绕过旧路径")) errs.push("missing:不授权移除/绕过旧路径")
-    return errs
-  }
+  const GATE_CONDITIONS = ["build 侧编排 ADR", "且", "adapter 功能对等", "双协议 contract test 通过", "不授权移除/绕过旧路径"]
+  const missingGate = (text: string) => GATE_CONDITIONS.filter((t) => !text.includes(t))
 
   test("AC-B1：§八 段存在 + 过渡期切换条件完整（含「且」/adapter 对等/contract test）", () => {
     expect(S8_START, "front.md 缺 §八 标题").toBeGreaterThanOrEqual(0)
     expect(missingGate(S8)).toEqual([])
-    // 判别力：**单点**篡改门槛句 ⇒ 必被检出（真实编辑只改一处，不是全文替换）
-    expect(missingGate(S8.replace("adapter 功能对等**且**双协议", "adapter 功能对等**或**双协议")).length).toBeGreaterThan(0)
-    expect(missingGate(S8.replace("build 侧编排 ADR（**Accepted ✅**）**且**", "build 侧编排 ADR（**Accepted ✅**）**或**")).length).toBeGreaterThan(0)
+    // 判别力：篡改「且→或」/删前置条件 ⇒ 必被检出
+    expect(missingGate(S8.replace(/且/g, "或")).length).toBeGreaterThan(0)
     expect(missingGate(S8.replace(/adapter 功能对等/g, "")).length).toBeGreaterThan(0)
     expect(missingGate(S8.replace(/双协议 contract test 通过/g, "")).length).toBeGreaterThan(0)
   })
@@ -6019,61 +5980,24 @@ describe("front 用户级界面契约（ADR-front-user-interface-boundary 投影
 })
 
 /**
- * D12 切换批（2026-12-26）落地后的**分面现行态**守卫。
- * 时态约定：**异步派发面（D3）已切、现行**；**同步 `delegate` 面未切（目标态）**。
- * 本组守卫钉住三件事：① 分面时态不倒退（旧「门槛前非执行」口径不得残留）；
- * ② 关键安全义务不丢失；③ 旧入口（旧 reason 码 / 用户可见 `resume`）不得被写成现行。
+ * Task 5（D12 Phase B 治理）目标态守卫。
+ * 时态约定：§1–§7 仍是旧 runtime 的现行操作规则；§八 是 D12 目标态，
+ * 门槛未满足前不得作为调用依据。本组守卫钉住「目标态不得提前生效 + 关键安全义务不丢失」。
  */
-describe("D12 front 分面现行态治理（切换批落地后）", () => {
+describe("D12 front 目标态治理（Task 5；门槛前非执行）", () => {
   const FRONT_MD = readFileSync(path.join(import.meta.dir, "..", "prompts", "front.md"), "utf8")
   const S8_START = FRONT_MD.indexOf("## 八、用户级界面边界")
   const S8 = S8_START >= 0 ? FRONT_MD.slice(S8_START) : ""
 
-  test("分面时态：异步面 = 现行；同步面 = 未切（目标态）；旧 reason 码与用户可见 resume 不得作为现行入口", () => {
+  test("Task 5：§1–§7 仍声明为当前现行规则；§八 明确门槛前不得作为调用依据", () => {
     expect(S8_START).toBeGreaterThan(0)
-    expect(S8).toContain("异步派发面（`dispatch` / `sessions` / `suspend` / `cancel`）= 现行")
-    expect(S8).toContain("同步 `delegate` 面 = 尚未切换")
-    expect(S8).toContain("宿主证据提供方**尚未落地**")
-    expect(S8).toContain("没有**用户可见的 `resume`")
-    // ⚠ 负向：旧的「门槛前非执行」时态不得残留（切面已生效 ⇒ 那句话已过期）
-    expect(S8).not.toContain("§1–§7 是当前现行操作规则")
-    expect(S8).not.toContain("不得作为当前调用依据")
-    expect(S8).not.toContain("不得省略 `scope/goal_key/session_id`")
+    expect(S8).toContain("§1–§7 是当前现行操作规则")
+    expect(S8).toContain("不得作为当前调用依据")
+    expect(S8).toContain("不得省略 `scope/goal_key/session_id`")
+    expect(S8).toContain("旧路径不移除/不绕过")
   })
 
-  test("分面现行态必须同时出现在 §1–§7（否则 front 会照旧字段调用 D3 面而被 schema 拒）", () => {
-    // 异步面：只收用户级载荷 + 只吐 D3 形状
-    expect(FRONT_MD).toContain("异步面（`dispatch` · D3 · 现行）")
-    expect(FRONT_MD).toContain("同步面（`delegate` · 旧口径 · 现行）")
-    // 旧 reason 码不得再作为「现行语义」教给 front（它们已被 D3 面退役）
-    expect(FRONT_MD).not.toContain("reason:\"slot_already_released\"")
-    expect(FRONT_MD).not.toContain("reason:\"wait_no_op\"")
-    expect(FRONT_MD).not.toContain("reason:\"degraded_no_evidence\"")
-  })
-
-  test("§3.1 表 A 的字段集与必填集 == dispatchD3ToolDefinition 的 schema（防手抄漂移）", () => {
-    const start = FRONT_MD.indexOf("**A. 异步面（")
-    const end = FRONT_MD.indexOf("**B. 同步面（")
-    expect(start, "front.md 缺 §3.1 表 A").toBeGreaterThan(-1)
-    expect(end, "front.md 缺 §3.1 表 B").toBeGreaterThan(start)
-    const rows = FRONT_MD.slice(start, end).split("\n").filter((l) => /^\| `[^`]+` \| (必填|选填) \|/.test(l))
-    const listed = rows.map((l) => {
-      const m = /^\| `([^`]+)` \| (必填|选填) \|/.exec(l)!
-      return { field: m[1], required: m[2] === "必填" }
-    })
-    const schema: any = dispatchD3ToolDefinition({} as any).input
-    const props = Object.keys(schema?.properties ?? {})
-    const required: string[] = schema?.required ?? []
-    expect(listed.map((x) => x.field).sort(), "§3.1 表 A 的字段集与 D3 schema 不一致").toEqual(props.slice().sort())
-    expect(listed.filter((x) => x.required).map((x) => x.field).sort(), "§3.1 表 A 的必填集与 D3 schema 不一致").toEqual(required.slice().sort())
-    // 判别力（内存突变）：删一行 / 把选填翻成必填 ⇒ 必被检出
-    const dropped = listed.slice(1)
-    expect(dropped.map((x) => x.field).sort()).not.toEqual(props.slice().sort())
-    const flipped = listed.map((x) => (x.field === "grants" ? { ...x, required: !x.required } : x))
-    expect(flipped.filter((x) => x.required).map((x) => x.field).sort()).not.toEqual(required.slice().sort())
-  })
-
-  test("D12 关键安全义务仍在 §八（force 风险 / succeeded!=停机 / fail-closed / unverified / 决策通道）", () => {
+  test("Task 5：D12 关键安全义务仍在 §八（force 风险 / succeeded!=停机 / fail-closed / unverified / 决策通道）", () => {
     expect(S8).toContain("该后端可能仍在写这个工作树")
     expect(S8).toContain("不表示已停机")
     expect(S8).toContain("verification=unknown")
@@ -6087,27 +6011,20 @@ describe("D12 front 分面现行态治理（切换批落地后）", () => {
     expect(S8).toContain("`question` 工具返回值不构成任务内决策答复")
   })
 
-  test("D12 提交/控制闭集与身份边界（post-submit unknown / no resume / task_handle）", () => {
+  test("Task 5：D12 提交/控制闭集与身份边界（post-submit unknown / no resume / task_handle）", () => {
     expect(S8).toContain("post-submit 未知不得返回 `rejected`")
     expect(S8).toContain("`resume` 不暴露为用户可见入口")
     expect(S8).toContain("`task_handle`")
     expect(S8).toContain("accepted/succeeded/rejected/unsupported/unknown")
   })
 
-  test("判别力（内存突变）—— 把门槛合取链的「且」改成「或」⇒ 检出（**单点**变异，非全文替换）", () => {
-    // ⚠ 判据锚**门槛句**的合取链：全文散落的关键词检查会把「只改门槛句一处」的弱化放绿。
-    const gateErrors = (text: string): string[] => {
-      const line = text.split("\n").find((l) => l.includes("adapter 功能对等") && l.includes("双协议 contract test 通过")) ?? ""
-      const errs: string[] = []
-      if (!/build 侧编排 ADR.*且.*adapter 功能对等.*且.*双协议 contract test 通过/.test(line)) errs.push("gate_not_pure_and")
-      if (line.includes("或")) errs.push("gate_has_or")
-      return errs
-    }
-    expect(gateErrors(S8)).toEqual([])
-    expect(gateErrors(S8.replace("adapter 功能对等**且**双协议", "adapter 功能对等**或**双协议")).length).toBeGreaterThan(0)
-    expect(gateErrors(S8.replace(/双协议 contract test 通过/g, "")).length).toBeGreaterThan(0)
-    // force 风险句不得被删（独立于门槛判据）
-    expect(S8).toContain("该后端可能仍在写这个工作树")
+  test("Task 5：判别力（内存突变）—— 删除 force 风险句或把门槛「且」改「或」⇒ 检出", () => {
+    const required = ["该后端可能仍在写这个工作树", "且", "双协议 contract test 通过"]
+    const missing = (t: string) => required.filter((x) => !t.includes(x))
+    expect(missing(S8)).toEqual([])
+    expect(missing(S8.replace("该后端可能仍在写这个工作树", "")).length).toBeGreaterThan(0)
+    expect(missing(S8.replace(/且/g, "或")).length).toBeGreaterThan(0)
+    expect(missing(S8.replace(/双协议 contract test 通过/g, "")).length).toBeGreaterThan(0)
   })
 })
 
@@ -6298,41 +6215,4 @@ describe("授权代理决策（ADR-front-delegated-decision-authority D1–D8 / 
     expect(violations(dupLine)).toContain("§五 第 2 条被改写或缺失（需整行精确匹配且唯一）")
   })
 
-  test("负向范围锁（Task 3）：派发工具 schema 字段集 / required 逐字 pin；机制面与配置面零改动", () => {
-    const syncIn = (dispatchToolDefinition({} as any) as any).input
-    // `role_class` 属 role-class-write-set 机制（其清单回滚会移除了该字段）⇒ 此处不 pin 它，
-    // 否则本守卫会随该机制回滚而红（两份清单互相锁死）；授权/决策/重试字段一律不得出现。
-    expect(Object.keys(syncIn?.properties ?? {}).filter((k) => k !== "role_class")).toEqual([
-      "project_dir",
-      "base",
-      "agent",
-      "task",
-      "goal",
-      "goal_key",
-      "scope",
-      "acceptance",
-      "constraints",
-      "resume_session",
-      "plan_ref",
-    ])
-    expect(syncIn?.required).toEqual(["project_dir", "task", "goal", "goal_key", "scope", "acceptance"])
-    const asyncIn = (dispatchD3ToolDefinition({} as any) as any).input
-    expect(Object.keys(asyncIn?.properties ?? {})).toEqual([
-      "project_dir",
-      "task",
-      "goal",
-      "acceptance",
-      "idempotency_key",
-      "grants",
-      "remove",
-    ])
-    expect(asyncIn?.required).toEqual(["project_dir", "task", "goal", "acceptance"])
-    for (const rel of ["lib/delegate-core.ts", "lib/delegate-async.ts", "plugins/delegate.ts", "opencode.jsonc"]) {
-      const t = readFileSync(path.join(ROOT, rel), "utf8")
-      expect(t, `${rel} 不得出现 front_decision_id（零工具改动）`).not.toContain("front_decision_id")
-      expect(t, `${rel} 不得出现 RDDF_FRONT_AUTORETRY_MAX（不得暗示配置强制）`).not.toContain("RDDF_FRONT_AUTORETRY_MAX")
-    }
-    const cfgRaw = readFileSync(path.join(ROOT, "opencode.jsonc"), "utf8")
-    expect(cfgRaw).not.toMatch(/AUTORETRY|front_decision/i)
-  })
 })

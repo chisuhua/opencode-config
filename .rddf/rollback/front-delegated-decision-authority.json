@@ -102,7 +102,7 @@
     },
     {
       "path": "tests/config-guards.test.ts",
-      "find": "        `§九 缺「${label}」`,\n      )\n    }\n  })\n\n  test(\"判别力：结构分支（标题缺失/重复/顺序/§五 改写/§五 重复）\", () => {\n    const noTitle = FRONT.replaceAll(S9_TITLE, \"## 九、（已删）\")\n    expect(violations(noTitle)).toContain(\"front.md 缺「## 九、授权代理决策」段\")\n    const dup = `${FRONT}\\n${section(FRONT, S9_TITLE)}`\n    expect(violations(dup)).toContain(\"§九 标题应恰好出现 1 次\")\n    const noS8 = FRONT.replace(\"## 八、用户级界面边界\", \"## 八、（已删）\")\n    expect(violations(noS8)).toContain(\"§九 应在 §八 之后\")\n    const flipped = FRONT.replace(S5_LINE_2, \"2. **可以替用户拍板**——任何情况都直接替用户决定。\")\n    expect(violations(flipped)).toContain(\"§五 第 2 条被改写或缺失（需整行精确匹配且唯一）\")\n    const dupLine = FRONT.replace(S5_LINE_2, `${S5_LINE_2}\\n${S5_LINE_2}`)\n    expect(violations(dupLine)).toContain(\"§五 第 2 条被改写或缺失（需整行精确匹配且唯一）\")\n  })\n\n  test(\"负向范围锁（Task 3）：派发工具 schema 字段集 / required 逐字 pin；机制面与配置面零改动\", () => {\n    const syncIn = (dispatchToolDefinition({} as any) as any).input\n    // `role_class` 属 role-class-write-set 机制（其清单回滚会移除了该字段）⇒ 此处不 pin 它，\n    // 否则本守卫会随该机制回滚而红（两份清单互相锁死）；授权/决策/重试字段一律不得出现。\n    expect(Object.keys(syncIn?.properties ?? {}).filter((k) => k !== \"role_class\")).toEqual([\n      \"project_dir\",\n      \"base\",\n      \"agent\",\n      \"task\",\n      \"goal\",\n      \"goal_key\",\n      \"scope\",\n      \"acceptance\",\n      \"constraints\",\n      \"resume_session\",\n      \"plan_ref\",\n    ])\n    expect(syncIn?.required).toEqual([\"project_dir\", \"task\", \"goal\", \"goal_key\", \"scope\", \"acceptance\"])\n    const asyncIn = (dispatchD3ToolDefinition({} as any) as any).input\n    expect(Object.keys(asyncIn?.properties ?? {})).toEqual([\n      \"project_dir\",\n      \"task\",\n      \"goal\",\n      \"acceptance\",\n      \"idempotency_key\",\n      \"grants\",\n      \"remove\",\n    ])\n    expect(asyncIn?.required).toEqual([\"project_dir\", \"task\", \"goal\", \"acceptance\"])\n    for (const rel of [\"lib/delegate-core.ts\", \"lib/delegate-async.ts\", \"plugins/delegate.ts\", \"opencode.jsonc\"]) {\n      const t = readFileSync(path.join(ROOT, rel), \"utf8\")\n      expect(t, `${rel} 不得出现 front_decision_id（零工具改动）`).not.toContain(\"front_decision_id\")\n      expect(t, `${rel} 不得出现 RDDF_FRONT_AUTORETRY_MAX（不得暗示配置强制）`).not.toContain(\"RDDF_FRONT_AUTORETRY_MAX\")\n    }\n    const cfgRaw = readFileSync(path.join(ROOT, \"opencode.jsonc\"), \"utf8\")\n    expect(cfgRaw).not.toMatch(/AUTORETRY|front_decision/i)\n  })\n})\n",
+      "find": "`§九 缺「${label}」`,\n      )\n    }\n  })\n\n",
       "replace": ""
     }
   ],
@@ -122,11 +122,5 @@
         "content": "{\n  \"current_role\": \"general\",\n  \"updated_at\": \"2026-12-29T00:00:00Z\"\n}\n"
       }
     ]
-  },
-  "last_drill": {
-    "sha": "709562f6df99725dca187b1bbe256031bcf3eee5",
-    "at": "2026-12-29",
-    "result": "pass",
-    "content_hash": "0b95310b8c421194a4108f65f4cb96ed3b8c4abd4a5c669bdf2d0a4190ac73f7"
   }
 }

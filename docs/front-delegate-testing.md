@@ -38,14 +38,11 @@ npm test                                 # 等价（package.json 被 .gitignore 
 
 ```
 lib/delegate-core.ts          纯逻辑内核 + 工具定义工厂（无 opencode 宿主依赖）+ 槽位原语（两派发面共用）
-lib/delegate-async.ts         异步派发面：**D3 形状**（`dispatchD3ToolDefinition` / `sessionsD3ToolDefinition` /
-                              `suspendD3ToolDefinition` / `cancelD3ToolDefinition` = 当前注册面）+ 槽位生命周期 + 消费确认
-                              （旧形状实现 `*ToolDefinition` = **回滚路径**，仍被 adapter 内部调用）
+lib/delegate-async.ts         异步派发面：dispatch / sessions / suspend / cancel + 槽位生命周期 + 消费确认
 plugins/delegate.ts           插件壳：只把五个工具注册进 opencode 的工具表
 tests/delegate-core.test.ts   纯逻辑单元测试
 tests/delegate-tool.test.ts   假 ctx 端到端单元测试（既有同步面）
 tests/delegate-async.test.ts  异步面单测（槽位 / 消费确认 / 暂停终止 / 名册 / 亡主接管 / steer 残留）
-tests/front-d3-tool-surface.test.ts  D3 面契约单测（入参面 / 出参形状 / 失败映射 / 注册面 = D3 形状）
 tests/canonical-root.test.ts  stateRoot/workRoot 归一（主仓 / linked worktree / submodule）
 tests/config-guards.test.ts   守卫漂移检测（配置 == scripts/agent-guard-rules.ts 真源）
 tests/model-fallback-core.test.ts 模型降级链内核单元测试
@@ -71,8 +68,7 @@ scripts/mutate-cancel-release.sh    变异验证：5 组故意破坏 ⇒ 对应�
 |---|---|---|---|
 | 工具门控（`front` / `plan` 可见，其余不可见）| ✗（属宿主行为）| ✅ `opencode debug agents` 看权限矩阵 | ADR D6 / AC1 |
 | 工具契约（权限 action、输入 schema）| ✅ `delegate-tool` | ✅ `opencode plugin list` | ADR D2 |
-| brief 必填 5 项校验（**同步面 `delegate`**；旧 `dispatch` 的 `goal_key` 已退役）| ✅ `core` | ✅ 真实委托 | ADR D3 / AC1 |
-| **异步面 D3 契约**（入参 = 用户级载荷 4+3；出参 = `{result, task_handle}` / `{tasks:[…]}` / `{action, result}`；旧 reason 码与内部标识不出现在出参面）| ✅ `front-d3-tool-surface` | ✅ 真实委托 | ADR D12 / V20–V22 |
+| brief 必填 5 项校验（`dispatch` 另 `goal_key`）| ✅ `core` | ✅ 真实委托 | ADR D3 / AC1 |
 | grants 白名单（question/form/edit/write 禁）| ✅ `core` + `tool` | ✅ 实跑非法 grant 被拒 | ADR D5 / AC8 |
 | session 权限定型 + **规则顺序即策略** | ✅ `core`（顺序断言）| ✅ 真实权限裁决 | ADR D5 |
 | scope → edit 规则（强制点）| ✅ `core` | ✅ 真实越界写入被拒 | ADR D3 / AC9 |
