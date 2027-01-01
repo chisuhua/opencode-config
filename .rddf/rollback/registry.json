@@ -356,26 +356,10 @@
     {
       "mechanism": "front-engineering-pipeline-handoff",
       "adr_primary": "docs/adr/ADR-front-engineering-pipeline-handoff.md",
-      "state": "proving",
-      "watch": [
-        "scripts/pipeline-handoff-check.ts",
-        "tests/pipeline-handoff-check.test.ts",
-        "docs/adr/ADR-front-engineering-pipeline-handoff.md"
-      ],
+      "state": "retired",
       "notes": "front 工程管线交接契约（ADR-front-engineering-pipeline-handoff，Accepted 2026-12-22；oracle→critic 双审 + 复审）。实现批落地（sync delegate 单行字段 + dispatch_id + checker 闭环判据 + 测试）；清单见 `.rddf/rollback/front-engineering-pipeline-handoff.json`，隔离副本 drill 后回填 last_drill 转 active。 **2026-12-29（revision-2 批 · D6–D8）**：checker 锚点重切（清单内容实质改动）⇒ 撤 last_drill 退 proving（bootstrap 债）→ 隔离副本 drill PASS → 回填 last_drill 转回 active。 **2026-12-29（Task 5 治理面批 drill）**：合流树隔离副本 drill PASS（`bun test tests/` exit 0）⇒ 回填 `last_drill` 并转回 `active`。 **2026-12-29（待办 1 元数据回填批）**：清单 `tests/config-guards.test.ts` 锚点重切（内容实质改动）⇒ 按 ADR D5 撤 `last_drill` 退 `proving`（bootstrap 债）→ 隔离副本 drill PASS → 回填 `last_drill` 转回 `active`。 演练（隔离副本）PASS（基线 64af1b0）⇒ 回填 `last_drill` 转回 `active`。 **2026-12-30（front-pipeline-checker-coverage C 修订实现批）**：`scripts/pipeline-handoff-check.ts` 抽取共享谓词（`evaluateTrialPredicates` 等）导致清单 find 锚点重切（`lib/build-adapter.ts` / `lib/delegate-async.ts` 同批）；按 V8 撤 last_drill 退 proving（bootstrap 债）；下一步 drill → 回填转 active。 **2026-12-30（front-pipeline-checker-coverage 实现批）**：FPO checker core 依赖本机制脚本导出（`evaluateTrialPredicates` 等）⇒ FEH 不可单独回滚/单独 drill（与 `delegate-knowledge-delivery` 同构），挂 `upstream_consumer` 债 `retirement_requires:[\"front-pipeline-orchestration\"]`（有序回滚 FPO → FEH）；证据 `.rddf/reviews/front-pipeline-checker-coverage-rollback.md`。清单锚点同步重切（移除 5 条陈旧锚点）。 **2026-12-30（有序演练收口）**：FPO→FEH 有序联合演练 PASS（先 FPO 后 FEH ⇒ `bun test tests/` exit 0）⇒ 本条目的退役路径已打通（仍须先退 FPO）。同批修复 C 批重切引入的清单不自洽（脚本/测试两文件锚点与替换目标不配对 ⇒ 回滚后 2 个用例红：缺 `downstream_started_at_missing` 码 / `shaOf` 未定义）⇒ 按「回滚目标 = 96f7339 清单回退态」重生成 18 条 edit（find 锚当前内容、replace 目标不变）⇒ 清单内容实质改动 ⇒ 保持 `proving`（upstream_consumer 债），drill 证据见 `.rddf/reviews/front-pipeline-checker-coverage-rollback.md`。",
-      "manifest_ref": "front-engineering-pipeline-handoff",
-      "proving_debt": {
-        "kind": "upstream_consumer",
-        "review_epoch": 1,
-        "close_conditions": [
-          "upstream_retired",
-          "adr_decision"
-        ],
-        "retirement_requires": [
-          "front-pipeline-orchestration"
-        ],
-        "evidence": ".rddf/reviews/front-pipeline-checker-coverage-rollback.md"
-      }
+      "retired_at": "2027-01-01",
+      "retired_evidence": "docs/adr/ADR-front-engineering-pipeline-handoff.md"
     },
     {
       "mechanism": "front-delegated-decision-authority",
