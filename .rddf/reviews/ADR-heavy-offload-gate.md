@@ -109,3 +109,15 @@
 5. 审稿报告已落 `.rddf/reviews/ADR-heavy-offload-gate.md` 且 ADR 元数据有指针 —— ✅
 
 **遗留（交后续，不在本轮范围）**：NITS-1（README 索引行）＋ NITS-2（registry notes）⇒ 一并归 L2 另案（清单 `find` 重切 + 重 drill，builder 走 L2 流程）；NITS-3（主题文档模块图角标）⇒ 可选。
+
+## 后续项闭合记录（2027-01-02 · builder 侧 L2 批次）
+
+NITS-1 + NITS-2 已按 **ADR D5 的 L2 状态机**闭合（同一批内完成「撤证据 → 退 `proving` → 隔离副本 drill → 回填证据 → 转回 `active`」）：
+
+1. **清单锚点重切**：`docs/architecture/README.md` 索引行摘要改为「P1 已落地并验收 PASS，P2 按 AC9 量化门 NO-GO + 用户签批不实施」，清单 `edits[9].find` 与该行**逐字相等**（含尾换行）；清单 `notes` 的 change 路径订正为归档路径 `openspec/changes/archive/2027-01-02-heavy-offload-gate/`。
+2. **registry notes**：ADR 状态 `Proposed` → **Accepted**（生效范围 = P1 prompt-only；D3 工具层门控 P2 按 AC9 NO-GO + 用户签批不实施）。
+3. **L2 状态机**：commit `14c67ec` 撤 `last_drill` 退 `proving`（挂 `proving_debt` = bootstrap / epoch 1 / `drill_pass` / since 2027-01-02）→ 隔离副本 drill **PASS**（`bun scripts/rollback-drill.ts .rddf/rollback/heavy-offload-gate.json`，回滚后 `bun test tests/` 全绿）→ commit `6be6a14` 回填 `last_drill{sha=14c67ec…, at=2027-01-02, result=pass, content_hash=e561b8c7…}` 并转回 `active`。
+4. **验证**：`bun test tests/rollback-manifests.test.ts tests/rollback-registry.test.ts` → 114 pass / 0 fail（13 条 `edits[].find` 各命中 1 次；ADR 与主题文档**无** `edits[]` 锚点 ⇒ 本批未改 `delete[]` 目标 ⇒ 回滚面不受影响）。
+5. **NITS-3（主题文档模块图/模块表仍按蓝图列 `plugins/heavy-gate.ts` 接线）** ⇒ 保持不做：文档头已声明「P2 不建」，属既有蓝图内容，改动收益低于其引入的「蓝图 vs 现状」歧义。
+
+⚠ **drill 首跑失败的取证**：首跑 `bun test tests/` 退出 1，3 个失败全为 **~5000ms 超时**（D11 收敛判据 V31/V32/V35，`tests/plan-topics-lifecycle.test.ts`）；同批隔离复跑该组 **7 pass / 0 fail**（每个 ~3.3s，紧贴 5s 默认超时）⇒ 判定为**机器超载导致的超时抖动**（宿主 load 16+ / 4 核），**与本批改动无关**；重跑 drill 即 PASS。
