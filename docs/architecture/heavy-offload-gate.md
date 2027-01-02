@@ -1,11 +1,11 @@
 # heavy-offload gate 主题文档 —— 重任务外派到 ECI 沙箱
 
-> 状态：**当前态快照**（P1 已落地 2027-01-02；P2 门控 `plugins/heavy-gate.ts` 未落 —— 待 AC9 量化门 + 用户签批）｜Primary ADR：[`ADR-heavy-offload-gate`](../adr/ADR-heavy-offload-gate.md)
+> 状态：**当前态快照**（P1 已落地并验收 PASS 2027-01-02；**P2 门控 `plugins/heavy-gate.ts` 按 AC9 量化门 NO-GO（eci-run 端到端 p50 39.5s > 本地 29.8s = 1.33×）+ 用户签批 2027-01-02 不实施** ⇒ 本期不建，最终态 = P1 prompt-only）｜Primary ADR：[`ADR-heavy-offload-gate`](../adr/ADR-heavy-offload-gate.md)
 >
 > 本文回答「**目标结构是什么样**」：对象、模块关系、判据面、不变量、边界。
 > 「为什么这么定 / 代价是什么」在 ADR 的对应决策条与选项表，本文不复述。
 > 代码真源（P1）：`lib/heavy-offload.ts`（解析/判定/投影渲染）· `lib/build-budget.ts`（仅增 `isNonCompilingTarget` 只读谓词）· `scripts/eci-run.sh`（生命周期监督器，索引 mode `100755`）· `AGENTS.md`（规则节 + `<!-- heavy-offload:projection -->` 投影块）· `prompts/build.md`（构建并发纪律段改写 + verifier 契约两处）· `tests/heavy-offload.test.ts`（语料 / 文案 / CLI 生命周期）+ `tests/config-guards.test.ts`（投影派生抽守卫 + `EXPECTED.lib`）。
-> 代码真源（P2 待建）：`plugins/heavy-gate.ts`（`execute.before` 门控）。
+> 代码真源（P2 **不建** —— AC9 量化门 NO-GO + 用户签批 2027-01-02；若将来另案改 ADR 门槛口径并重测达标再另开 change）：`plugins/heavy-gate.ts`（`execute.before` 门控）。
 
 ## 1. 意图与边界
 
@@ -111,7 +111,7 @@ $HOME/.config/opencode/scripts/eci-run.sh --mount-nas --workdir <cwd> -- <cmd ar
 
 | 既有 | 关系 |
 |---|---|
-| `ADR-build-concurrency-budget`（`build-gate`） | 管**本容器内**并发（`-j` token）。本门**复用**其 `judgeRequest(jobs=1)` 判「重并行」。`eci-run.sh … -- bash -lc 'cmake --build'` 段首是 `eci-run.sh`（内层在引号 token 里）⇒ 两门都不拦，不要求 token；沙箱内 `-j$(nproc)`（沙箱自己的核，重 C++ 模板/链接按远端内存下调，单 `cc1plus` ~1.5G）。**共存不改 build-gate**：`prompts/build.md` 改写规定「本意外派却先撞 `build-gate:` ⇒ 直接改用 `eci-run.sh`，不先补 token 本地重跑」；hook 顺序共存测试属 P2（V7），待 P2 落地 |
+| `ADR-build-concurrency-budget`（`build-gate`） | 管**本容器内**并发（`-j` token）。本门**复用**其 `judgeRequest(jobs=1)` 判「重并行」。`eci-run.sh … -- bash -lc 'cmake --build'` 段首是 `eci-run.sh`（内层在引号 token 里）⇒ 两门都不拦，不要求 token；沙箱内 `-j$(nproc)`（沙箱自己的核，重 C++ 模板/链接按远端内存下调，单 `cc1plus` ~1.5G）。**共存不改 build-gate**：`prompts/build.md` 改写规定「本意外派却先撞 `build-gate:` ⇒ 直接改用 `eci-run.sh`，不先补 token 本地重跑」；hook 顺序共存测试属 P2（V7），**P2 未落地（NO-GO）⇒ 本期不适用** |
 | `ADR-commit-verification-gate` | 无交互：`git` 操作在留本地白名单；门控入口集合不含 git |
 | `ADR-rollback-manifest-enforcement` | 新 ADR ⇒ registry 需 `heavy-offload-gate` 条目（`declared`，`watch[]` **只列 P1 路径**；ADR 保持未提交 Draft，直到 builder 实现批首步把 registry 条目与 ADR 放进**同一原子 commit**）；P1 落地 → 清单 + `proving`（M10 bootstrap `proving_debt`）→ drill → `active`；P2 再加 `plugins/heavy-gate.ts` 到 `watch[]` 并退 `proving` 重 drill |
 | 沙箱脚本 `aliyun_sandbox.sh` | 外派执行面（外部脚本，不改）；`eci-run.sh` 用它的 `SANDBOX_STATE_DIR` 做隔离 |
@@ -126,4 +126,4 @@ $HOME/.config/opencode/scripts/eci-run.sh --mount-nas --workdir <cwd> -- <cmd ar
 - 共享 NAS：**同一构建目录不要两个沙箱并行写**；4 个 NAS 路径与原容器同路径（RW）。
 - 费用：手动 Flash 缓存每实例挂 30GiB ESSD PL1 按量云盘（随实例释放停止计费）+ 少量快照存储费；余额不足 `ScheduleFailed: InsufficientBalance`。镜像 tag 重推后需重建缓存（匹配按仓库+版本）。
 - **信任边界**：非隔离沙箱（见 INV8），仅可信项目构建。
-- **P2 量化前置门**：P1 先实测同代表性构建 本地 budget vs eci-run 端到端 p50/p95、成功率、孤儿实例数；未达标不启用 throw 门（只留 prompt 规则）。
+- **P2 量化前置门**：P1 先实测同代表性构建 本地 budget vs eci-run 端到端 p50/p95、成功率、孤儿实例数；未达标不启用 throw 门（只留 prompt 规则）。**实测结论（2027-01-02）**：p50 39.5s vs 29.8s = 1.33× ⇒ NO-GO + 用户签批 ⇒ 只留 prompt 规则。

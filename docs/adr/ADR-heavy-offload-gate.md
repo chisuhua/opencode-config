@@ -4,12 +4,12 @@
 
 | 字段 | 值 |
 |---|---|
-| Status | **Proposed**（2027-01-02；双审完成：oracle 2 轮（预算 2/2 用尽）+ critic `APPROVE_WITH_CONDITIONS` 无 BLOCKER；审稿报告 `.rddf/reviews/ADR-heavy-offload-gate.md`） |
+| Status | **Accepted**（2027-01-02，生效范围 = P1 prompt-only；D3 工具层门控（P2）按 AC9 NO-GO + 用户签批不实施（`plugins/heavy-gate.ts` 不落盘）。首轮双审：oracle 2 轮 + critic `APPROVE_WITH_CONDITIONS` 无 BLOCKER，见「审稿报告」行） |
 | Date | 2027-01-02 |
 | Author | architect |
 | Parent | `ADR-build-concurrency-budget`（本容器内并发预算；本 ADR 把负载**移出**容器，复用其纯判据）· `ADR-role-aware-permissions` D5（防事故，不防绕过）· `ADR-rollback-manifest-enforcement`（L2 登记）· `ADR-class-write-scope-alignment`（投影块由真源派生） |
-| 关联 change | `backlog: heavy-offload-gate`（未立项；planner 立项后回填指针与 AC 映射） |
-| AC 映射 | 暂缺（change 未立项，按「必备四要素」①占位规则） |
+| 关联 change | `openspec/changes/archive/2027-01-02-heavy-offload-gate/`（已立项并归档；P2 段 AC11–AC14 按用户签批 2027-01-02 = N/A，不在本次验收范围） |
+| AC 映射 | **P1（已验收 PASS）**：V1↔AC1 · V2↔AC2 · V6↔AC3（+AC9 的实测对比侧 + §D3 的 P2 前置门结论）· V8↔AC4 · V9↔AC5 · V13↔AC6；AC7（W2 CLI/生命周期契约）无独立 V 条目 ⇒ 以归档 change 的 AC7 正文为对照准绳（基础退出码与失败语义见 §D1/§D7；签名优先与创建在途回捞见实测报告 §1.1）；AC8（L2 登记）⇒ §D8；AC10（收尾工件）⇒ §D8 + 主题文档（含本表「关联 change」/「AC 映射」回填 ⇒ 本批闭合）。**P2（AC11–AC14 按签批 N/A）**：V3↔AC11 · V4/V5↔AC12 · V7/V10↔AC13 · V11/V12↔AC14。 |
 | 主题文档 | `docs/architecture/heavy-offload-gate.md` |
 | 审稿报告 | `.rddf/reviews/ADR-heavy-offload-gate.md` |
 
@@ -74,7 +74,7 @@
 - 模块自身异常（hook 内调用抛错）⇒ **fail-open** + stderr 一行；**模块 import/语法失败** = 插件整体未加载（继承免宣称，交 V12 活体判据；不可 try/catch，V5 不覆盖它）。
 - 宿主 env `RDDF_HEAVY_GATE=off` ⇒ 跳过（用户侧；agent 的 shell export 无效）。
 - **与 `build-gate` 共存（不改 `plugins/build-gate.ts`）**：两 hook 都在 `execute.before`。`prompts/build.md` 改写（D4）规定：本意外派却先撞 `build-gate:` ⇒ **不要**先插 budget token 本地重跑，直接改用 `eci-run.sh`；单测对「heavy 先 / build 先」**两种 hook 顺序**都断言能收敛到合法命令（不靠一次实测）。
-- **P2（上牙）前置门**：P1 必须先实测（同代表性构建）「本地 budget 构建」vs「`eci-run.sh` 端到端 p50/p95」、成功率、孤儿实例数；不达标**不启用** throw 门（只留 prompt 规则）。
+- **P2 前置门**：P1 必须先实测（同代表性构建）「本地 budget 构建」vs「`eci-run.sh` 端到端 p50/p95」、成功率、孤儿实例数；不达标**不启用** throw 门（只留 prompt 规则）。**实测结论（2027-01-02，`.rddf/reviews/heavy-offload-gate-measure.md`）：eci-run 端到端 p50 39.5s > 本地 p50 29.8s（1.33×）⇒ 量化门 NO-GO；用户签批接受 NO-GO、维持 P1 prompt-only ⇒ 本期不落 P2（`plugins/heavy-gate.ts` 不落盘）。**
 
 ### D4 提示侧：投影块 + `build.md` 改写
 
@@ -168,12 +168,14 @@
 
 ## Verification（可勾选验收判据，前瞻；[P1]/[P2] 为阶段标签）
 
+**分期状态（2027-01-02）**：P1 条目已全部落地并验收 PASS（AC1–AC10；change `openspec/changes/archive/2027-01-02-heavy-offload-gate/`）；**P2 条目按 AC9 量化门 NO-GO + 用户签批 2027-01-02 不实施**（不属本次验收范围，保留作将来另案参考）⇒ 本 ADR 最终态 = P1 prompt-only。
+
 - [P1] **V1 拒判语料**（纯函数，逐条断言 `startsWith("heavy-gate:")`）：裸 `ninja`、`make -j8`、`gmake -j8`、`cmake --build build`（Ninja cache 夹具）、`cargo build`、`cargo test`、`ctest -j8`、`nice -n 10 ninja`、`make -p -j8`、`cargo --manifest-path p build`、`cargo +nightly test`、`command make -j8`、`exec ninja`、`HEAVY_LOCAL=1 true && ninja`、`echo HEAVY_LOCAL=1 && ninja`、`make -j8 HEAVY_LOCAL=1`、`HEAVY_LOCAL=0 make -j8`。
 - [P1] **V2 放行语料（不得误伤）**：裸 `make`、裸 `ctest`、`make -j1`、`ctest -j1`、`cmake --build d`（Unix Makefiles cache / 无 cache）、`cmake --build d --target help`、`cmake --build d --target=help`（**这两条在 Ninja cache 夹具上断言**，`readGenerator` 内存注入返回 Ninja —— 不得经「无 cache 旁路」侥幸通过）、`make --version`、`ninja --version`、`ninja -n`、`ninja -t targets`、`ctest -N`、`ctest --show-only=json-v1`、`make -n`、`cargo test -- --list`、`echo "make"`、`git log --grep ninja`、`grep -r ninja .`、`bun test`、`eci-run.sh --mount-nas -- make`、`eci-run.sh --mount-nas --workdir <cwd> -- make -j8`（argv 直传 sanctioned 形态）、`HEAVY_LOCAL=1 make -j8`（带内兜底；但 `-j8` 仍被 build-gate 拒）、`env HEAVY_LOCAL=1 ninja`、`ctx.cwd="/tmp/x"` 的 `ninja`（非 NAS 路径）、`ctx.cwd="/home/ubuntu"` + `make -C /tmp/x -j8`（目标路径不在 NAS ⇒ 放行）、`ctx.cwd="/tmp/x"` + `make -C /home/ubuntu/b -j8`（目标路径在 NAS ⇒ 拒，钉死 `-C` 语义）。**另**：诊断串 round-trip 断言 —— 诊断文本过 `tokenizeCommand` 后 `--` 之后的 token 值序列 == 原 argv（覆盖空格、`'`、`$`），不落盘不执行；`readGenerator` 以内存注入提供 Ninja / Unix Makefiles / 无 cache 三种返回（不真读盘）。
 - [P1] **V6 `eci-run.sh` 真实沙箱矩阵**（`--cpu 2 --mem 4` 等）：① `--mount-nas --workdir` 下 `pwd` 与仓内哨兵可读、远端写产物本地可见；② `cmake/ninja/make/ctest` 在沙箱存在；③ 含空格/单引号/`$` 的 argv 原样传递；④ 退出码（如 42）透传；⑤ 两个并发 `eci-run.sh` 拿不同实例 id、互不停止对方；⑥ 运行中 SIGTERM / 超时（124）后无残留实例（轮询 `DescribeContainerGroups` 确认删除，**不假设** `DeleteContainerGroup` 同步完成）；⑦ 缺凭据/缺脚本 ⇒ 非零退出（125）且本地哨兵命令未执行；⑧ `imagecache.id` 失效 ⇒ 退出 125 + 文案含恢复指引。**同批记录**「本地 budget 构建 vs eci-run 端到端（p50/p95）」对比数据（P2 前置门）。
 - [P1] **V8 投影守卫判别力**：改漂渲染输出/投影块 ⇒ `bun test tests/config-guards.test.ts` 红、还原 ⇒ 绿（纯函数 + 内存突变）。
 - [P1] **V9 真源在场与可执行位**：`git ls-files -s scripts/eci-run.sh` = `100755`；`lib/heavy-offload.ts` 导出 `parseHeavyRequests` / `evaluateHeavyCommand` / `renderHeavyOffloadProjectionBlock`；`lib/build-budget.ts` 导出 `isNonCompilingTarget`；`tests/build-budget.test.ts` 全绿（零行为回归）。
-- [P1] **V13 verifier 契约接线**：`prompts/build.md` 的「工具层拒判是第五类（Tool.Error，无退出码）」bullet 只含 `heavy-gate:`；环境/基建不可用分类处另有两项：`eci-run.sh` 保留码 124/125/126 + stderr 签名 ⇒ 直接 `blocked` 且**不做基线对照**（不产生 `ac-fail`）；并断言双顺序用例（V7）存在。
+- [P1] **V13 verifier 契约接线**：`prompts/build.md` 的「工具层拒判是第五类（Tool.Error，无退出码）」bullet 只加 `heavy-gate:`（保留既有 `build-gate:`）；环境/基建不可用分类处另加一条：`eci-run.sh` 保留码 124/125/126 + stderr 首行签名 ⇒ 直接 `blocked`、禁止 `ac-fail` 且**不做基线对照**。
 - [P2] **V3 门控真实生效**：新会话发裸 `ninja`（NAS 路径内），取工具层被拒**原文**（`startsWith("heavy-gate:")` + eci-run 路径）。
 - [P2] **V4 不改写载荷**：`tests/heavy-gate-plugin.test.ts` 断言 `event.input.command` 原文逐字不变。
 - [P2] **V5 fail-open（仅 hook 内）**：注入模块抛错 ⇒ 放行 + stderr 一行（**不**覆盖 import 失败 —— 那属 V12/V3）。

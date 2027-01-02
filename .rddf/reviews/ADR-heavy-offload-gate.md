@@ -1,6 +1,6 @@
 # ADR-heavy-offload-gate 审稿报告（architect 落盘；审查者只读）
 
-- ADR：`docs/adr/ADR-heavy-offload-gate.md`（Status → **Proposed**，2027-01-02）
+- ADR：`docs/adr/ADR-heavy-offload-gate.md`（Status → **Accepted**（生效范围 = P1 prompt-only；P2 NO-GO），2027-01-02）
 - 主题文档：`docs/architecture/heavy-offload-gate.md`
 - 审查链：architect 产 ADR → **oracle**（审查域: 其他审查）→ **critic**（`review_profile: arch`）
 - 意图陈述（oracle 前置检查点，可判定）：要解决问题 = 本容器（ECI 4C/16G）重活挤占常驻会话，已有 build-budget 不能外派，`~/my-docker-env/aliyun_sandbox.sh` 已就绪但无规则/无门控；范围边界 = 仅本仓 lib/scripts/plugins/AGENTS.md/prompts/tests/docs（+ `.rddf/rollback` 登记与 `lib/build-budget.ts` 只读谓词导出），不改 `aliyun_sandbox.sh` 内部、不改 `build-gate`、无 GPU、不自动改写命令、不防绕过。意图由用户口令「切architect, 把上面的方案落成架构文档，然后再落ADR文档，然后切planner走rdd-workflow流程推进」直接给出，无残留歧义。
@@ -61,3 +61,51 @@
 3. Status 已从 Draft 转已决 → **Proposed** —— ✅
 4. 关联 change 已登记（`backlog: heavy-offload-gate`）—— ✅（待 planner 立项回填指针与 AC 映射）
 5. 审稿报告已落 `.rddf/reviews/ADR-heavy-offload-gate.md` 且 ADR 元数据有指针 —— ✅
+
+---
+
+# 第 2 轮收口审（2027-01-02 · change 归档后回填）
+
+- **ADR 变更**：Status `Proposed → Accepted`（生效范围 = P1 prompt-only）· 关联 change `backlog:` → `openspec/changes/archive/2027-01-02-heavy-offload-gate/` · AC 映射逐条 V↔AC 回填 · D3「P2 前置门」补实测结论与用户签批（并修 typo「上牙」→「前置门」）· Verification 段头补分期状态注记（P1 PASS / P2 N/A）· V13 去掉 P2 归属的「并断言双顺序用例（V7）存在」子句 + 措辞对齐 D4/AC6/落盘文本。主题文档 4 处状态同步跟随（`docs/architecture/heavy-offload-gate.md`）。
+- **意图检查点（oracle 前置）**：意图明确且不存在 ≥2 种合理解读 ⇒ 直接调 oracle，metis 未先行（无「意图只有用户知道」的隐藏意图）。意图来源 = 用户口令「切 architect」（回填 ADR 元数据/分期口径 + 裁定 Status）与 handoff 的 architect 任务项；范围边界 = 仅 ADR 元数据与分期口径，不改 D1–D8 的决策内容、选项表、后果章、回滚两层，不新增/不改 V 条目语义。
+- **审查域**：**其他审查**（ADR 行；按 2026-11-14 本仓特例，`docs/adr/**` 不属治理面）。
+
+## oracle（本轮 · 判定 REJECT → B1 闭合）
+
+判定：`判定: REJECT`（其他审查词表）。
+
+- **BLOCKER B1（已闭合）**：本轮新增 `V13↔AC6` 绑定与「P1 全 PASS」声明，与 V13 正文的旧措辞（「只含 `heavy-gate:`」「另有两项」「不产生 `ac-fail`」）自相矛盾，且与 D4（`只加` / `另加一条` / `禁止`）、AC6、落盘文本 `prompts/build.md:348-349`（同一 bullet 同时含 `build-gate:` 与 `heavy-gate:`；eci-run 退出码为**单列一条** bullet）与已 PASS 测试 `tests/heavy-offload.test.ts:187-204` 冲突 ⇒ 命中文档内自相矛盾。**闭合方式**：V13 整行按 oracle 给出的可照抄文本替换；复验 `prompts/build.md:348-349` 与 `tests/heavy-offload.test.ts:187-204` 一致。
+- **SHOULD_FIX（3 条，全部采纳）**：S1 = AC7 的「对照准绳」写法（以归档 change 的 AC7 正文为准绳 + 指向 §D1/§D7 与实测报告 §1.1）；S2 = AC10 自承载注明（本批闭合元数据回填 carryover）；S3 = AC9 侧注记（V6 对比侧 + §D3 的 P2 前置门结论）。
+- **NITS（2 条，全部采纳）**：N1 = V7 末句冗余 ⇒ V7 恢复原文（分期归位只体现为 V13 删除该子句，不在正文留迁移过程注记）；N2 = Status 括号格式 ⇒ 按 oracle 建议的整行写法。
+- **三个待裁定关键点的 oracle 结论**：① Status 转 `Accepted（P1 范围；P2 NO-GO）` 诚实且不误导读者认为 D3 门控已落地（D3 写明插件不落盘 + Verification 分期注记 + D8「P2 永不落地则 P1 的 `active` 条目自然完备」）；② AC7/AC8/AC10 无独立 V 条目**不会**让 verifier 无从对照（AC 映射规则方向 = 每条 V 标注对应 AC；verifier 判据来源优先级 = proposal `Acceptance` > ADR Verification；三条已由 verifier 按 proposal AC 实验留证 `.rddf/reviews/heavy-offload-gate-verify.md:30-33`）；③ V13→V7 迁移方向正确且**未**掏空 `[P1]`（V13 剩余两条即 AC6 的实测承载）。
+- **oracle 已排除的替代方案**：不给 AC7/AC8/AC10 新增 V14–V16（会把已执行完的实测倒写成前瞻判据）；不删 `[P2]` 的 V 条目（会让正文交叉引用悬空）；不动 `docs/CHANGELOG.md`（历史快照 + 被清单 `edits[].find` 逐字锚定）。
+
+## critic（第 2 轮 · `review_profile: arch`）
+
+`# 审查结论: APPROVE`｜`mergeable: yes`｜`scope_exceeded: false`｜BLOCKER **0** · SHOULD_FIX **0** · NITS **3**
+
+- **B1 闭合确认**：V13 新措辞与 `prompts/build.md:348-349`、已 PASS 测试 `tests/heavy-offload.test.ts:187-204`、D4（`:85-86`）、AC 映射 `V13↔AC6` 四方一致；`[P1]` 标签不再超期承载 P2 内容。
+- **元数据真实性**：AC 映射逐条与归档 proposal `## Acceptance` 编号核对无漂移；关联 change 指针指向真实存在的归档目录。
+- **Accepted 分期口径**：Status 行 + D3 前置门 bullet + Verification 分期注记三处互锁；与 D8、§回滚两层、风险表相容；签批是已决事实（非把未决写成已决）。
+- **主题文档 4 处同步**：机械状态更新，数字与 ADR / 实测报告一致；主题文档在清单 `delete[]`（目标存在约束不受影响）。
+- **NITS（均为后续项，不阻塞本轮）**：
+  1. `docs/architecture/README.md:13` 索引行摘要陈旧（「P2 待 AC9 门」）—— **刻意保留**：该行被清单 `edits[9]` 逐字锚定（`find` 须在当前工作树恰好命中 1 次），改它须同批重切 `find` + 重跑 drill ⇒ 属 L2 另案（builder）；权威当前态已上移到主题文档与 ADR。
+  2. `.rddf/rollback/registry.json:426` `notes` 仍写「ADR…Proposed」—— 描述字段、不参与 drill 语义 ⇒ 建议与 NITS-1 同一 L2 批次顺手更正。
+  3. 主题文档模块图/模块表仍按设计蓝图列 `plugins/heavy-gate.ts` 接线（无 N/A 标记）—— 文档头已声明「P2 不建」兜底，属既有蓝图内容、非本轮增量 ⇒ 可选优化。
+
+## 本轮验证（工具证据）
+
+- `bun test tests/rollback-manifests.test.ts tests/rollback-registry.test.ts` → **114 pass / 0 fail**（13 条 `edits[].find` 仍各命中 1 次；ADR 与主题文档**无** `edits[]` 锚点 ⇒ `last_drill` 未受影响，**无需重 drill**）。
+- `bun test tests/heavy-offload.test.ts tests/config-guards.test.ts` → **283 pass / 0 fail**（含 V13 文案断言 `:187-204`）。
+- `grep -c "P1 已落地，P2 待 AC9 门" docs/architecture/README.md` → **1**（README 锚点完整性旁证）。
+- `openspec validate heavy-offload-gate` → valid（归档前）。
+
+## 收口：ADR 完成的标志（`prompts/build.md` 五条）—— 本轮复核
+
+1. 四要素齐（元数据 / 选项对比表 10 行 / 独立后果章 / 前瞻 Verification V1–V13）—— ✅
+2. oracle + critic 双审完成；本轮 critic `APPROVE` 无 BLOCKER（oracle 本轮 REJECT 的 B1 已闭合，无未应答 finding）—— ✅（本轮 oracle 1 轮 + critic 1 轮；首轮 oracle 2 轮 + critic 1 轮见上文）
+3. Status 已从 Draft 转已决 → **Accepted**（生效范围 = P1 prompt-only；D3 工具层门控 P2 按 AC9 NO-GO + 用户签批不实施）—— ✅
+4. 关联 change 已落库 → `openspec/changes/archive/2027-01-02-heavy-offload-gate/`（已立项并归档；AC 映射逐条回填）—— ✅
+5. 审稿报告已落 `.rddf/reviews/ADR-heavy-offload-gate.md` 且 ADR 元数据有指针 —— ✅
+
+**遗留（交后续，不在本轮范围）**：NITS-1（README 索引行）＋ NITS-2（registry notes）⇒ 一并归 L2 另案（清单 `find` 重切 + 重 drill，builder 走 L2 流程）；NITS-3（主题文档模块图角标）⇒ 可选。
