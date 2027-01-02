@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "mechanism": "heavy-offload-gate",
+  "adr": "docs/adr/ADR-heavy-offload-gate.md",
+  "notes": "重任务外派门的回滚清单（ADR-heavy-offload-gate D8）。回滚 = 删 P1 载体（lib/heavy-offload.ts / scripts/eci-run.sh / tests/heavy-offload.test.ts / 主题文档 docs/architecture/heavy-offload-gate.md / 本清单）+ 撤提示侧与守卫改动（AGENTS.md 节+投影、prompts/build.md 两处、tests/config-guards.test.ts 的守卫块与 EXPECTED.lib 项、docs/architecture/README.md 行、docs/CHANGELOG.md 条目、pending 债注记）+ retire 登记条目（registry heavy-offload-gate → retired）。⚠ `lib/build-budget.ts` 的 `isNonCompilingTarget` 只读纯谓词**不撤**：按 ADR §回滚第二层登记为「零行为保留项」（judgeRequest 改调它，零行为变更；tests/build-budget.test.ts 全绿）。⚠ P2（plugins/heavy-gate.ts + tests/heavy-gate-plugin.test.ts）未落 ⇒ 不在本清单范围；P2 落地时须加 watch/delete/edits 并退 proving 重 drill。⚠ 保留：docs/adr/ADR-heavy-offload-gate.md（retired_evidence 指向它）、openspec/changes/heavy-offload-gate/、.rddf/improvements|plans/heavy-offload-gate.md、.rddf/reviews/*（历史痕迹）。⚠ 回滚完整性：生成期对 edits 做回滚仿真，逐文件与 HEAD 逐字相等（6 个被改文件）⇒ 无半还原残留。",
+  "retire": [
+    "heavy-offload-gate"
+  ],
+  "delete": [
+    "lib/heavy-offload.ts",
+    "scripts/eci-run.sh",
+    "tests/heavy-offload.test.ts",
+    "docs/architecture/heavy-offload-gate.md",
+    ".rddf/rollback/heavy-offload-gate.json"
+  ],
+  "edits": [
+    {
+      "path": "prompts/build.md",
+      "find": "  > - ⚠ **工具层拒判是第五类（非命令失败）**：带 `build-gate:` / `heavy-gate:` 前缀的 `Tool.Error` **不属于**上面四类（无退出码、无测试输出）⇒ 归类为**取证不可用（`blocked`）**，**禁止**判 `ac-fail`（否则会把限流/路由拒判路由回 builder 修 AC，白烧重试额度）。处置顺序 **先重试，后交回**：`build-gate:` 按文案替换 `-j` token（预算查询不可用时改 `-j1`）重跑；`heavy-gate:`（P2 起才存在）按文案改走 `eci-run.sh` 外派重跑（仅远端基建失败 / 已确认非 NAS 路径时回本地：`HEAVY_LOCAL=1` + build token / `-j1` + `nice -n 10`）—— 替换/改路由 **不算改实现**，角色边界不受污染；替换后仍失败才交回。（`ADR-build-concurrency-budget` D6 / `ADR-heavy-offload-gate` D4）\n  > - ⚠ **eci-run.sh 包装器基建退出码（非环境信号四类，单列）**：命令调用了 `eci-run.sh` 且 **stderr 首行**恰为下列三个签名之一（退出码一一对应）⇒ 直接判 `blocked`，**禁止**判 `ac-fail`，且**不做本地/远端基线对照**（避免为外派基建故障再起沙箱）：**124** + 首行 `heavy-run: timeout`（含 SIGTERM/INT 取消）· **125** + 首行以 `heavy-run: infra-error` 开头 · **126** + 首行以 `heavy-run: cleanup-error` 开头。**无上述首行签名**（stderr 首行是 `eci-run-note:` 或空；业务命令自退 124/125/126 归此列）⇒ 按**透传的业务退出码**处理（不是基建信号 ⇒ 按普通业务失败依判据信号 / 环境信号四类分类）。",
+      "replace": "  > - ⚠ **工具层拒判是第五类（非命令失败）**：带 `build-gate:` 前缀的 `Tool.Error` **不属于**上面四类（无退出码、无测试输出）⇒ 归类为**取证不可用（`blocked`）**，**禁止**判 `ac-fail`（否则会把限流路由回 builder 修 AC，白烧重试额度）。处置顺序 **先重试，后交回**：按文案替换 `-j` token（预算查询不可用时改 `-j1`）重跑 —— 替换并发 token **不算改实现**，角色边界不受污染；替换后仍失败才交回。（`ADR-build-concurrency-budget` D6）"
+    },
+    {
+      "path": "prompts/build.md",
+      "find": "多会话同宿主并发构建会把机器压垮（实测 load 21.77 / 4 核）⇒ 并发度**不许写死**，一律走预算查询。**本节的 build token / 禁止 `-j$(nproc)` 只约束本容器本地构建**；`$HOME/.config/opencode/scripts/eci-run.sh` 是受 sanction 的**外派入口**（不是 `bash -c` 绕过）。",
+      "replace": "多会话同宿主并发构建会把机器压垮（实测 load 21.77 / 4 核）⇒ 并发度**不许写死**，一律走预算查询："
+    },
+    {
+      "path": "prompts/build.md",
+      "find": "**外派前先判可达性**：目标路径**不在** 4 个 NAS 可见前缀（`/workspace/project`、`/home/ubuntu`、`/workspace/main`、`/workspace/low`）内，或依赖本容器本地盘 / 状态 / `/tmp` 中间件 ⇒ **留本地**（即使预计 >60s）。满足可达性且不在留本地白名单（`grep`/读文件、`git` 操作、单文件 lint、单测 <10s、交互 TTY）时，耗 CPU/内存的重活（构建/全量测试/训练/打包大目录，预计 >60s / ≥2 核持续 / >2 GiB 内存）改用 eci-run 外派到独立 ECI 沙箱。⚠ **当前为 P1 prompt-only**：无 `heavy-gate` 门控插件（不会有 `heavy-gate:` 拒判）；`HEAVY_LOCAL=1` 是有界兜底（仅远端基建失败 / 已确认非 NAS 路径），且它**不**豁免 build-budget token。\n\n",
+      "replace": ""
+    },
+    {
+      "path": "prompts/build.md",
+      "find": "1. **禁止**写死并发（`-j8` / `-j$(nproc)` / `--parallel $(nproc)`）；**本容器本地构建**统一带下方投影块里的 `token` 原文（⚠ **必须绝对路径** —— 相对 `scripts/…` 在别的项目 cwd 下不存在，而构建主要发生在别的仓）。",
+      "replace": "1. **禁止**写死并发（`-j8` / `-j$(nproc)` / `--parallel $(nproc)`）；构建统一带下方投影块里的 `token` 原文（⚠ **必须绝对路径** —— 相对 `scripts/…` 在别的项目 cwd 下不存在，而构建主要发生在别的仓）。"
+    },
+    {
+      "path": "prompts/build.md",
+      "find": "3. 被 `build-gate:` 拒 ⇒ **照抄错误文案里的 token**，不要换写法绕过（`bash -c` 内层 / `MAKEFLAGS` 已登记为盲区，绕过只会再被拒且丢诊断）。**本意是外派却先撞 `build-gate:`** ⇒ 不先补 token 本地重跑，直接改用 `eci-run.sh`：单条命令 `$HOME/.config/opencode/scripts/eci-run.sh --mount-nas --workdir <cwd> -- <cmd argv...>`；**含 `&&` / `;` / 管道 / 重定向等复合 shell 语法** ⇒ 必须整串单引号传入 `$HOME/.config/opencode/scripts/eci-run.sh --mount-nas --workdir <cwd> -- bash -lc '<整串命令>'`（否则本地 shell 先解释 `&&`，后半段又在本容器直接跑）。沙箱内并发写 `-j$(nproc)` 起，重 C++ 模板/链接按远端内存下调；**同一 NAS 构建目录同一时刻只跑一个沙箱**（多会话并行用各自独立 build 子目录）。",
+      "replace": "3. 被 `build-gate:` 拒 ⇒ **照抄错误文案里的 token**，不要换写法绕过（`bash -c` 内层 / `MAKEFLAGS` 已登记为盲区，绕过只会再被拒且丢诊断）。"
+    },
+    {
+      "path": "prompts/build.md",
+      "find": "4. `eci-run.sh` 退 **125**（stderr 首行 `heavy-run: infra-error …`）⇒ 外派通道不可用：回本地用 build-budget token（或 `-j1`）+ `nice -n 10` 构建，并在结果里注明外派不可用原因；**不要**反复重试起沙箱。（仅构建/实现执行角色；**verifier 按 §verifier 产出契约判 `blocked`**，不做本地/远端基线对照）\n",
+      "replace": ""
+    },
+    {
+      "path": "tests/config-guards.test.ts",
+      "find": "        // ADR-heavy-offload-gate D1：重任务外派门的**单一真源**（解析 + 判定 + 投影渲染）。\n        //   ⇒ 已建守卫（本文件「重任务外派门」块：投影派生 + 真源在场），不属盲区登记。\n        \"heavy-offload.ts\",\n",
+      "replace": ""
+    },
+    {
+      "path": "tests/config-guards.test.ts",
+      "find": "/**\n * 重任务外派门（`ADR-heavy-offload-gate` D4 / V8 / V9）。\n * 真源 = `lib/heavy-offload.ts` 渲染器，投影 = `AGENTS.md` 的 `<!-- heavy-offload:projection` 块。\n */\ndescribe(\"重任务外派门：投影派生 + 真源在场（ADR-heavy-offload-gate）\", async () => {\n  const { renderHeavyOffloadProjectionBlock } = await import(\"../lib/heavy-offload.ts\")\n  function heavyOffloadViolations(text: string, canonical: string): string[] {\n    const v: string[] = []\n    const occurrences = text.split(canonical).length - 1\n    if (occurrences !== 1) v.push(`规范投影块出现 ${occurrences} 次（应恰好 1 次）`)\n    const markers = text.split(\"\\n\").filter((l) => l.trim() === \"<!-- heavy-offload:projection\").length\n    if (markers !== 1) v.push(`起始标记出现 ${markers} 行（应恰好 1 行）`)\n    return v\n  }\n  const agMd = (): string => readFileSync(path.join(import.meta.dir, \"..\", \"AGENTS.md\"), \"utf8\")\n\n  test(\"V9 真源导出在场 + isNonCompilingTarget 在 build-budget 导出\", async () => {\n    const m = await import(\"../lib/heavy-offload.ts\")\n    for (const fn of [\"parseHeavyRequests\", \"evaluateHeavyCommand\", \"renderHeavyOffloadProjectionBlock\"] as const) {\n      expect(typeof (m as any)[fn], `lib/heavy-offload.ts 未导出 ${fn}`).toBe(\"function\")\n    }\n    const b = await import(\"../lib/build-budget.ts\")\n    expect(typeof (b as any).isNonCompilingTarget).toBe(\"function\")\n  })\n\n  test(\n    \"V9 脚本索引模式：git ls-files -s scripts/eci-run.sh = 100755\",\n    () => {\n      expect(indexModeInRepo(\"scripts/eci-run.sh\")).toBe(\"100755\")\n    },\n    { timeout: REAL_REPO_GIT_TEST_TIMEOUT_MS },\n  )\n\n  test(\"V8 投影块 == 真源渲染（逐字 + 唯一）\", () => {\n    const canonical = renderHeavyOffloadProjectionBlock()\n    expect(heavyOffloadViolations(agMd(), canonical), \"AGENTS.md 的机读投影块偏离真源\").toEqual([])\n  })\n\n  test(\"V8 判别力：漂移 ⇒ 必红（内存突变，不落盘）\", () => {\n    const text = agMd()\n    const canonical = renderHeavyOffloadProjectionBlock()\n    expect(heavyOffloadViolations(text, canonical)).toEqual([])\n    const drifts: Array<[string, string]> = [\n      [\"脚本路径被改漂\", canonical.replace(\"scripts/eci-run.sh\", \"scripts/eci-run-x.sh\")],\n      [\"少 nas 前缀\", canonical.replace(\", /workspace/low\", \"\")],\n      [\"entries 被改\", canonical.replace(\"cargo build|test\", \"cargo\")],\n    ]\n    for (const [label, mutated] of drifts) {\n      expect(heavyOffloadViolations(text, mutated).length, `漂移未被抓到：${label}`).toBeGreaterThan(0)\n    }\n    expect(heavyOffloadViolations(text + \"\\n\" + canonical + \"\\n\", canonical).length, \"重复副本未被抓到\").toBeGreaterThan(0)\n  })\n})\n\n",
+      "replace": ""
+    },
+    {
+      "path": "AGENTS.md",
+      "find": "\n\n---\n\n## 重任务走 ECI 沙箱\n\n本容器 4C/16G（常驻 ~10 会话）。**耗 CPU/内存的动作不在本容器直接跑**，改用 ECI 沙箱（独立规格、用完销毁）。\n**当前为 P1 prompt-only**：无 `heavy-gate` 门控插件 ⇒ 不会出现 `heavy-gate:` 拒判；本地构建始终受 `build-gate` 约束。\n\n```bash\n$HOME/.config/opencode/scripts/eci-run.sh --mount-nas --workdir <cwd> -- <cmd argv...>\n# 含 && / ; / 管道 / 重定向等复合 shell 语法（要 shell 解释整串）⇒ 单引号整串：\n#   $HOME/.config/opencode/scripts/eci-run.sh --mount-nas --workdir <cwd> -- bash -lc '<整串命令>'\n```\n\n- **先判可达性**：目标路径**不在** 4 个 NAS 前缀（`/workspace/project`、`/home/ubuntu`、`/workspace/main`、`/workspace/low`）内，或依赖本容器本地盘 / 状态 / `/tmp` 中间件 ⇒ **一律留本地**（即使预计 >60s）。满足可达性且不在白名单时，才按下列判据外派。\n- **判据**（命中任一 ⇒ 走沙箱）：`cmake --build` / `make` / `gmake` / `ninja` / `cargo build|test` / `ctest` 的**高置信重并行**（裸 `ninja`、裸 `cargo build|test`、`-jN (N>1)`、无界 `-j`、Ninja generator 的 `cmake --build`）；或预计 >60s / ≥2 核持续 / >2 GiB 内存 / 全量测试 / 训练 / 打包大目录。\n- **留本地白名单**：`grep`/读文件、`git` 操作、单文件 lint、单测（<10s）、交互 TTY、依赖本容器本地盘/状态（opencode 自身、`/tmp` 中间件）。\n- 沙箱内并发写 `-j$(nproc)` 起，重 C++ 模板/链接按远端内存下调；沙箱默认 `--cpu 4 --mem 8`、超时 3600s（`RDDF_HEAVY_CPU` / `RDDF_HEAVY_MEM` / `RDDF_HEAVY_TIMEOUT` 可调）；重链接内存吃紧 ⇒ 降 `-j` 或加 `--mem`。\n- **同一 NAS 构建目录同一时刻只跑一个沙箱**（多会话并行时用各自独立的 build 子目录）—— 沙箱不参与本容器 build token 限流。\n- 本容器本地构建仍须走 build-budget token。`HEAVY_LOCAL=1` 是**有界兜底**（仅远端基建失败 / 已确认非 NAS 路径）；P1 无门控插件 ⇒ 它不豁免 build-budget。\n- `eci-run.sh` 退 **125**（`heavy-run: infra-error …`）= 外派通道不可用 ⇒ **（仅构建/实现执行角色）** 回本地按 build-budget token（或 `-j1`）+ `nice -n 10` 构建并在结果里注明外派不可用原因；不要反复重试起沙箱。**verifier 不适用本条**：verifier 遇 125 按 §verifier 产出契约直接判 `blocked`、不做本地/远端对照。\n- 退出码（wrapper 保留码，stderr **首行**签名）：124 超时（`heavy-run: timeout`，含 SIGTERM/INT 取消）· 125 基建错误（`heavy-run: infra-error …`）· 126 清理失败（`heavy-run: cleanup-error …`）；业务自退 124/125/126（stderr 首行是 `eci-run-note:` 或空，**无** `heavy-run:` 签名）⇒ 按业务退出码透传。\n- 本规则只改变已获准执行任务的运行位置，**不授予只读角色构建权限**。\n- `--mount-nas` 以 RW 挂 4 个 NAS（含 `/home/ubuntu` 凭据与工作区）⇒ **非隔离沙箱**，仅用于可信项目构建。\n\n<!-- heavy-offload:projection\nscript: $HOME/.config/opencode/scripts/eci-run.sh\ntoken: $HOME/.config/opencode/scripts/eci-run.sh --mount-nas --workdir <cwd> -- <cmd argv...>\ncompound: 含 && / ; / 管道 / 重定向 ⇒ --workdir <cwd> -- bash -lc '<整串命令>'（单条 argv 才直接 -- <argv...>）\nbypass: HEAVY_LOCAL=1 (同段前缀；有界：仅远端基建失败 / 已确认非 NAS 路径 —— P1 无门控，仅 build token 生效)\nentries: cmake --build, make, gmake, ninja, cargo build|test, ctest\nscale: >60s | >=2 cores sustained | >2 GiB mem | full test suite / training / large-dir archive\nnas-prefixes: /workspace/project, /home/ubuntu, /workspace/main, /workspace/low\nresources: 默认 --cpu 4 --mem 8 / 超时 3600s（RDDF_HEAVY_CPU / RDDF_HEAVY_MEM / RDDF_HEAVY_TIMEOUT 可调）\n-->\n",
+      "replace": ""
+    },
+    {
+      "path": "docs/architecture/README.md",
+      "find": "| [`heavy-offload-gate.md`](heavy-offload-gate.md) | 重任务外派门：判据面 / 模块关系 / 不变量（当前态快照；P1 已落地，P2 待 AC9 门） | ADR-heavy-offload-gate |\n",
+      "replace": ""
+    },
+    {
+      "path": ".rddf/rollback/pending/build-concurrency-budget.md",
+      "find": "\n\n\n> **2027-01-02 同步（heavy-offload-gate P1）**：`prompts/build.md` 的该节与第五类 bullet 已被 heavy-offload-gate 同批扩展（加 eci-run 外派入口/先撞 build-gate 的出路/沙箱并发说明；第五类 bullet 加 `heavy-gate:` + eci-run 124/125/126 基建退出码单列）。未来写清单时，上述两处 `edits` 的 `find` 锚点须以**当时文件真实文本**为准（不得照抄本 note 的旧字面）；回滚 build-concurrency-budget 时需决定是否保留 heavy-offload-gate 的扩展行。",
+      "replace": ""
+    },
+    {
+      "path": "docs/CHANGELOG.md",
+      "find": "> **v2.132 heavy-offload-gate（P1 · 重任务外派门）：单一真源 + 生命周期监督器 + 投影/文案 + 实测 + 治理面审稿（2027-01-02）**：\n> **起因**：`ADR-heavy-offload-gate`（Proposed，2027-01-02；oracle 2 轮 + critic `APPROVE_WITH_CONDITIONS` 无 BLOCKER）裁定把耗 CPU/内存的重任务外派到独立 ECI 沙箱（外部脚本 `~/my-docker-env/aliyun_sandbox.sh` 不改），补「可判 / 可提示 / 可监督执行」缺口。**本批只落 P1**；**P2 门控 `plugins/heavy-gate.ts` 未落**（AC9 量化门未过 + 未签批）。\n> **本批（治理面 oracle 审稿 B1–B5 闭合后）**：① `lib/heavy-offload.ts`（纯函数真源：`parseHeavyRequests` / `evaluateHeavyCommand`（策略 A：`judgeRequest(jobs=1)` fail ∧ 目标路径 ∈ NAS 可见前缀）/ `renderHeavyOffloadProjectionBlock` / `shellQuote`；`render` 的 entries / nas-prefixes 由常量派生、移除 P2 才有的 `gate-env`；`--target` 豁免改成「**全部** target 非编译」；`timeout -k/-s` 取值旗标补齐；照抄文案两形态都带 `--workdir`（多段 `bash -lc` 不再漏）且 cwd 非 NAS 时用解析出的 NAS 目标目录）；`lib/build-budget.ts` 增只读谓词 `isNonCompilingTarget`（零行为变更；**回滚零行为保留项**）；② `scripts/eci-run.sh`（100755 生命周期监督器）：隔离 `SANDBOX_STATE_DIR` + 显式 `--image-snapshot-id`；**只调一次 `run --keep`**（`start` + `run --reuse` 会因新建实例 `Status=Scheduling` 被 `cmd_run` 再建一个 ⇒ 实例泄漏）；FIFO + `wait` 让 INT/TERM trap **立即**生效（前台管道会推迟 trap）；**单一收尾出口 `finish`**：收子进程（有界 wait）→ 取实例 id（短轮询）→ `stop` + **轮询确认删除**（4×1s；`list` 自身失败按「未确认」⇒ 126）→ 删隔离目录 → 打**恰好一条** stderr 首行签名（124 `heavy-run: timeout` / 125 `heavy-run: infra-error …` / 126 `heavy-run: cleanup-error …`，签名与退出码一一对应，清理失败覆盖为 126）；业务非零提示用 `eci-run-note:` 前缀（**不占** `heavy-run:` 命名空间）；`biz_rc` 行首整行锚定且**与 rc 一致才采信**；`timeout -k 10`；`RDDF_HEAVY_CPU/MEM/TIMEOUT` 正整数校验；拒 `--reuse`/`--keep`/`start`/未知 flag；缺依赖**绝不回落本地**；③ 提示侧：`AGENTS.md` 新节「重任务走 ECI 沙箱」（**先判可达性**：非 NAS / 本地盘 / `/tmp` 中间件 ⇒ 留本地；P1 prompt-only 声明；同一 NAS 构建目录同时只跑一个沙箱；125 ⇒ 回本地 build token + 注明原因）+ 机读投影块（`compound:` / 有界 `bypass:` / `scale:` / `resources:`，移除 `gate-env`）；`prompts/build.md` 改「构建并发纪律」段（可达性前置 / 复合 shell 语法须 `bash -lc` / 125 出路 / `HEAVY_LOCAL=1` 有界）+ §verifier 两处（第五类 bullet 加 `heavy-gate:`（P2 起）；`eci-run.sh` 124/125/126 按**精确 stderr 首行签名**判 `blocked`、无签名（`eci-run-note:`/空）⇒ 业务退出码透传、不做基线对照）；④ 测试/守卫：`tests/heavy-offload.test.ts`（V1/V2 语料 + `timeout -k`/`-s`、多 `--target` 全非编译才豁免、round-trip、AC6 文案断言、AC7 fake-sandbox CLI/生命周期契约：SIGTERM 立即生效 / 业务 124-126 透传且首行非 `heavy-run:` / 业务非零+清理失败仍 126 首行 cleanup-error / `list` 失败不洗成成功 / 伪锚定行仍 124 / 共享状态不变）；`tests/config-guards.test.ts` 加「重任务外派门」投影派生守卫 + `EXPECTED.lib` 增 `heavy-offload.ts`；⑤ L2：registry `heavy-offload-gate`（`declared` → `proving` → 隔离副本 drill PASS → 回填 `last_drill` → `active`）+ 清单 `.rddf/rollback/heavy-offload-gate.json`；`.rddf/rollback/pending/build-concurrency-budget.md` 债注记同批同步。\n",
+      "replace": ""
+    },
+    {
+      "path": "docs/CHANGELOG.md",
+      "find": "> **实测（AC3 / AC9）**：V6 真实沙箱矩阵 **8/8 PASS**（mount-nas+workdir / 四工具在场 / 含空格-单引号-`$` argv / 退出码 42 透传 / 并发两实例不同 id 互不停 / 超时 124 与 SIGTERM 577ms 后实例 0s 无残留 / 缺脚本缺凭据 125 且本地哨兵未执行 / imagecache 缺失或空 125 + `warm-cache --flash` 指引；⚠ 观测：良构但不存在的 `imc-*` id 被 ECI 静默容忍，不落 125）。AC9 对比测量（60 TU C++ 模板项目，N=5）：本地 budget 构建 p50=**29.8s**（p95 48.9s）vs eci-run 端到端 p50=**39.5s**（p95 42.4s）⇒ **p50 门槛未过（1.33×）⇒ P2 NO-GO**（成功率 100%、孤儿 0 两条达标）⇒ 按 ADR 不启用 throw 门，维持 P1 prompt-only。\n> **验证**：`bun test tests/heavy-offload.test.ts` → **93 pass / 0 fail**；`bun test tests/build-budget.test.ts` → **75 pass**；`bun test tests/config-guards.test.ts` → **190 pass / 0 fail**；`bun test tests/rollback-registry.test.ts tests/rollback-manifests.test.ts` → **114 pass / 0 fail**；全量 `bun test tests/` → **2281 pass / 1 skip / 0 fail**；`bash scripts/check-upstream-anchors.sh` → **31/31 OK**（提交门禁每次提交复跑）；隔离副本 drill 结果由 registry/清单的 `last_drill` 字段承载（不在本行断言）。\n> **留档**：`.rddf/reviews/heavy-offload-gate-measure.md`（V6 矩阵 + AC9 测量 + P2 结论）；`.rddf/reviews/heavy-offload-gate-governance-review.md`（治理面 oracle→critic 记录）。\n> **未做（明确）**：P2 `plugins/heavy-gate.ts` + `tests/heavy-gate-plugin.test.ts`（AC9 门未过 + 未签批 ⇒ 按 ADR 不做）；ADR 元数据「关联 change」+「AC 映射」回填 + ADR V13 的 `[P1]` 标签与「断言双顺序用例（V7）存在」的分期矛盾 = **architect carryover**（builder 不在其写集）。\n\n",
+      "replace": ""
+    }
+  ],
+  "drill_env": {
+    "seed_files": [
+      {
+        "path": ".rddf/state/role.json",
+        "content": "{\n  \"current_role\": \"general\",\n  \"updated_at\": \"2027-01-02T00:00:00Z\"\n}\n"
+      }
+    ]
+  },
+  "verify": {
+    "commands": [
+      [
+        "bun",
+        "test",
+        "tests/"
+      ]
+    ]
+  }
+}

@@ -345,7 +345,8 @@ rddf rdd-verify --dry-run    # scan + 建议，不改状态
   > **第一步：判失败形态（签名分类），别急着跑基线。**
   > - **判据信号**（命令跑起来了，但**产出了断言失败**）⇒ 直接 `ac-fail`，**不需要基线对照**（基线臂对「被修改文件上的执行类取证」本就不可执行 —— 不物化工作树就跑不了基线版本）。
   > - **环境信号** ⇒ 走**基线对照** ⇒ 取证不可用（`blocked`）。环境信号只有四类：① runner / 依赖缺失（命令报错 `command not found` / `Cannot find module`）② 命令**超时** ③ 退出 0 但**未执行任何用例**（0 tests / 输出为空 / 被过滤器排除）④ 导入 / 收集阶段报错（collection error）。
-  > - ⚠ **工具层拒判是第五类（非命令失败）**：带 `build-gate:` 前缀的 `Tool.Error` **不属于**上面四类（无退出码、无测试输出）⇒ 归类为**取证不可用（`blocked`）**，**禁止**判 `ac-fail`（否则会把限流路由回 builder 修 AC，白烧重试额度）。处置顺序 **先重试，后交回**：按文案替换 `-j` token（预算查询不可用时改 `-j1`）重跑 —— 替换并发 token **不算改实现**，角色边界不受污染；替换后仍失败才交回。（`ADR-build-concurrency-budget` D6）
+  > - ⚠ **工具层拒判是第五类（非命令失败）**：带 `build-gate:` / `heavy-gate:` 前缀的 `Tool.Error` **不属于**上面四类（无退出码、无测试输出）⇒ 归类为**取证不可用（`blocked`）**，**禁止**判 `ac-fail`（否则会把限流/路由拒判路由回 builder 修 AC，白烧重试额度）。处置顺序 **先重试，后交回**：`build-gate:` 按文案替换 `-j` token（预算查询不可用时改 `-j1`）重跑；`heavy-gate:`（P2 起才存在）按文案改走 `eci-run.sh` 外派重跑（仅远端基建失败 / 已确认非 NAS 路径时回本地：`HEAVY_LOCAL=1` + build token / `-j1` + `nice -n 10`）—— 替换/改路由 **不算改实现**，角色边界不受污染；替换后仍失败才交回。（`ADR-build-concurrency-budget` D6 / `ADR-heavy-offload-gate` D4）
+  > - ⚠ **eci-run.sh 包装器基建退出码（非环境信号四类，单列）**：命令调用了 `eci-run.sh` 且 **stderr 首行**恰为下列三个签名之一（退出码一一对应）⇒ 直接判 `blocked`，**禁止**判 `ac-fail`，且**不做本地/远端基线对照**（避免为外派基建故障再起沙箱）：**124** + 首行 `heavy-run: timeout`（含 SIGTERM/INT 取消）· **125** + 首行以 `heavy-run: infra-error` 开头 · **126** + 首行以 `heavy-run: cleanup-error` 开头。**无上述首行签名**（stderr 首行是 `eci-run-note:` 或空；业务命令自退 124/125/126 归此列）⇒ 按**透传的业务退出码**处理（不是基建信号 ⇒ 按普通业务失败依判据信号 / 环境信号四类分类）。
   > - **内容类取证**（`grep` / 读取文件内容）⇒ 基线对照**适用**（`git show <base>:<path>` 可完整重演）：基线上同样「失败」⇒ `blocked`；仅本 change 失败 ⇒ `ac-fail`。⚠ 此类里「grep 未命中本 change 新增内容」与「产物尚未存在」是**判据信号**，不是环境信号。
   >
   > **基线取法**：`<base>` 取自**派发方在简报里声明的基线**（`prompts/plan.md` 选类表已要求必声明；
@@ -874,11 +875,14 @@ sec: ## 输出 | kind: halt
 
 ### 构建并发纪律（`ADR-build-concurrency-budget`）
 
-多会话同宿主并发构建会把机器压垮（实测 load 21.77 / 4 核）⇒ 并发度**不许写死**，一律走预算查询：
+多会话同宿主并发构建会把机器压垮（实测 load 21.77 / 4 核）⇒ 并发度**不许写死**，一律走预算查询。**本节的 build token / 禁止 `-j$(nproc)` 只约束本容器本地构建**；`$HOME/.config/opencode/scripts/eci-run.sh` 是受 sanction 的**外派入口**（不是 `bash -c` 绕过）。
 
-1. **禁止**写死并发（`-j8` / `-j$(nproc)` / `--parallel $(nproc)`）；构建统一带下方投影块里的 `token` 原文（⚠ **必须绝对路径** —— 相对 `scripts/…` 在别的项目 cwd 下不存在，而构建主要发生在别的仓）。
+**外派前先判可达性**：目标路径**不在** 4 个 NAS 可见前缀（`/workspace/project`、`/home/ubuntu`、`/workspace/main`、`/workspace/low`）内，或依赖本容器本地盘 / 状态 / `/tmp` 中间件 ⇒ **留本地**（即使预计 >60s）。满足可达性且不在留本地白名单（`grep`/读文件、`git` 操作、单文件 lint、单测 <10s、交互 TTY）时，耗 CPU/内存的重活（构建/全量测试/训练/打包大目录，预计 >60s / ≥2 核持续 / >2 GiB 内存）改用 eci-run 外派到独立 ECI 沙箱。⚠ **当前为 P1 prompt-only**：无 `heavy-gate` 门控插件（不会有 `heavy-gate:` 拒判）；`HEAVY_LOCAL=1` 是有界兜底（仅远端基建失败 / 已确认非 NAS 路径），且它**不**豁免 build-budget token。
+
+1. **禁止**写死并发（`-j8` / `-j$(nproc)` / `--parallel $(nproc)`）；**本容器本地构建**统一带下方投影块里的 `token` 原文（⚠ **必须绝对路径** —— 相对 `scripts/…` 在别的项目 cwd 下不存在，而构建主要发生在别的仓）。
 2. 重构建前置 `nice -n 10`（治「交互卡」；与预算治「并发超订」是两轴，互不替代）。**默认吃满核的工具必须显式限流**：裸 `ninja`（默认 nproc+2）、裸 `make -j`（无限）、`cargo build`（全核）—— 这些**不含数字**，是唯一容易漏的一类。
-3. 被 `build-gate:` 拒 ⇒ **照抄错误文案里的 token**，不要换写法绕过（`bash -c` 内层 / `MAKEFLAGS` 已登记为盲区，绕过只会再被拒且丢诊断）。
+3. 被 `build-gate:` 拒 ⇒ **照抄错误文案里的 token**，不要换写法绕过（`bash -c` 内层 / `MAKEFLAGS` 已登记为盲区，绕过只会再被拒且丢诊断）。**本意是外派却先撞 `build-gate:`** ⇒ 不先补 token 本地重跑，直接改用 `eci-run.sh`：单条命令 `$HOME/.config/opencode/scripts/eci-run.sh --mount-nas --workdir <cwd> -- <cmd argv...>`；**含 `&&` / `;` / 管道 / 重定向等复合 shell 语法** ⇒ 必须整串单引号传入 `$HOME/.config/opencode/scripts/eci-run.sh --mount-nas --workdir <cwd> -- bash -lc '<整串命令>'`（否则本地 shell 先解释 `&&`，后半段又在本容器直接跑）。沙箱内并发写 `-j$(nproc)` 起，重 C++ 模板/链接按远端内存下调；**同一 NAS 构建目录同一时刻只跑一个沙箱**（多会话并行用各自独立 build 子目录）。
+4. `eci-run.sh` 退 **125**（stderr 首行 `heavy-run: infra-error …`）⇒ 外派通道不可用：回本地用 build-budget token（或 `-j1`）+ `nice -n 10` 构建，并在结果里注明外派不可用原因；**不要**反复重试起沙箱。（仅构建/实现执行角色；**verifier 按 §verifier 产出契约判 `blocked`**，不做本地/远端基线对照）
 
 公式与判定表**不在本文复述**（第二真源必漂）：真源 = `lib/build-budget.ts`，投影块由 `renderBuildBudgetProjectionBlock()` 渲染、由 `tests/config-guards.test.ts` 逐字比对。
 

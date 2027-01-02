@@ -7,6 +7,9 @@
 
 - `delete` × 5：`lib/build-budget.ts`、`scripts/build-budget.sh`（100755）、`plugins/build-gate.ts`、`tests/build-budget.test.ts`、`tests/build-gate-plugin.test.ts`。
 - `edits` × 3：① `prompts/build.md` 的 `### 构建并发纪律（\`ADR-build-concurrency-budget\`）` 整节（含 `<!-- build-budget:projection … -->` 机读块，**必须与节标题一并还原**，否则守卫面对残留副本 = 半还原态）；② `prompts/build.md` §verifier 产出契约里「工具层拒判是第五类」那条 bullet；③ `tests/config-guards.test.ts` 的 `describe("构建并发预算：投影派生 + 真源在场（ADR-build-concurrency-budget）"` 整块 + 顶部的 `renderBuildBudgetProjectionBlock` import 行。
+
+
+> **2027-01-02 同步（heavy-offload-gate P1）**：`prompts/build.md` 的该节与第五类 bullet 已被 heavy-offload-gate 同批扩展（加 eci-run 外派入口/先撞 build-gate 的出路/沙箱并发说明；第五类 bullet 加 `heavy-gate:` + eci-run 124/125/126 基建退出码单列）。未来写清单时，上述两处 `edits` 的 `find` 锚点须以**当时文件真实文本**为准（不得照抄本 note 的旧字面）；回滚 build-concurrency-budget 时需决定是否保留 heavy-offload-gate 的扩展行。
 - **可保留项（须写进清单的 `keep`/说明）**：`lib/commit-gate.ts` 的 `splitCommandSegments` 提取 + `COMPOUND_TOKENS` / `INTERPRETER_WRAPPERS` / `isVarAssignment` 导出 —— 零行为变更（257 条 commit-gate 用例回归全绿），回滚机制时**不必**撤销；撤销反而会连带 commit-gate 自身的结构改动。
 - **无需清理运行时状态**：机制零写盘（ADR D3），无 slot 目录、无锁文件、无 `.gitignore` 改动。
 

@@ -200,6 +200,11 @@ const EXEC_WRAPPERS = new Set(["nice", "ionice", "time", "env", "nohup", "timeou
 /** `cmake --build --target <t>` 中**不触发编译**、可直接放行的目标（D5 第 2 行的例外）。 */
 const NON_COMPILING_TARGETS = new Set(["help", "graphviz"])
 
+/** 只读纯谓词（不导出可变 Set）：`cmake --build --target <t>` 的非编译目标判定。 */
+export function isNonCompilingTarget(target: string): boolean {
+  return NON_COMPILING_TARGETS.has(target)
+}
+
 export type ExplicitValue = number | "unbounded" | "indeterminate" | "sanctioned"
 
 export type BuildRequest = {
@@ -399,7 +404,7 @@ export function judgeRequest(req: BuildRequest, ctx: JudgeContext): Verdict {
   if (req.tool === "ninja") return fail("裸 `ninja` 默认 nproc+2")
   if (req.tool === "cargo") return fail("cargo 默认按核数并行")
   if (req.tool === "cmake") {
-    if (req.target && NON_COMPILING_TARGETS.has(req.target)) return { allow: true } // help 例外（先行于 generator 判定）
+    if (req.target && isNonCompilingTarget(req.target)) return { allow: true } // help 例外（先行于 generator 判定）
     const g = detectGeneratorRisk(req.buildDir, ctx)
     if (g === "ninja") return fail("generator = Ninja ⇒ 默认 nproc+2")
     return { allow: true } // Unix Makefiles（串行）或 cache 不存在（构建自身即失败，无过载风险）

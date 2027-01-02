@@ -61,3 +61,39 @@
 （即上表用到的那些 + `get_graph_schema`）。写类工具（`index_repository` / `ingest_traces` /
 `manage_adr` / `delete_project`）：**`build` / `plan` / `front` = `ask`（需用户批准）**；
 **其它 agent = `deny`（调不到 ⇒ 请用户执行）**。
+
+
+---
+
+## 重任务走 ECI 沙箱
+
+本容器 4C/16G（常驻 ~10 会话）。**耗 CPU/内存的动作不在本容器直接跑**，改用 ECI 沙箱（独立规格、用完销毁）。
+**当前为 P1 prompt-only**：无 `heavy-gate` 门控插件 ⇒ 不会出现 `heavy-gate:` 拒判；本地构建始终受 `build-gate` 约束。
+
+```bash
+$HOME/.config/opencode/scripts/eci-run.sh --mount-nas --workdir <cwd> -- <cmd argv...>
+# 含 && / ; / 管道 / 重定向等复合 shell 语法（要 shell 解释整串）⇒ 单引号整串：
+#   $HOME/.config/opencode/scripts/eci-run.sh --mount-nas --workdir <cwd> -- bash -lc '<整串命令>'
+```
+
+- **先判可达性**：目标路径**不在** 4 个 NAS 前缀（`/workspace/project`、`/home/ubuntu`、`/workspace/main`、`/workspace/low`）内，或依赖本容器本地盘 / 状态 / `/tmp` 中间件 ⇒ **一律留本地**（即使预计 >60s）。满足可达性且不在白名单时，才按下列判据外派。
+- **判据**（命中任一 ⇒ 走沙箱）：`cmake --build` / `make` / `gmake` / `ninja` / `cargo build|test` / `ctest` 的**高置信重并行**（裸 `ninja`、裸 `cargo build|test`、`-jN (N>1)`、无界 `-j`、Ninja generator 的 `cmake --build`）；或预计 >60s / ≥2 核持续 / >2 GiB 内存 / 全量测试 / 训练 / 打包大目录。
+- **留本地白名单**：`grep`/读文件、`git` 操作、单文件 lint、单测（<10s）、交互 TTY、依赖本容器本地盘/状态（opencode 自身、`/tmp` 中间件）。
+- 沙箱内并发写 `-j$(nproc)` 起，重 C++ 模板/链接按远端内存下调；沙箱默认 `--cpu 4 --mem 8`、超时 3600s（`RDDF_HEAVY_CPU` / `RDDF_HEAVY_MEM` / `RDDF_HEAVY_TIMEOUT` 可调）；重链接内存吃紧 ⇒ 降 `-j` 或加 `--mem`。
+- **同一 NAS 构建目录同一时刻只跑一个沙箱**（多会话并行时用各自独立的 build 子目录）—— 沙箱不参与本容器 build token 限流。
+- 本容器本地构建仍须走 build-budget token。`HEAVY_LOCAL=1` 是**有界兜底**（仅远端基建失败 / 已确认非 NAS 路径）；P1 无门控插件 ⇒ 它不豁免 build-budget。
+- `eci-run.sh` 退 **125**（`heavy-run: infra-error …`）= 外派通道不可用 ⇒ **（仅构建/实现执行角色）** 回本地按 build-budget token（或 `-j1`）+ `nice -n 10` 构建并在结果里注明外派不可用原因；不要反复重试起沙箱。**verifier 不适用本条**：verifier 遇 125 按 §verifier 产出契约直接判 `blocked`、不做本地/远端对照。
+- 退出码（wrapper 保留码，stderr **首行**签名）：124 超时（`heavy-run: timeout`，含 SIGTERM/INT 取消）· 125 基建错误（`heavy-run: infra-error …`）· 126 清理失败（`heavy-run: cleanup-error …`）；业务自退 124/125/126（stderr 首行是 `eci-run-note:` 或空，**无** `heavy-run:` 签名）⇒ 按业务退出码透传。
+- 本规则只改变已获准执行任务的运行位置，**不授予只读角色构建权限**。
+- `--mount-nas` 以 RW 挂 4 个 NAS（含 `/home/ubuntu` 凭据与工作区）⇒ **非隔离沙箱**，仅用于可信项目构建。
+
+<!-- heavy-offload:projection
+script: $HOME/.config/opencode/scripts/eci-run.sh
+token: $HOME/.config/opencode/scripts/eci-run.sh --mount-nas --workdir <cwd> -- <cmd argv...>
+compound: 含 && / ; / 管道 / 重定向 ⇒ --workdir <cwd> -- bash -lc '<整串命令>'（单条 argv 才直接 -- <argv...>）
+bypass: HEAVY_LOCAL=1 (同段前缀；有界：仅远端基建失败 / 已确认非 NAS 路径 —— P1 无门控，仅 build token 生效)
+entries: cmake --build, make, gmake, ninja, cargo build|test, ctest
+scale: >60s | >=2 cores sustained | >2 GiB mem | full test suite / training / large-dir archive
+nas-prefixes: /workspace/project, /home/ubuntu, /workspace/main, /workspace/low
+resources: 默认 --cpu 4 --mem 8 / 超时 3600s（RDDF_HEAVY_CPU / RDDF_HEAVY_MEM / RDDF_HEAVY_TIMEOUT 可调）
+-->

@@ -1862,6 +1862,9 @@ describe("subagent 输入契约：规则真源 ↔ prompt / description 一致",
         // ADR-build-concurrency-budget D1：构建作业预算的**单一真源**（采样 + 公式 + 入口判定）。
         //   ⇒ 已建守卫（本文件「构建并发预算」块：投影派生 V9 + 真源在场 V14），不属盲区登记。
         "build-budget.ts",
+        // ADR-heavy-offload-gate D1：重任务外派门的**单一真源**（解析 + 判定 + 投影渲染）。
+        //   ⇒ 已建守卫（本文件「重任务外派门」块：投影派生 + 真源在场），不属盲区登记。
+        "heavy-offload.ts",
         // ADR-front-user-interface-boundary D2/D3：用户级结果信封 + 通用任务控制校验器
         "front-contract.ts",
       ],
@@ -5934,6 +5937,60 @@ describe("构建并发预算：投影派生 + 真源在场（ADR-build-concurren
     }
     // 反向：副本重复 ⇒ 也要抓（用真源块复制一份到内存文本里）
     expect(buildBudgetViolations(text + "\n" + canonical + "\n", canonical).length, "重复副本未被抓到").toBeGreaterThan(0)
+  })
+})
+
+/**
+ * 重任务外派门（`ADR-heavy-offload-gate` D4 / V8 / V9）。
+ * 真源 = `lib/heavy-offload.ts` 渲染器，投影 = `AGENTS.md` 的 `<!-- heavy-offload:projection` 块。
+ */
+describe("重任务外派门：投影派生 + 真源在场（ADR-heavy-offload-gate）", async () => {
+  const { renderHeavyOffloadProjectionBlock } = await import("../lib/heavy-offload.ts")
+  function heavyOffloadViolations(text: string, canonical: string): string[] {
+    const v: string[] = []
+    const occurrences = text.split(canonical).length - 1
+    if (occurrences !== 1) v.push(`规范投影块出现 ${occurrences} 次（应恰好 1 次）`)
+    const markers = text.split("\n").filter((l) => l.trim() === "<!-- heavy-offload:projection").length
+    if (markers !== 1) v.push(`起始标记出现 ${markers} 行（应恰好 1 行）`)
+    return v
+  }
+  const agMd = (): string => readFileSync(path.join(import.meta.dir, "..", "AGENTS.md"), "utf8")
+
+  test("V9 真源导出在场 + isNonCompilingTarget 在 build-budget 导出", async () => {
+    const m = await import("../lib/heavy-offload.ts")
+    for (const fn of ["parseHeavyRequests", "evaluateHeavyCommand", "renderHeavyOffloadProjectionBlock"] as const) {
+      expect(typeof (m as any)[fn], `lib/heavy-offload.ts 未导出 ${fn}`).toBe("function")
+    }
+    const b = await import("../lib/build-budget.ts")
+    expect(typeof (b as any).isNonCompilingTarget).toBe("function")
+  })
+
+  test(
+    "V9 脚本索引模式：git ls-files -s scripts/eci-run.sh = 100755",
+    () => {
+      expect(indexModeInRepo("scripts/eci-run.sh")).toBe("100755")
+    },
+    { timeout: REAL_REPO_GIT_TEST_TIMEOUT_MS },
+  )
+
+  test("V8 投影块 == 真源渲染（逐字 + 唯一）", () => {
+    const canonical = renderHeavyOffloadProjectionBlock()
+    expect(heavyOffloadViolations(agMd(), canonical), "AGENTS.md 的机读投影块偏离真源").toEqual([])
+  })
+
+  test("V8 判别力：漂移 ⇒ 必红（内存突变，不落盘）", () => {
+    const text = agMd()
+    const canonical = renderHeavyOffloadProjectionBlock()
+    expect(heavyOffloadViolations(text, canonical)).toEqual([])
+    const drifts: Array<[string, string]> = [
+      ["脚本路径被改漂", canonical.replace("scripts/eci-run.sh", "scripts/eci-run-x.sh")],
+      ["少 nas 前缀", canonical.replace(", /workspace/low", "")],
+      ["entries 被改", canonical.replace("cargo build|test", "cargo")],
+    ]
+    for (const [label, mutated] of drifts) {
+      expect(heavyOffloadViolations(text, mutated).length, `漂移未被抓到：${label}`).toBeGreaterThan(0)
+    }
+    expect(heavyOffloadViolations(text + "\n" + canonical + "\n", canonical).length, "重复副本未被抓到").toBeGreaterThan(0)
   })
 })
 
