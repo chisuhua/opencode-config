@@ -43,7 +43,8 @@
 
 **Out of Scope**:
 
-- (no items specified)
+- **P2 门控（`plugins/heavy-gate.ts` + `tests/heavy-gate-plugin.test.ts` + doctor 断言 + AC11–AC14）**：AC9 量化门 **NO-GO**（eci-run 端到端 p50 39.5s > 本地 p50 29.8s，1.33×）+ 用户签批（2027-01-02，接受 NO-GO）⇒ 本 change 不落 P2，只留 P1 prompt 规则。若将来要落 P2：须先由 architect 另案改 ADR 门槛口径并重测达标，再另开 change。
+- **P1 遗留 backlog（已记文未做，见 `.rddf/reviews/heavy-offload-gate-governance-review.md` §1 未被采纳 / §4）**：`lib/build-budget.ts::scanJobFlags` 对 `--jobs=8` / `--parallel=8` 等号形态取不到 flag（本 change 之前即如此，零行为约束未动）；125 出路两处缺 `HEAVY_LOCAL=1` 段前缀；`hasShellSyntax` 未覆盖裸 `~` / `{a,b}`；CHANGELOG 条目未提「创建在途按创建名回捞」。
 
 ## Capabilities
 
@@ -75,7 +76,7 @@
 - [ ] **AC9 · P1 实测 + P2 前置量化门 + 复盘指标**：落盘实测报告 `.rddf/reviews/heavy-offload-gate-measure.md`（builder 写）—— 同代表性构建「本地 budget vs `eci-run.sh` 端到端」p50/p95（N≥5）、成功率、孤儿实例数、**外派/本地比例**（只记录不设阈值）；**P2 go/no-go 门槛**：eci-run 端到端 p50 ≤ 本地 baseline p50 ∧ 成功率 ≥ 90%（N≥5）∧ 孤儿 = 0 ⇒ 才可落盘 `plugins/heavy-gate.ts`（P2）；未达标 ⇒ 只留 P1 prompt 规则；**go/no-go 结论由用户签批**。
 - [ ] **AC10 · 收尾工件**：主题文档 `docs/architecture/heavy-offload-gate.md` 状态改「当前态快照」+ 回填代码真源行；ADR 元数据 `关联 change`：`backlog:` → 真实 change 指针 + `AC 映射` 回填（**architect 写**，不在 planner/builder 写集 ⇒ builder 记 carryover 交回）；`.rddf/rollback/pending/build-concurrency-budget.md` 债注记同批更新；`docs/CHANGELOG.md` 一条；`isNonCompilingTarget` 若保留登记为「零行为保留项」。
 
-**P2（待 AC9 放行后）**
+**P2（已否决 · N/A：AC9 量化门 NO-GO + 用户签批 2027-01-02 ⇒ 不属本 change 范围，见 Out of Scope；下列 AC11–AC14 仅供将来另开 change 参考，不在本次验收）**
 
 - [ ] **AC11 · V3 门控真实生效**：新会话（可复现：`OPENCODE_SESSION_ID` 不变、NAS 路径内）发裸 `ninja`，取工具层被拒原文 `startsWith("heavy-gate:")` + 含 eci-run 路径。
 - [ ] **AC12 · V4/V5**：`tests/heavy-gate-plugin.test.ts` 断言 `event.input.command` 原文逐字不变；hook 内注入异常 ⇒ fail-open + stderr 一行（不覆盖 import 失败）。

@@ -1,5 +1,5 @@
 ---
-状态: 待审查
+状态: "已立项（openspec/changes/heavy-offload-gate/）· P1 已落地并验收 PASS（2027-01-02）· P2 = NO-GO（AC9 量化门 + 用户签批 2027-01-02 ⇒ 不落 plugins/heavy-gate.ts）· 待归档"
 优先级: P1
 revision_count: 0
 ---
