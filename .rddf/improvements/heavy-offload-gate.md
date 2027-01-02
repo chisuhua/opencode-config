@@ -1,5 +1,5 @@
 ---
-状态: "已立项（openspec/changes/heavy-offload-gate/）· P1 已落地并验收 PASS（2027-01-02）· P2 = NO-GO（AC9 量化门 + 用户签批 2027-01-02 ⇒ 不落 plugins/heavy-gate.ts）· 待归档"
+状态: "✅ 已完成并归档（2027-01-02）· P1 落地并验收 PASS（AC1–AC10）· P2 = NO-GO（AC9 量化门 + 用户签批 2027-01-02 ⇒ 不落 plugins/heavy-gate.ts）· change 已归档至 openspec/changes/archive/2027-01-02-heavy-offload-gate/"
 优先级: P1
 revision_count: 0
 ---
@@ -8,7 +8,7 @@ revision_count: 0
 
 > 5 段草稿（Why / What Changes / Acceptance / Capabilities / Impact）。planner 产出（**内置流程**：`.rddf/state/.arch-handoff.json` 已就位（2027-01-02，adr_count=29），但本仓无 `.rddf/roadmap.md` 的 `主题` 列 ⇒ `add-improve` HARD-GATE（`**主题**` 匹配 roadmap Theme 列）不可满足 ⇒ 按工件归属规则第 3 条走内置流程，同既有登记）。
 > 决策依据：`docs/adr/ADR-heavy-offload-gate.md`（**Proposed**，2027-01-02；双审：oracle 2 轮 + critic `APPROVE_WITH_CONDITIONS` 无 BLOCKER；审稿记录 `.rddf/reviews/ADR-heavy-offload-gate.md`）
-> 主题文档：`docs/architecture/heavy-offload-gate.md` ｜ 关联 change：`backlog: heavy-offload-gate`
+> 主题文档：`docs/architecture/heavy-offload-gate.md` ｜ 关联 change：`openspec/changes/archive/2027-01-02-heavy-offload-gate/`（已归档）
 > 归属：**builder**（实现 + 测试 + 回滚清单/drill + registry 条目）；proposal 由 **rdd-builder P0** 创建（planner 不手写 `openspec/changes/**`）。
 > 治理面：`AGENTS.md` · `prompts/build.md` · `plugins/heavy-gate.ts` · `lib/**` · `tests/config-guards.test.ts` 断言增删 ⇒ **oracle → critic 必审**（治理面作用域表）。
 
