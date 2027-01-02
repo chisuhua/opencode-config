@@ -417,14 +417,22 @@
     {
       "mechanism": "heavy-offload-gate",
       "adr_primary": "docs/adr/ADR-heavy-offload-gate.md",
-      "state": "active",
+      "state": "proving",
       "watch": [
         "lib/heavy-offload.ts",
         "scripts/eci-run.sh",
         "tests/heavy-offload.test.ts"
       ],
-      "notes": "重任务外派门（ADR-heavy-offload-gate，2027-01-02；Proposed）。P1 已落地（`lib/heavy-offload.ts` / `scripts/eci-run.sh` / `tests/heavy-offload.test.ts` + `AGENTS.md` 节+投影块 / `prompts/build.md` 两处 / `tests/config-guards.test.ts` 守卫）⇒ `declared → proving → 隔离副本 drill PASS（基线 08fe2ec）→ 回填 last_drill → active`。⚠ P2（`plugins/heavy-gate.ts`）**未落**：AC9 量化门未过（eci-run 端到端 p50 39.5s > 本地 29.8s，1.33×）⇒ P2 NO-GO（只留 P1 prompt 规则）；若未来 P2 落地，须把 `plugins/heavy-gate.ts` / `tests/heavy-gate-plugin.test.ts` 加进 `watch[]` 与清单 delete/edits 并退 proving 重 drill。",
-      "manifest_ref": "heavy-offload-gate"
+      "notes": "重任务外派门（ADR-heavy-offload-gate，2027-01-02；**Accepted**（生效范围 = P1 prompt-only；D3 工具层门控 P2 按 AC9 NO-GO + 用户签批不实施））。P1 已落地（`lib/heavy-offload.ts` / `scripts/eci-run.sh` / `tests/heavy-offload.test.ts` + `AGENTS.md` 节+投影块 / `prompts/build.md` 两处 / `tests/config-guards.test.ts` 守卫）⇒ `declared → proving → 隔离副本 drill PASS（基线 08fe2ec）→ 回填 last_drill → active`。**2027-01-02（ADR 回填收口批）**：所属清单内容实质改动（`edits[9]` 的 README 索引行 find 锚点重切 + 清单 notes 的归档路径订正）⇒ 按 ADR D5 撤 `last_drill` 退 `proving`；下一步：同批隔离副本 drill → 回填 `last_drill{sha,at,result,content_hash}` → 转回 `active`。⚠ P2（`plugins/heavy-gate.ts`）**未落**：AC9 量化门未过（eci-run 端到端 p50 39.5s > 本地 29.8s，1.33×）⇒ P2 NO-GO（只留 P1 prompt 规则）；若未来 P2 落地，须把 `plugins/heavy-gate.ts` / `tests/heavy-gate-plugin.test.ts` 加进 `watch[]` 与清单 delete/edits 并退 proving 重 drill。",
+      "manifest_ref": "heavy-offload-gate",
+      "proving_debt": {
+        "kind": "bootstrap",
+        "review_epoch": 1,
+        "close_conditions": [
+          "drill_pass"
+        ],
+        "since": "2027-01-02"
+      }
     }
   ]
 }

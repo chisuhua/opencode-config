@@ -2,7 +2,7 @@
   "version": 1,
   "mechanism": "heavy-offload-gate",
   "adr": "docs/adr/ADR-heavy-offload-gate.md",
-  "notes": "重任务外派门的回滚清单（ADR-heavy-offload-gate D8）。回滚 = 删 P1 载体（lib/heavy-offload.ts / scripts/eci-run.sh / tests/heavy-offload.test.ts / 主题文档 docs/architecture/heavy-offload-gate.md / 本清单）+ 撤提示侧与守卫改动（AGENTS.md 节+投影、prompts/build.md 两处、tests/config-guards.test.ts 的守卫块与 EXPECTED.lib 项、docs/architecture/README.md 行、docs/CHANGELOG.md 条目、pending 债注记）+ retire 登记条目（registry heavy-offload-gate → retired）。⚠ `lib/build-budget.ts` 的 `isNonCompilingTarget` 只读纯谓词**不撤**：按 ADR §回滚第二层登记为「零行为保留项」（judgeRequest 改调它，零行为变更；tests/build-budget.test.ts 全绿）。⚠ P2（plugins/heavy-gate.ts + tests/heavy-gate-plugin.test.ts）未落 ⇒ 不在本清单范围；P2 落地时须加 watch/delete/edits 并退 proving 重 drill。⚠ 保留：docs/adr/ADR-heavy-offload-gate.md（retired_evidence 指向它）、openspec/changes/heavy-offload-gate/、.rddf/improvements|plans/heavy-offload-gate.md、.rddf/reviews/*（历史痕迹）。⚠ 回滚完整性：生成期对 edits 做回滚仿真，逐文件与 HEAD 逐字相等（6 个被改文件）⇒ 无半还原残留。",
+  "notes": "重任务外派门的回滚清单（ADR-heavy-offload-gate D8）。回滚 = 删 P1 载体（lib/heavy-offload.ts / scripts/eci-run.sh / tests/heavy-offload.test.ts / 主题文档 docs/architecture/heavy-offload-gate.md / 本清单）+ 撤提示侧与守卫改动（AGENTS.md 节+投影、prompts/build.md 两处、tests/config-guards.test.ts 的守卫块与 EXPECTED.lib 项、docs/architecture/README.md 行、docs/CHANGELOG.md 条目、pending 债注记）+ retire 登记条目（registry heavy-offload-gate → retired）。⚠ `lib/build-budget.ts` 的 `isNonCompilingTarget` 只读纯谓词**不撤**：按 ADR §回滚第二层登记为「零行为保留项」（judgeRequest 改调它，零行为变更；tests/build-budget.test.ts 全绿）。⚠ P2（plugins/heavy-gate.ts + tests/heavy-gate-plugin.test.ts）未落 ⇒ 不在本清单范围；P2 落地时须加 watch/delete/edits 并退 proving 重 drill。⚠ 保留：docs/adr/ADR-heavy-offload-gate.md（retired_evidence 指向它）、openspec/changes/archive/2027-01-02-heavy-offload-gate/、.rddf/improvements|plans/heavy-offload-gate.md、.rddf/reviews/*（历史痕迹）。⚠ 回滚完整性：生成期对 edits 做回滚仿真，逐文件与 HEAD 逐字相等（6 个被改文件）⇒ 无半还原残留。",
   "retire": [
     "heavy-offload-gate"
   ],
@@ -61,7 +61,7 @@
     },
     {
       "path": "docs/architecture/README.md",
-      "find": "| [`heavy-offload-gate.md`](heavy-offload-gate.md) | 重任务外派门：判据面 / 模块关系 / 不变量（当前态快照；P1 已落地，P2 待 AC9 门） | ADR-heavy-offload-gate |\n",
+      "find": "| [`heavy-offload-gate.md`](heavy-offload-gate.md) | 重任务外派门：判据面 / 模块关系 / 不变量（当前态快照；P1 已落地并验收 PASS，P2 按 AC9 量化门 NO-GO + 用户签批不实施） | ADR-heavy-offload-gate |\n",
       "replace": ""
     },
     {
@@ -96,11 +96,5 @@
         "tests/"
       ]
     ]
-  },
-  "last_drill": {
-    "sha": "08fe2ec590ae9caed25bdc040664065d8ca27f42",
-    "at": "2027-01-02",
-    "result": "pass",
-    "content_hash": "2984edfeb2f3a9f1d939e3d0fd60ddc5e5174bdd5bff7e6b7e8cd03b20760e31"
   }
 }
