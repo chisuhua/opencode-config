@@ -73,7 +73,7 @@
 
 ⇒ **P2 结论：NO-GO**（1/3 门槛未过；门槛是合取）。按 ADR D3/D8：**不启用 throw 门** —— 不创建 `plugins/heavy-gate.ts` / `tests/heavy-gate-plugin.test.ts`，只保留 P1 的 prompt 规则 + 投影 + `eci-run.sh`（外派通道本身可用，只是不该上硬门）。
 
-**给用户签批的结论**：AC9 门槛未达 ⇒ 建议 P2 不落盘（维持 P1 prompt-only）；若用户认为「p50 门槛」在该宿主的 4 核共享场景下应以别口径重估（例如「大构建 >60s 时的摊薄」），属**另案**（需改 ADR 门槛 → architect）。**签批：待用户确认（本报告不作签批）。**
+**给用户签批的结论**：AC9 门槛未达 ⇒ 建议 P2 不落盘（维持 P1 prompt-only）；若用户认为「p50 门槛」在该宿主的 4 核共享场景下应以别口径重估（例如「大构建 >60s 时的摊薄」），属**另案**（需改 ADR 门槛 → architect）。**签批：用户已签批（2027-01-02，本会话；接受 P2 NO-GO 结论 —— P1 prompt-only 为最终态，不落 `plugins/heavy-gate.ts`）。** 详见 §6。
 
 ## 4 · 观测与口径修正（如实登记）
 
@@ -93,5 +93,12 @@ bash /tmp/opencode/eci-test/matrix.sh && ls /tmp/opencode/eci-test/matrix-out/
 N=5 bash /tmp/opencode/eci-test/measure.sh && cat /tmp/opencode/eci-test/measure-out/results.txt
 
 # 单测（不触真实 ECI）
-bun test tests/heavy-offload.test.ts        # 76 pass
+bun test tests/heavy-offload.test.ts        # 93 pass
 ```
+
+## 6 · 用户签批（AC9 go/no-go）
+
+- **日期**：2027-01-02（本会话，用户明确「签批」）
+- **签批对象**：§3 的 P2 前置量化门结论 = **NO-GO**（`eci-run` 端到端 p50 39.5s > 本地 baseline p50 29.8s，1.33×；成功率 100% / 孤儿 0 两条达标；门槛合取 ⇒ 未过）
+- **签批含义**：**接受 NO-GO** ⇒ 按 ADR D3/D8 维持 **P1 prompt-only**，不创建 `plugins/heavy-gate.ts` / `tests/heavy-gate-plugin.test.ts`（`openspec/changes/heavy-offload-gate/tasks.md` Task 9 保持未勾）。
+- **不包含**：① 不批准改 ADR 的 P2 门槛口径（要改 ⇒ architect 另案，须重测）；② 不批准 P2。
